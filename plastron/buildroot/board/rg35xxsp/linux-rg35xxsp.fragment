@@ -38,6 +38,17 @@ CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
 
 # No console on the panel, and no virtual terminals under it: ZyperOS draws
 # from its first frame on, and a console that took the display first is a
-# flash of text on every start.
-# CONFIG_FRAMEBUFFER_CONSOLE is not set
-# CONFIG_VT_CONSOLE is not set
+# flash of text on every start. VT is the whole of that stack - drivers/video/
+# Kconfig sources the console drivers only `if VT` - so the two lines this
+# comment used to name, FRAMEBUFFER_CONSOLE and VT_CONSOLE, are not even
+# offered once VT is off; they leave the config rather than read "# ... is not
+# set", which the fragment guard cannot take for a line, and VT says more than
+# they did. Nothing on this device wants a tty: inittab starts no getty
+# (board/zyperos/rootfs-overlay/etc/inittab), boot-slot.cmd passes
+# console=ttyS0 and no tty0, and the Pixel 2's config is the same
+# (board/px2/linux-px2.config). What stays is the fbdev client under the DRM
+# drivers, as on the Pixel 2 and the R36S: a /dev/fb0 nothing on the SP opens,
+# not a console.
+# CONFIG_VT is not set
+# The Linux logo, which only a console draws.
+# CONFIG_LOGO is not set
