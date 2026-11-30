@@ -1493,20 +1493,16 @@ bool plat_usb_audio_present(void)
  * Not while the port is a host, which usbrole makes it for a Wi-Fi adapter or
  * a DAC: the one port can't be on a computer's cable then. With an adapter,
  * files go over the air instead, Over The Hare as on the Brick. One small
- * read of the role switch (or of the board's own tell, RK_CABLE_ATTACHED,
- * where it has none: the RG35XX SP), asked as menus are built. */
+ * read of the role switch, asked as menus are built. A device whose board
+ * has its own tell gives RK_CABLE_LINK and its own plat_cable_link (the
+ * RG35XX SP: src/device/rg35xxsp_usb.c). */
 #include "usbport.h"     /* the port's policy: plat_usb_port */
 
 #define CABLE_ADDR "10.42.0.1"
 #define USB_ROLE   "/sys/class/usb_role/ff300000.usb-role-switch/role"
 
-/* Whether a computer is on the cable. The Pixel 2 answers from its port's
- * role switch: not "host" (a Wi-Fi adapter or a DAC) is a computer's cable.
- * A handheld whose board has its own tell gives RK_CABLE_ATTACHED before
- * including this file (the RG35XX SP: the AXP717's VBUS and usb0's carrier),
- * so a port with no role switch is never read as attached. */
-#ifndef RK_CABLE_ATTACHED
-static bool pixel2_cable_attached(void)
+#ifndef RK_CABLE_LINK
+bool plat_cable_link(char *addr, size_t n)
 {
 	char role[16] = "";
 	int fd = open(USB_ROLE, O_RDONLY | O_CLOEXEC);
@@ -1517,17 +1513,11 @@ static bool pixel2_cable_attached(void)
 	}
 	/* A port that is a host by default (usbport.h) is a computer's cable
 	 * whenever nothing is plugged into it: File Transfer holds it then */
-	return !(!strncmp(role, "host", 4) && !(plat_usb_port()->host_default && usbport_free()));
-}
-#define RK_CABLE_ATTACHED (pixel2_cable_attached())
-#endif
-
-bool plat_cable_link(char *addr, size_t n)
-{
-	if (!RK_CABLE_ATTACHED) return false;
+	if (!strncmp(role, "host", 4) && !(plat_usb_port()->host_default && usbport_free())) return false;
 	if (addr && n) snprintf(addr, n, "%s", CABLE_ADDR);
 	return true;
 }
+#endif
 
 /* What is on the port, from the PHY's extcon (phy-rockchip-inno-usb2): its
  * charger detection marks a computer's port SDP or CDP and a wall charger

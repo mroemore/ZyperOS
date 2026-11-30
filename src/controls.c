@@ -831,7 +831,9 @@ static bool pair_rows(crow *r, int *n, int pair, int how)
 		bool same, shared, letters;
 
 		if (r[i].pair != pair || r[i + 1].pair != pair) continue;
-		snprintf(k, sizeof k, "%s/%s", r[i].key, r[i + 1].key);
+		/* Key names are a few characters ("SELECT", "L1"): seven each and
+		 * the slash fill this without the compiler seeing a longer one */
+		snprintf(k, sizeof k, "%.7s/%.7s", r[i].key, r[i + 1].key);
 		if (!ctl_pair_value(r[i].val, r[i + 1].val, v, (int)sizeof v) ||
 		    (int)strlen(v) > VAL_MAX || (int)(strlen(k) + strlen(v)) > ROW_CHARS)
 			return false;

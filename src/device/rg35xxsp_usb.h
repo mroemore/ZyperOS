@@ -22,11 +22,16 @@
  * usblink's "let it go" must not end a probe before the host has had its
  * time. No SDL. */
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "../usbpeer.h"
 
 /* How long a bound gadget waits for a host to reset and configure it: the
- * Brick's 3 s (src/device/brick.c, USB_PROBE_MS) */
+ * Brick's 3 s (src/device/brick.c, USB_PROBE_MS), not measured on this
+ * board. A host slower than that is read as a charger and the probe's
+ * binding dropped; a steady plug is not a new VBUS edge, so it stays
+ * "charger" until the cable comes out and in again. A tester with a slow hub
+ * is what would move this. */
 #define RG35XXSP_USB_PROBE_MS 3000u
 
 enum { RG35XXSP_PLUG_OUT, RG35XXSP_PLUG_PROBING, RG35XXSP_PLUG_COMPUTER, RG35XXSP_PLUG_CHARGER };
@@ -80,5 +85,15 @@ static inline bool rg35xxsp_cable_attached(int carrier, int online)
 {
 	return carrier == 1 && online == 1;
 }
+
+/* The board's real files, and this device's plat_cable_link: in
+ * src/device/rg35xxsp_usb.c, so the check links the code the launcher runs
+ * rather than a copy. `rg35xxsp_usb_paths` is the check's stub tree (NULL
+ * leaves a path as it is); the launcher never calls it. */
+void rg35xxsp_usb_paths(const char *carrier, const char *online, const char *udc);
+bool rg35xxsp_vbus_now(void);
+bool rg35xxsp_host_seen(void);
+bool rg35xxsp_cable_attached_now(void);
+bool plat_cable_link(char *addr, size_t n);
 
 #endif

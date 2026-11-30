@@ -711,7 +711,8 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	                                                 : T(S_SYSMENU_POWER_PRESS), true };
 	full[PM_SLEEP]        = (menu_row){ T(S_SYSMENU_AUTO_OFF), b->c, true  };
 	/* Off, 80%, 85%, 90%, stepped round like Side Lights */
-	if (u->charge_limit > 0) snprintf(b->e, sizeof b->e, "%d%%", u->charge_limit);
+	if (u->charge_limit > 0)
+		snprintf(b->e, sizeof b->e, "%d%%", u->charge_limit > 100 ? 100 : u->charge_limit);
 	full[PM_CHARGE]       = (menu_row){ T(S_SYSMENU_CHARGE_LIMIT),
 	                                   u->charge_limit > 0 ? b->e : T(S_MENU_OFF_TITLE), true  };
 	/* How many parts of what the side lights show are on; A opens the page
