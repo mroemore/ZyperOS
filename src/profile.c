@@ -28,6 +28,12 @@ static const device_profile *const linked[] = {
 
 static const device_profile *active = &ZYPEROS_PROFILE;
 
+/* A device whose gamma table is a kernel node that may not be built
+ * overrides this (src/device/rg35xxsp.c's /dev/disp); the weak default below
+ * is true. Declared here rather than in profile.h so the device platform
+ * sources that include the header add nothing to their own output. */
+bool plat_screen_colors_present(void);
+
 const device_profile *plat_profile(void) { return active; }
 
 bool plat_profile_select(const char *id)
@@ -70,8 +76,12 @@ bool plat_has_rumble(void)           { return active->rumble; }
 bool plat_brightness_on_volume(void) { return active->chords.bright == DEV_BRIGHT_MENU_VOL; }
 bool plat_battery_lights(void)       { return active->chords.battery_chord; }
 bool plat_player2(void)              { return active->player2; }
-bool plat_screen_colors_here(void)   { return active->screen_colors; }
-bool plat_night_here(void)           { return active->screen_colors; }
+/* True unless a device whose gamma table is a kernel node that may not be
+ * built overrides it (the SP's /dev/disp): the menu hides Screen Colors and
+ * Night Mode rather than offering controls that do nothing. */
+__attribute__((weak)) bool plat_screen_colors_present(void) { return true; }
+bool plat_screen_colors_here(void)   { return active->screen_colors && plat_screen_colors_present(); }
+bool plat_night_here(void)           { return active->screen_colors && plat_screen_colors_present(); }
 
 /* The image's "has" line (/etc/zyperos/system, written by plastron at the
  * image's build: "has usbdrive hostapd"): 1 when it names `part`, 0 when it

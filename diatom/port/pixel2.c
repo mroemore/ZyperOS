@@ -901,6 +901,7 @@ static void display_gamma(void)
 	}
 	if (want == g_gamma_have) return;
 #ifdef RK_GAMMA_SUNXI
+	if (g_disp_fd < 0) { g_gamma_have = want; return; }   /* said once, at init */
 	n = panelgamma_sunxi_apply(g_disp_fd, &g_gamma_color) == 0 ? 1 : -1;
 #else
 	n = panelgamma_apply_color(g_drm_fd, want, &g_gamma_color);

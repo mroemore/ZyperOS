@@ -39,8 +39,8 @@
  *
  * Its sound is SDL2's, as the Pixel 2's, and its codec the SoC's H616
  * (allwinner,sun50i-h616-codec, mainline's sun4i-codec): the level is its
- * "DAC Playback Volume" and its line out and speaker switches are the route
- * (ZyperOS's src/device/rg35xxsp_levels.h), where the Pixel 2 writes the
+ * "DAC Playback Volume" and its DAC, line-out and speaker switches are the
+ * route (ZyperOS's src/device/rg35xxsp_levels.h), where the Pixel 2 writes the
  * RK817's "Master Playback Volume". Its 2 dB headroom is the RK817's figure,
  * a conservative start on this codec, not a measurement. */
 #define RK_PORT          "rg35xxsp"
@@ -77,14 +77,18 @@ static void sp_audio_route(void);
 
 #include "pixel2.c"
 
-/* The H616 codec's route: its line out at 0 dB and both switches on, so the
- * DAC's level reaches LINEOUT and the speaker. Same as the launcher's
- * (ZyperOS's src/device/rg35xxsp.c); a rejection is logged and the level is
- * still written. */
+/* The H616 codec's route: the DAC switch closed, the line out on at the
+ * unit's own -19.5 dB and the speaker pin connected, so the DAC's level
+ * reaches LINEOUT and the speaker. Same as the launcher's (ZyperOS's
+ * src/device/rg35xxsp.c); a rejection is logged and the level is still
+ * written. The DAC switch is a register-backed DAPM mixer switch the driver
+ * never initialises, so it is written even though the unit read it on. */
 static void sp_audio_route(void)
 {
 	long v;
 
+	v = RG35XXSP_DAC_SWITCH_EN;
+	ctl_io(RG35XXSP_DAC_SWITCH_CTL, &v, 1);
 	v = RG35XXSP_LINEOUT_VOL;
 	ctl_io(RG35XXSP_LINEOUT_CTL, &v, 1);
 	v = RG35XXSP_LINEOUT_EN;

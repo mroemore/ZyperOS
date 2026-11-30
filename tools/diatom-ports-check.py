@@ -17,8 +17,9 @@ adjacent string literals, and checks what ends up in each binary:
   rg35xxsp      /sys/class/devfreq/1800000.gpu/{max,min}_freq
                 its ceiling 0 / 456 MHz / 420 MHz, its floor 648 MHz, no DDR
                 ceiling file (the H700 has no DMC), and cpu-thermal; the H616
-                codec's "DAC Playback Volume" and its line-out/speaker route,
-                and the sunxi gamma table (panelgamma_sunxi_apply)
+                codec's "DAC Playback Volume", its DAC switch and
+                line-out/speaker route, and the sunxi gamma table
+                (panelgamma_sunxi_apply)
 
 The Pixel 2's and the R36S's strings are pinned to what they wrote before the
 device hooks existed (RK_GPU_*, HUD_ZONE_*), so a hook that moved them fails
@@ -75,7 +76,8 @@ PORTS = {
         "not_zones": ("soc-thermal",),
         "gain": "DAC Playback Volume",
         "not_gain": "Master Playback Volume",
-        "route": ("Line Out Playback Volume", "Line Out Playback Switch", "Speaker Switch"),
+        "route": ("DAC Playback Switch", "Line Out Playback Volume",
+                  "Line Out Playback Switch", "Speaker Switch"),
         "headroom": "0.7943",
         "sunxi": True,
     },

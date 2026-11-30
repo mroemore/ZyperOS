@@ -75,10 +75,7 @@
 #endif
 /* The rung a card with no saved brightness starts on: the Pixel 2's middle,
  * or a device's own (the RG35XX SP's 8% of its panel:
- * src/device/rg35xxsp_levels.h). */
-#ifndef RK_BRIGHT_DEFAULT
-#define RK_BRIGHT_DEFAULT BRIGHT_MAX / 2
-#endif
+ * src/device/rg35xxsp_levels.h), which defines RK_BRIGHT_DEFAULT. */
 /* The volume a card with no saved level starts on, -1 for the codec's own
  * reset. The SP has a codec whose reset is silence, so it names a middle
  * (src/device/rg35xxsp_levels.h). */
@@ -1447,7 +1444,11 @@ void plat_settings_init(void)
 			if (abs(bright_ladder[i] - raw) < abs(bright_ladder[b] - raw)) b = i;
 	}
 	cur_vol    = v >= 0 ? clampi(v, 0, VOL_MAX)    : RK_VOL_DEFAULT;
-	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : RK_BRIGHT_DEFAULT;
+#ifdef RK_BRIGHT_DEFAULT
+	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : (RK_BRIGHT_DEFAULT);
+#else
+	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
+#endif
 	/* Screen Colors before the first table: written to the file even when
 	 * Standard, so a launcher started again in the same boot leaves no
 	 * older line for Diatom to read */
@@ -1513,6 +1514,7 @@ void plat_display_plain(void)
 	/* Saturation too: the program after this one sees the panel plain */
 	screen_saturation_apply(0);
 #ifdef RK_GAMMA_SUNXI
+	if (gamma_disp_fd < 0) return;   /* said once, at start, not at every entry */
 	n = panelgamma_sunxi_apply(gamma_disp_fd, NULL) == 0 ? 1 : -1;
 #else
 	n = panelgamma_clear(drm_fd);

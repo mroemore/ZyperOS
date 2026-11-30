@@ -2,11 +2,25 @@
 #ifndef ZYPEROS_RG35XXSP_LEVELS_H
 #define ZYPEROS_RG35XXSP_LEVELS_H
 
+#include <stdbool.h>
+#include <unistd.h>
+
 /* The Anbernic RG35XX SP's backlight rungs and its dim floor, its default
  * brightness and the first position of its volume; and its codec's controls.
  * Read by src/device/rg35xxsp.c, Diatom's port for it
  * (diatom/port/rg35xxsp.c) and tools/devices-check.c
  * (tools/spfeatures-check.c holds the numbers below). No SDL. */
+
+/* Whether the sunxi display node is there to take the gamma table. The SP's
+ * kernel is mainline sun4i-drm, which has no DRM GAMMA_LUT and (with
+ * CONFIG_VIDEO_SUNXI/FB_SUNXI off) no /dev/disp: the Screen Colors and Night
+ * Mode rows are hidden then, by plat_screen_colors_present in
+ * src/device/rg35xxsp.c, rather than offering controls that do nothing. A
+ * kernel that provides the node makes them appear. Pure, for the check. */
+static inline bool rg35xxsp_screen_colors_at(const char *disp)
+{
+	return disp && *disp && access(disp, R_OK | W_OK) == 0;
+}
 
 /* The default brightness is 8% of the panel, the design's figure, on the
  * rung nearest it: 2499 * 8 / 100 is 199.9, between rung 2 (167, 6.7%) and
@@ -29,14 +43,17 @@
  *   "Speaker Switch"           on/off (the card's SOC_DAPM_PIN_SWITCH).
  *
  * The DAC's digital volume is the player's level: it has the finest steps
- * (1.16 dB) and the widest range of the two, and the line out is held at 0 dB
- * so the level is the DAC's alone. The window is the Pixel 2's speaker
- * window in this codec's units: attenuation 0 at position 20 (raw 63) and 29
- * at position 1 (raw 35), about 33.6 dB over the twenty positions, 1.8 dB a
- * press as the Pixel 2's speaker is. NOT WALKED BY EAR ON THIS CODEC: it is
- * the shape and span of the RK817's measured window, and a tester with a game
- * playing should move its ends. The headphone window is the same because the
- * SP has no jack (RK_JACK 0): hp-det-gpios is deleted from its codec node. */
+ * (1.16 dB) and the widest range of the two, and the line out is held at the
+ * unit's own -19.5 dB (18), not 0 dB, so the level is the DAC's alone and
+ * the amplifier's gain is the one the unit booted with. The window is the
+ * Pixel 2's speaker
+ * window in this codec's units: a span of 29 attenuation units lands 28 raw
+ * steps, from raw 63 at position 20 to raw 35 at position 1, about 32.5 dB
+ * over the twenty positions, 1.7 dB a press as the Pixel 2's speaker is. NOT
+ * WALKED BY EAR ON THIS CODEC: it is the shape and span of the RK817's
+ * measured window, and a tester with a game playing should move its ends.
+ * The headphone window is the same because the SP has no jack (RK_JACK 0):
+ * hp-det-gpios is deleted from its codec node. */
 #define RG35XXSP_GAIN_CTL       "DAC Playback Volume"
 #define RG35XXSP_GAIN_RAW_MAX   63
 #define RG35XXSP_SPK_ATT_TOP    0
@@ -44,13 +61,26 @@
 #define RG35XXSP_HP_ATT_TOP     0
 #define RG35XXSP_HP_ATT_BOTTOM  29
 
-/* Routing, set once as the sound starts (rg35xxsp.c's sp_audio_route):
- * the line out at 0 dB and both switches on, so the DAC reaches LINEOUT and
- * the speaker. Without them the card's reset state can leave the line out
- * muted or the speaker pin disconnected, and the volume keys would move a
- * level nothing hears. */
+/* Routing, set once as the sound starts (rg35xxsp.c's sp_audio_route): the
+ * DAC switch and the line out on, at the unit's own line-out gain, and the
+ * speaker pin connected. Without them the card's reset state can leave the
+ * DAC's mixer switch open, the line out muted or the speaker pin
+ * disconnected, and the volume keys would move a level nothing hears.
+ *
+ * The unit's mixer at boot, read with `amixer -c 0 contents` on
+ * root@192.168.68.107 (2026-11-30, kernel 7.2.0): DAC Playback Switch
+ * on,on; DAC Reversed Playback Switch off,off; DAC Playback Volume 63 (0
+ * dB); Line Out Playback Volume 18 (-19.5 dB); Line Out Playback Switch
+ * on,on; Speaker Switch on; Headphone Jack off; Line Out Source Stereo.
+ * The line out is set to that 18, not 31 (0 dB), so the route does not add
+ * 19.5 dB the amplifier has never been measured with; the DAC volume is the
+ * level. The DAC switch is written because it is a register-backed DAPM
+ * mixer switch (0x314) the driver does not initialise: it read on here, but
+ * a reset state of 0 would silence the speaker however the volume moved. */
+#define RG35XXSP_DAC_SWITCH_CTL      "DAC Playback Switch"
+#define RG35XXSP_DAC_SWITCH_EN       1
 #define RG35XXSP_LINEOUT_CTL         "Line Out Playback Volume"
-#define RG35XXSP_LINEOUT_VOL         31
+#define RG35XXSP_LINEOUT_VOL         18
 #define RG35XXSP_LINEOUT_SWITCH_CTL  "Line Out Playback Switch"
 #define RG35XXSP_LINEOUT_EN          1
 #define RG35XXSP_SPEAKER_CTL         "Speaker Switch"

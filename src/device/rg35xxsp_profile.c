@@ -97,8 +97,10 @@ const device_profile device_profile_rg35xxsp = {
 	.usb_shared_port = false,
 	/* The DE33 display engine's gamma table, through the sunxi path
 	 * (src/panelgamma_sunxi.h, /dev/disp), not the RK3326 VOP's DRM
-	 * GAMMA_LUT: the SP's sun4i-drm has no such property. Whether this
-	 * kernel exposes /dev/disp is the unit's question (Task 11's board). */
+	 * GAMMA_LUT: the SP's sun4i-drm has no such property. The rows are
+	 * shown only while that node exists (src/device/rg35xxsp.c's
+	 * plat_screen_colors_present), so a kernel without it hides them
+	 * rather than offering controls that do nothing. */
 	.screen_colors = true,
 	.wifi = DEV_WIFI_BUILTIN,
 	.thermal_zones = rg35xxsp_zones,

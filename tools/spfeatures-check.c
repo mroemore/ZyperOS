@@ -62,6 +62,22 @@ int main(void)
 	ck(ladder[RG35XXSP_BRIGHT_DEFAULT] == 225,
 	   "sp-features: the default is rung 3, 225 of 2499 (9.0%)");
 
+	/* The gamma gate's behaviour, not its words: absent when there is no
+	 * node, present when there is. The menu uses this through
+	 * plat_screen_colors_present (ZyperOS's src/device/rg35xxsp.c). */
+	{
+		char path[] = "build-native/spfeatures-disp-XXXXXX";
+		int fd = mkstemp(path);
+
+		ck(!rg35xxsp_screen_colors_at(NULL),
+		   "sp-features: no node, no Screen Colors (NULL)");
+		ck(!rg35xxsp_screen_colors_at("/nonexistent/zyperos-disp"),
+		   "sp-features: no node, no Screen Colors (missing path)");
+		ck(fd >= 0 && rg35xxsp_screen_colors_at(path),
+		   "sp-features: a readable/writable node offers Screen Colors");
+		if (fd >= 0) { close(fd); unlink(path); }
+	}
+
 	/* Audio: the H616 codec's own control, the window inside it, the route
 	 * switches, the USB control and the conservative headroom */
 	ck(!strcmp(RG35XXSP_GAIN_CTL, "DAC Playback Volume"),
@@ -71,8 +87,10 @@ int main(void)
 	ck(RG35XXSP_SPK_ATT_TOP == 0 && RG35XXSP_SPK_ATT_BOTTOM > 0 &&
 	   RG35XXSP_SPK_ATT_BOTTOM <= RG35XXSP_GAIN_RAW_MAX,
 	   "sp-features: the speaker window is inside the DAC's range");
-	ck(RG35XXSP_LINEOUT_VOL == 31,
-	   "sp-features: the line out is held at 0 dB (31)");
+	ck(RG35XXSP_DAC_SWITCH_EN == 1,
+	   "sp-features: the DAC mixer switch is written on");
+	ck(RG35XXSP_LINEOUT_VOL == 18,
+	   "sp-features: the line out keeps the unit's -19.5 dB (18), not 0 dB");
 	ck(RG35XXSP_LINEOUT_EN == 1 && RG35XXSP_SPEAKER_EN == 1,
 	   "sp-features: the line out and speaker switches are on");
 	ck(RG35XXSP_VOL_DEFAULT > 0 && RG35XXSP_VOL_DEFAULT <= 20,

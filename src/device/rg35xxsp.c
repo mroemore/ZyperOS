@@ -20,6 +20,11 @@
  *   still applies is the RK817's figure, not this codec's measurement;
  * - its backlight is the device tree's pwm-backlight, 0..2499 (RK_BRIGHT_
  *   LADDER's twelve rungs), not the Pixel 2's 0..255;
+ * - its Screen Colors and Night Mode take the sunxi gamma table
+ *   (panelgamma_sunxi_apply, src/device/rg35xxsp_levels.h), and the rows
+ *   are hidden while /dev/disp is absent: mainline sun4i-drm has no DRM
+ *   GAMMA_LUT and this kernel does not build the sunxi node, so a menu
+ *   there would be a menu that lies (plat_screen_colors_present);
  * - its radio is on the board (RK_WIFI_PRESENT true): the RTL8821CS, so
  *   wlan0 gone is Wi-Fi off, not a missing adapter.
  *
@@ -61,11 +66,12 @@
 #define RK_BATTERY_NOW       1
 /* The DE33 display's table is the sunxi one (/dev/disp), not the VOP's */
 #define RK_GAMMA_SUNXI
-/* The codec's line out and speaker must be on before a level is heard */
+/* The codec's DAC switch, line out and speaker must be on before a level is
+ * heard */
 #define RK_AUDIO_ROUTE()     sp_audio_route()
 static void sp_audio_route(void);
 /* 8% of the panel at most, not the Pixel 2's middle rung (rg35xxsp_levels.h) */
-#define RK_BRIGHT_DEFAULT    RG35XXSP_BRIGHT_DEFAULT
+#define RK_BRIGHT_DEFAULT    (RG35XXSP_BRIGHT_DEFAULT)
 
 #define RK_ID          "rg35xxsp"
 #define RK_JACK        0
@@ -95,18 +101,32 @@ static rg35xxsp_usb sp_usb;      /* the probe's state (rg35xxsp_usb.h) */
 #include "rg35xxsp_usb.c"
 #include "pixel2.c"
 
-/* The H616 codec's route: its line out at 0 dB and both switches on, so the
- * DAC's level reaches LINEOUT and the speaker. The card's reset state leaves
- * the line out muted; the speaker pin is a DAPM pin switch. The headphone
- * path is gone with hp-det-gpios (the board has no jack), so the speaker is
- * the only output. Called from plat_settings_init once the mixer is open,
- * and from Diatom's port at its start; a rejection is logged by ctl_write and
- * the level is still written. */
+/* The H616 codec's route: the DAC switch closed, the line out on at the
+ * unit's own -19.5 dB and the speaker pin connected, so the DAC's level
+ * reaches LINEOUT and the speaker. The DAC switch is a register-backed DAPM
+ * mixer switch the driver never initialises; the unit read it on, but a
+ * reset state of 0 would silence the speaker. The headphone path is gone
+ * with hp-det-gpios (the board has no jack), so the speaker is the only
+ * output. Called from plat_settings_init once the mixer is open, and from
+ * Diatom's port at its start; a rejection is logged by ctl_write and the
+ * level is still written. */
 static void sp_audio_route(void)
 {
+	ctl_write(RG35XXSP_DAC_SWITCH_CTL, RG35XXSP_DAC_SWITCH_EN);
 	ctl_write(RG35XXSP_LINEOUT_CTL, RG35XXSP_LINEOUT_VOL);
 	ctl_write(RG35XXSP_LINEOUT_SWITCH_CTL, RG35XXSP_LINEOUT_EN);
 	ctl_write(RG35XXSP_SPEAKER_CTL, RG35XXSP_SPEAKER_EN);
+}
+
+/* Screen Colors' and Night Mode's table is the sunxi one, and this kernel
+ * may not have its node: mainline sun4i-drm has no DRM GAMMA_LUT and
+ * CONFIG_VIDEO_SUNXI is off, so /dev/disp is absent. The menu asks this
+ * (src/profile.c) and hides the rows when there is no node, rather than
+ * offering controls that do nothing; a kernel that provides /dev/disp makes
+ * them appear. */
+bool plat_screen_colors_present(void)
+{
+	return rg35xxsp_screen_colors_at("/dev/disp");
 }
 
 /* ---- the lid -------------------------------------------------------------- */
