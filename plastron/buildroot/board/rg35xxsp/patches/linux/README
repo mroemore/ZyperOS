@@ -1,0 +1,61 @@
+The RG35XX SP's kernel patches, and the firmware its config embeds
+
+These are ROCKNIX's, from
+https://github.com/ROCKNIX/distribution, projects/ROCKNIX/devices/H700/
+patches/linux (the H700 handhelds' stack: the RG35XX SP, Plus, 2024 and H).
+scripts/build-rg35xxsp-kernel.sh applies them, in filename order, to
+kernel.org's linux-7.2.tar.xz with git apply -p1 -C1. A patch that does not
+apply stops the build.
+
+Why four of ROCKNIX's thirty-two files are absent
+  0140-rg35xx-2024-use-rocknix-joypad-driver.patch  the board's device tree
+      writes the joypad node itself (board/rg35xxsp/dts), so the 2024 tree's
+      node and ROCKNIX's patch for it are not ours.
+  0150-add-forcefeedback.patch  adds rumble properties to the node 0140
+      creates. Without 0140 there is nothing for it to apply to.
+  0154-rocknix-dt-id.patch  names ROCKNIX's own bootloader id; the SP's tree
+      is the port's, not ROCKNIX's image.
+  0203-sound-soc-Add-sunxi_v2-for-h616-ahub.patch.disabled  ROCKNIX's own
+      audio HUB driver, which they ship switched off.
+
+The four that are not ROCKNIX's text
+  0002-rg35xx-enable-HDMI-LCD.patch  regenerated against vanilla 7.2.0. Its
+      two sun8i_mixer.c hunks (the unused phy_index, and the engine.ops
+      assignment the DE33 branch makes itself) no longer apply to 7.2.0's
+      context, and are folded in rather than shipped as a fixup patch.
+  0002a-rg35xx-sp-7.2-fixups.patch  the DRM_PANEL_MIPI Kconfig entry. It
+      travels in 0110, whose hunk 7.2.0 no longer takes (a Motorola panel
+      block now sits where it anchors), so 0110 carries the driver and its
+      Makefile line, and the entry comes from here. It sorts after 0002 and
+      before 0110.
+  0127-enable-mmc1-for-RG35XX-2024.patch  one context line in its second
+      hunk lost its leading space on the way to us, which patch(1) forgives
+      and git apply does not; restored, nothing else changed.
+
+  5-rocknix-joypad.patch  the same file as board/px2/patches/linux/5-rocknix-
+      joypad.patch, ROCKNIX's single-ADC joypad driver: the SP's controls use
+      it too ("rocknix-singleadc-joypad"). It does not build on 7.2 yet - the
+      driver still uses the input-polldev API 7.2 removed, so its Kconfig
+      entry cannot be selected - which is why linux-rg35xxsp.fragment's
+      CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y is reported and left off. The
+      driver is ported in the repo's own copy, and this one is replaced with
+      it.
+
+The firmware
+  ../firmware/ is copied to external-firmware/ in the kernel tree, which is
+  the CONFIG_EXTRA_FIRMWARE_DIR that linux-rg35xxsp.config names, and
+  CONFIG_EXTRA_FIRMWARE's fifteen files are built into Image. Nothing is
+  fetched at build time: the panel blobs are ZyperOS's to ship, and the rest
+  are linux-firmware's and wireless-regdb's, redistributable under their own
+  licences.
+
+  panels/anbernic,*.panel  ten of them, the mode and init sequence that
+      panel-mipi-dpi-spi reads for the panel the device tree names
+      (anbernic,rg35xx-plus-panel here). They come from ROCKNIX's H700
+      image, as the panels Anbernic ships them.
+  rtl_bt/rtl8821cs_config.bin, rtl_bt/rtl8821cs_fw.bin  the RTL8821CS's
+      Bluetooth firmware and settings, from linux-firmware.
+  rtw88/rtw8821c_fw.bin  the RTL8821CS's Wi-Fi firmware, from
+      linux-firmware (LICENCE.rtlwifi_firmware).
+  regulatory.db, regulatory.db.p7s  wireless-regdb's (ISC), signed, which
+      cfg80211 reads for the built-in Wi-Fi's channels.
