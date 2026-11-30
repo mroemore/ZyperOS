@@ -51,5 +51,6 @@ extern const dev_build device_build_pixel2;
 extern const dev_build device_build_brick;
 extern const dev_build device_build_smartpro;
 extern const dev_build device_build_r36s;
+extern const dev_build device_build_rg35xxsp;
 
 #endif
