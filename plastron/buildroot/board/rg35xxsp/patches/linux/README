@@ -37,25 +37,43 @@ The four that are not ROCKNIX's text
       it too ("rocknix-singleadc-joypad"). It does not build on 7.2 yet - the
       driver still uses the input-polldev API 7.2 removed, so its Kconfig
       entry cannot be selected - which is why linux-rg35xxsp.fragment's
-      CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y is reported and left off. The
-      driver is ported in the repo's own copy, and this one is replaced with
-      it.
+      CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y is the one line on
+      scripts/build-rg35xxsp-kernel.sh's FRAGMENT_MAYBE list, said and left
+      off, while every other fragment line that does not hold stops the
+      build. The driver is ported in the repo's own copy, and this one is
+      replaced with it.
 
 The firmware
   ../firmware/ is copied to external-firmware/ in the kernel tree, which is
   the CONFIG_EXTRA_FIRMWARE_DIR that linux-rg35xxsp.config names, and
   CONFIG_EXTRA_FIRMWARE's fifteen files are built into Image. Nothing is
-  fetched at build time: the panel blobs are ZyperOS's to ship, and the rest
-  are linux-firmware's and wireless-regdb's, redistributable under their own
-  licences.
+  fetched at build time: the port ships every blob itself, under the terms
+  below.
 
-  panels/anbernic,*.panel  ten of them, the mode and init sequence that
-      panel-mipi-dpi-spi reads for the panel the device tree names
-      (anbernic,rg35xx-plus-panel here). They come from ROCKNIX's H700
-      image, as the panels Anbernic ships them.
+  panels/anbernic,*.panel  ten of them: the panel descriptors
+      panel-mipi-dpi-spi reads, each with its panel's name, size, timing and
+      init sequence (anbernic,rg35xx-plus-panel is the 640x480 one). From
+      ROCKNIX's projects/ROCKNIX/packages/linux-firmware/kernel-firmware/
+      extra-firmware/panels/, the folder the package carries beside
+      linux-firmware. ROCKNIX has no licence text for them, and none is to be
+      had from Anbernic: they describe the panels Anbernic's own firmware
+      drives, and they are ZyperOS's to ship - the blobs are why the build
+      fetches no firmware at all.
+
   rtl_bt/rtl8821cs_config.bin, rtl_bt/rtl8821cs_fw.bin  the RTL8821CS's
-      Bluetooth firmware and settings, from linux-firmware.
-  rtw88/rtw8821c_fw.bin  the RTL8821CS's Wi-Fi firmware, from
-      linux-firmware (LICENCE.rtlwifi_firmware).
-  regulatory.db, regulatory.db.p7s  wireless-regdb's (ISC), signed, which
+      Bluetooth firmware and its settings blob, from linux-firmware, whose
+      WHENCE declares the rtl_bt files "Redistributable. See
+      LICENCE.ibt_firmware for details".
+  rtw88/rtw8821c_fw.bin  the RTL8821CS's Wi-Fi firmware, from linux-firmware,
+      whose WHENCE declares the rtw88 files "Redistributable. See
+      LICENCE.rtlwifi_firmware.txt for details".
+  regulatory.db, regulatory.db.p7s  wireless-regdb's channel database and its
+      signature by the kernel's key, ISC (LICENSE in wireless-regdb), which
       cfg80211 reads for the built-in Wi-Fi's channels.
+
+  No copy of those three texts ships in this repository: LICENSES/ holds
+  ZyperOS's own third-party notices (TortOS's, the fonts'), and
+  THIRD-PARTY-LICENSES.md names what the card carries, and neither covers
+  these files. The texts live with the projects that publish them, named
+  above, and belong in the card's notices the first time one is written with
+  this board in it.

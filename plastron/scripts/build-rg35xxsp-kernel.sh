@@ -13,6 +13,10 @@
 # on a machine with that compiler and no /work, under
 # $HOME/.tmp/opencode/plastron. A quick check of the kernel alone: make
 # rg35xxsp builds the whole card, with the same kernel in it.
+#
+#   sh build-rg35xxsp-kernel.sh                    the kernel
+#   sh build-rg35xxsp-kernel.sh --verify-config F  only the fragment guard,
+#                                                  against the config F
 set -eu
 # The patch files' order is the tree's order: 0002- before 0002a- under the C
 # collation and under no other.
@@ -23,8 +27,67 @@ LINUX=linux-7.2
 LINUX_SHA256=f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3
 LINUX_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/$LINUX.tar.xz
 BOARD=${BOARD:-$(CDPATH= cd -- "$(dirname "$0")/../buildroot/board/rg35xxsp" && pwd)}
+FRAGMENT=$BOARD/linux-rg35xxsp.fragment
+CONFIG=$BOARD/linux-rg35xxsp.config
+# The fragment lines that may be left off for now, spelled exactly as the
+# fragment spells them, one per line: said and skipped, nothing else. The
+# first is the joypad driver, still on the input-polldev API 7.2 removed, so
+# its Kconfig entry cannot be selected (patches/linux/README). Every other
+# line the fragment names must be in the built config, exactly, or the build
+# stops: a kernel without the panel, the backlight or the Wi-Fi is not a
+# build to hand anyone.
+# A second line here is a decision, and the only way to make one.
+FRAGMENT_MAYBE='CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y'
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+
+# Every line the fragment names, against a config: the exact line is in it,
+# or the line is on the may-be list. Anything else fails, naming the symbol
+# and what the config says instead of it. $1 the config to check; returns
+# non-zero if any line did not hold.
+check_fragment() {
+	_cfg=$1
+	[ -r "$FRAGMENT" ] || { echo "rg35xxsp-kernel: no $FRAGMENT" >&2; return 1; }
+	_bad=0
+	while IFS= read -r _line; do
+		case $_line in
+		CONFIG_*=*|"# CONFIG_"*" is not set") ;;
+		*) continue ;;
+		esac
+		case $_line in
+		"# "*) _sym=${_line#\# }; _sym=${_sym%% *} ;;
+		*) _sym=${_line%%=*} ;;
+		esac
+		if grep -qxF "$_line" "$_cfg"; then
+			continue
+		fi
+		case " $FRAGMENT_MAYBE " in
+		*" $_line "*)
+			echo "rg35xxsp-kernel: $_line: left off (on the may-be list)" >&2
+			continue ;;
+		esac
+		if _have=$(grep -m1 "^\(# \)\?$_sym[= ]" "$_cfg"); then
+			echo "rg35xxsp-kernel: $_line did not hold: $_cfg has '$_have'" >&2
+		else
+			echo "rg35xxsp-kernel: $_line did not hold: $_sym is not in $_cfg" >&2
+		fi
+		_bad=1
+	done < "$FRAGMENT"
+	[ $_bad = 0 ]
+}
+
+case ${1:-} in
+--verify-config)
+	[ $# = 2 ] || { echo "usage: $0 [--verify-config CONFIG]" >&2; exit 2; }
+	if check_fragment "$2"; then
+		echo "rg35xxsp-kernel: $2 holds every line of $FRAGMENT"
+	else
+		exit 1
+	fi
+	exit 0 ;;
+"") ;;
+*) echo "usage: $0 [--verify-config CONFIG]" >&2; exit 2 ;;
+esac
 
 # The builder mounts the volume at /work (make rg35xxsp-kernel); a machine
 # without one builds under $HOME/.tmp/opencode, the same way.
@@ -44,7 +107,12 @@ if [ ! -f "$TARBALL" ]; then
 	wget -q -O "$TARBALL.part" "$LINUX_URL"
 	mv "$TARBALL.part" "$TARBALL"
 fi
-echo "$LINUX_SHA256  $TARBALL" | sha256sum -c - >/dev/null
+# $TARBALL as kernel.org published it, or the line that says what it is not
+if ! _sum=$(echo "$LINUX_SHA256  $TARBALL" | sha256sum -c - 2>&1); then
+	echo "rg35xxsp-kernel: $_sum" >&2
+	echo "rg35xxsp-kernel: $TARBALL is not $LINUX_URL" >&2
+	exit 1
+fi
 
 rm -rf "$SRC" "$OUT"
 # And what a run before this one left in the output folder: a device tree built
@@ -83,31 +151,12 @@ if [ -d "$BOARD/dts" ]; then
 fi
 
 k() { make -s -C "$SRC" O="$OUT" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" "$@"; }
-cp "$BOARD/linux-rg35xxsp.config" "$OUT/.config"
+cp "$CONFIG" "$OUT/.config"
 ARCH=arm64 scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" \
-	"$BOARD/linux-rg35xxsp.fragment"
+	"$FRAGMENT"
 k olddefconfig
-# Each line of the fragment as it came out. One the kernel does not offer at
-# all - the joypad driver still on the input-polldev API 7.2 removed, so its
-# Kconfig entry cannot be selected - is said and left off; one that is there
-# under another value stops the build.
-bad=0
-grep -E '^(CONFIG_[A-Z0-9_]+=.*|# CONFIG_[A-Z0-9_]+ is not set)$' \
-	"$BOARD"/linux-rg35xxsp.fragment | while read -r line; do
-	case $line in
-	"# "*) sym=${line#\# }; sym=${sym%% *} ;;
-	*) sym=${line%%=*} ;;
-	esac
-	if grep -qxF "$line" "$OUT/.config"; then
-		:
-	elif grep -q "^\(# \)\?$sym[= ]" "$OUT/.config"; then
-		echo "rg35xxsp-kernel: $line did not hold" >&2
-		exit 1
-	else
-		echo "rg35xxsp-kernel: $line: $sym is not in this kernel's config" >&2
-	fi
-done || bad=1
-[ $bad = 0 ] || exit 1
+# Every line of the fragment, against the config that came out of olddefconfig
+check_fragment "$OUT/.config" || exit 1
 
 k Image $DTBS
 cp "$OUT/arch/arm64/boot/Image" "$DIR/"
