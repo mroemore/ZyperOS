@@ -85,17 +85,21 @@ const device_profile device_profile_rg35xxsp = {
 	.coreopts = dev_coreopts_rg35xxsp,
 	.speaker_mono = true,   /* one speaker */
 	.mute_switch = false,   /* no side switch */
-	/* The joypad's motor is on PWM channel 2, but nothing has felt the
-	 * launcher buzz it yet; Diatom's port runs it */
-	.rumble = false,
+	/* The joypad's motor is on PWM channel 2 and the pad is its FF_RUMBLE
+	 * device (plastron's dts: pwms "enable"), so the launcher's buzz and
+	 * Diatom's rumble run on it. Nothing has felt a buzz on this unit
+	 * yet: the truth is the tester's. */
+	.rumble = true,
 	.player2 = false,       /* not built or tried on it */
 	/* Its USB-C is the port to a computer and its charger; the Wi-Fi radio
 	 * is built in, so no adapter shares the port and nothing is unplugged
 	 * for the cable (the Pixel 2's and R36S's shared port is not this) */
 	.usb_shared_port = false,
-	/* The DE33 display engine has a gamma table, but the launcher's path
-	 * to it (src/panelgamma.c) is the RK3326 VOP's and is not tried here */
-	.screen_colors = false,
+	/* The DE33 display engine's gamma table, through the sunxi path
+	 * (src/panelgamma_sunxi.h, /dev/disp), not the RK3326 VOP's DRM
+	 * GAMMA_LUT: the SP's sun4i-drm has no such property. Whether this
+	 * kernel exposes /dev/disp is the unit's question (Task 11's board). */
+	.screen_colors = true,
 	.wifi = DEV_WIFI_BUILTIN,
 	.thermal_zones = rg35xxsp_zones,
 	/* None until a real SP's cutoff is measured: the level's rule alone */

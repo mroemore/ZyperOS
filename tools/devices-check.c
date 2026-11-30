@@ -243,11 +243,12 @@ static void rg35xxsp(void)
 	   !p->chords.stick_dpad,
 	   "rg35xxsp: brightness on MENU+VOL, MENU on press, Home, no taps or battery lights, no stick");
 	ck(p->model == NULL && !p->model_borrowed && !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   p->speaker_mono && !p->rumble && !p->player2 && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
-	   "rg35xxsp: no model yet, no Bluetooth, GPU shaders and frames, one speaker, the joypad's motor not run "
-	   "by the launcher yet, no Player 2, a port of its own and built-in Wi-Fi");
-	ck(!p->mute_switch && !p->screen_colors && p->batt_empty_mv == 0,
-	   "rg35xxsp: no mute switch or Screen Colors, and no empty voltage until its cutoff is measured");
+	   p->speaker_mono && p->rumble && !p->player2 && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
+	   "rg35xxsp: no model yet, no Bluetooth, GPU shaders and frames, one speaker, the joypad's motor, "
+	   "no Player 2, a port of its own and built-in Wi-Fi");
+	ck(!p->mute_switch && p->screen_colors && p->batt_empty_mv == 0,
+	   "rg35xxsp: no mute switch, Screen Colors on the sunxi table, and no empty voltage until its cutoff "
+	   "is measured");
 	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_NONE,
 	   "rg35xxsp: MENU is the word on a round key");
 	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN) &&
@@ -274,13 +275,16 @@ static void rg35xxsp(void)
 	   "rg35xxsp: the pad's BTN_THUMBL and BTN_THUMBR unmapped, no stick");
 	{
 		const dev_default *d = p->coreopts;
-		bool any = false, rumble = false;
+		bool any = false;
+		int rumble = 0;
 
 		for (; d && d->key; d++) {
 			any = true;
-			if (strstr(d->key, "pak1") || strstr(d->key, "rumble")) rumble = true;
+			if (strstr(d->key, "pak1") || strstr(d->key, "rumble")) rumble++;
 		}
-		ck(any && !rumble, "rg35xxsp: the Pixel 2's core options, no rumble until the motor is run");
+		ck(any && rumble == 3,
+		   "rg35xxsp: the Pixel 2's core options, and its three rumble options (the N64's two Rumble Paks "
+		   "and PrBoom's)");
 	}
 	ck(zones_are(p->thermal_zones, "cpu-thermal", "gpu-thermal"),
 	   "rg35xxsp: its chip's zones, its device tree's cpu-thermal and gpu-thermal");
@@ -296,6 +300,19 @@ static void rg35xxsp(void)
 		ck(n == 12 && rising && ladder[0] == RG35XXSP_BRIGHT_FLOOR && ladder[n - 1] == RG35XXSP_BRIGHT_TOP &&
 		   RG35XXSP_BRIGHT_FLOOR * 100 >= RG35XXSP_BRIGHT_TOP * 2,
 		   "rg35xxsp: twelve rising rungs 88..2499, and a dim on the floor (3.5% of 2499), not near zero");
+		/* The default is 8% of the panel, on the rung nearest it, and at
+		 * most the design's 10% ceiling: 225 (rung 3), not the Pixel 2's
+		 * middle rung 5 (412, 16.5%) */
+		{
+			int want8 = RG35XXSP_BRIGHT_TOP * 8 / 100, best = 0;
+
+			for (i = 1; i < n; i++)
+				if (abs(ladder[i] - want8) < abs(ladder[best] - want8)) best = i;
+			ck(RG35XXSP_BRIGHT_DEFAULT >= 0 && RG35XXSP_BRIGHT_DEFAULT < n &&
+			   RG35XXSP_BRIGHT_DEFAULT == best &&
+			   ladder[RG35XXSP_BRIGHT_DEFAULT] * 100 <= RG35XXSP_BRIGHT_TOP * 10,
+			   "rg35xxsp: default brightness rung 3 (225, 9.0%), the rung nearest 8% and under 10%");
+		}
 	}
 	{
 		/* Its GPU: the H700's gpu@1800000 and the six OPPs plastron's 0007

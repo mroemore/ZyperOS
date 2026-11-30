@@ -255,3 +255,17 @@
 		function = "gpio_out";
 	};
 };
+
+/*
+ * The SP has no headphone jack, but the 2024 tree gives the codec
+ * hp-det-gpios (PI3, the Plus's jack detect). On this board the pin is not a
+ * jack: left in, the codec makes a "Headphone Jack" input device that can
+ * read plugged and put the sound on the headphone path, where nothing is
+ * wired. Deleting the property stops the jack from existing at all, so the
+ * speaker is the only output (src/device/rg35xxsp.c's RK_JACK 0 says the
+ * launcher reads no switch either). The line out and speaker switches are
+ * turned on by sp_audio_route.
+ */
+&codec {
+	/delete-property/ hp-det-gpios;
+};

@@ -37,14 +37,33 @@
  * Pixel 2's top would be 10% of this panel and its floor black, so the port
  * takes RK_BRIGHT_LADDER from that header.
  *
- * Its sound is SDL2's, as the Pixel 2's, but the levels are the RK817's mixer
- * controls, which the SP's codec does not share: the volume steps are not
- * heard on this handheld yet. The launcher's audio waits on the same codec
- * work (ZyperOS's src/device/rg35xxsp.c). */
+ * Its sound is SDL2's, as the Pixel 2's, and its codec the SoC's H616
+ * (allwinner,sun50i-h616-codec, mainline's sun4i-codec): the level is its
+ * "DAC Playback Volume" and its line out and speaker switches are the route
+ * (ZyperOS's src/device/rg35xxsp_levels.h), where the Pixel 2 writes the
+ * RK817's "Master Playback Volume". Its 2 dB headroom is the RK817's figure,
+ * a conservative start on this codec, not a measurement. */
 #define RK_PORT          "rg35xxsp"
 #include "../../src/device/rg35xxsp_input.h"
 #include "../../src/device/rg35xxsp_levels.h"
 #include "../../src/device/rg35xxsp_gpu.h"
+/* The H616 codec's controls and windows */
+#define GAIN_CTL         RG35XXSP_GAIN_CTL
+#define GAIN_RAW_MAX     RG35XXSP_GAIN_RAW_MAX
+#define SPK_ATT_TOP      RG35XXSP_SPK_ATT_TOP
+#define SPK_ATT_BOTTOM   RG35XXSP_SPK_ATT_BOTTOM
+#define HP_ATT_TOP       RG35XXSP_HP_ATT_TOP
+#define HP_ATT_BOTTOM    RG35XXSP_HP_ATT_BOTTOM
+#define USB_CTL          RG35XXSP_USB_CTL
+#define USB_RAW_MAX      RG35XXSP_USB_RAW_MAX
+#define USB_ATT_TOP      RG35XXSP_USB_ATT_TOP
+#define USB_ATT_BOTTOM   RG35XXSP_USB_ATT_BOTTOM
+#define RK_HEADROOM      RG35XXSP_HEADROOM
+/* The sunxi display's gamma table, not the PX30 VOP's GAMMA_LUT */
+#define RK_GAMMA_SUNXI
+/* The codec's line out and speaker on before any level is heard */
+#define RK_AUDIO_ROUTE() sp_audio_route()
+static void sp_audio_route(void);
 #define RK_KEYS          RG35XXSP_KEYS
 #define RK_BRIGHT_LADDER RG35XXSP_BRIGHT_LADDER
 #define RK_GPU_NODE      RG35XXSP_GPU_NODE
@@ -57,3 +76,19 @@
 #define RK_DMC           0
 
 #include "pixel2.c"
+
+/* The H616 codec's route: its line out at 0 dB and both switches on, so the
+ * DAC's level reaches LINEOUT and the speaker. Same as the launcher's
+ * (ZyperOS's src/device/rg35xxsp.c); a rejection is logged and the level is
+ * still written. */
+static void sp_audio_route(void)
+{
+	long v;
+
+	v = RG35XXSP_LINEOUT_VOL;
+	ctl_io(RG35XXSP_LINEOUT_CTL, &v, 1);
+	v = RG35XXSP_LINEOUT_EN;
+	ctl_io(RG35XXSP_LINEOUT_SWITCH_CTL, &v, 1);
+	v = RG35XXSP_SPEAKER_EN;
+	ctl_io(RG35XXSP_SPEAKER_CTL, &v, 1);
+}

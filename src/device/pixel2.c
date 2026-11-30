@@ -27,6 +27,9 @@
 #include "nightkeep.h"
 #include "levels.h"
 #include "panelgamma.h"
+#ifdef RK_GAMMA_SUNXI
+#include "panelgamma_sunxi.h"   /* the sunxi display's table, not the VOP's */
+#endif
 #include "phonelink.h"
 #include "platform.h"
 #include "portmenu.h"
@@ -70,6 +73,35 @@
 #ifndef RK_BACKLIGHT_FLOOR
 #define RK_BACKLIGHT_FLOOR (PANELGAMMA_FLOOR)
 #endif
+/* The rung a card with no saved brightness starts on: the Pixel 2's middle,
+ * or a device's own (the RG35XX SP's 8% of its panel:
+ * src/device/rg35xxsp_levels.h). */
+#ifndef RK_BRIGHT_DEFAULT
+#define RK_BRIGHT_DEFAULT BRIGHT_MAX / 2
+#endif
+/* The volume a card with no saved level starts on, -1 for the codec's own
+ * reset. The SP has a codec whose reset is silence, so it names a middle
+ * (src/device/rg35xxsp_levels.h). */
+#ifndef RK_VOL_DEFAULT
+#define RK_VOL_DEFAULT -1
+#endif
+/* The charger's `online`: the Pixel 2's and R36S's rk817 charger, or a
+ * device's own power supply (the SP's AXP717). */
+#ifndef RK_CHARGER_ONLINE
+#define RK_CHARGER_ONLINE "/sys/class/power_supply/rk817-charger/online"
+#endif
+/* Whether the gauge has the AXP717's current_now/voltage_now where the
+ * RK817 has current_avg/voltage_avg. The SP's AXP717 battery has no _avg
+ * files (axp20x_battery.c's axp717_battery_props), so its charging screen
+ * falls back to the instantaneous ones; the Pixel 2's and R36S's keep the
+ * average the rule was written around. */
+#ifndef RK_BATTERY_NOW
+#define RK_BATTERY_NOW 0
+#endif
+/* A device whose codec needs its output path switched on before a level is
+ * written (the SP's "Line Out Playback Switch" and "Speaker Switch") defines
+ * RK_AUDIO_ROUTE: it is called once, after the mixer opens and before the
+ * first level. Nothing else has it. */
 
 #include <dirent.h>
 #include <errno.h>
@@ -1049,6 +1081,11 @@ static void backlight_level(int raw)
 }
 
 static int mixer_fd = -1;
+#ifdef RK_GAMMA_SUNXI
+/* /dev/disp, for the sunxi display's own gamma table: the Pixel 2's path is
+ * the VOP's DRM GAMMA_LUT, which the SP's sun4i-drm does not have. */
+static int gamma_disp_fd = -1;
+#endif
 static int cur_vol = -1, cur_bright = -1;
 static int jack_was = -1;
 
@@ -1167,8 +1204,18 @@ static void display_gamma(const char *when)
 {
 	int raw, n;
 
+#ifdef RK_GAMMA_SUNXI
+	/* The SP's display is the sunxi one: its table is /dev/disp's, not the
+	 * RK3326 VOP's DRM GAMMA_LUT (which sun4i-drm does not carry). All the
+	 * SP's rungs are over PANELGAMMA_FLOOR, so the table is the player's
+	 * Screen Colors and Night Mode alone. */
+	if (gamma_disp_fd < 0) return;
+	raw = backlight_level_now();
+	n = panelgamma_sunxi_apply(gamma_disp_fd, &screen_color);
+#else
 	if (drm_fd < 0 || !display_held || (raw = backlight_level_now()) < 0) return;
 	n = panelgamma_apply_color(drm_fd, raw, &screen_color);
+#endif
 	if (n > 0)
 		fprintf(stderr, "video: the display's gamma table set for brightness %d, %s\n",
 		        raw, when);
@@ -1360,7 +1407,16 @@ void plat_settings_init(void)
 
 	mixer_fd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
 	if (mixer_fd < 0) fprintf(stderr, "settings: no /dev/snd/controlC0\n");
+#ifdef RK_GAMMA_SUNXI
+	gamma_disp_fd = open("/dev/disp", O_RDWR | O_CLOEXEC);
+	if (gamma_disp_fd < 0) fprintf(stderr, "video: no /dev/disp; Screen Colors have no table\n");
+#endif
 	jack_open();
+	/* The codec's output path on, before any level: a device that needs it
+	 * says so (the SP's line out and speaker switches). */
+#ifdef RK_AUDIO_ROUTE
+	RK_AUDIO_ROUTE();
+#endif
 
 	/* The player's last choice wins, as on the Brick; failing that, whatever
 	 * the panel is already at, to the nearest rung. */
@@ -1390,8 +1446,8 @@ void plat_settings_init(void)
 		for (i = 1; i <= BRIGHT_MAX; i++)
 			if (abs(bright_ladder[i] - raw) < abs(bright_ladder[b] - raw)) b = i;
 	}
-	cur_vol    = v >= 0 ? clampi(v, 0, VOL_MAX)    : -1;
-	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : BRIGHT_MAX / 2;
+	cur_vol    = v >= 0 ? clampi(v, 0, VOL_MAX)    : RK_VOL_DEFAULT;
+	cur_bright = b >= 0 ? clampi(b, 0, BRIGHT_MAX) : RK_BRIGHT_DEFAULT;
 	/* Screen Colors before the first table: written to the file even when
 	 * Standard, so a launcher started again in the same boot leaves no
 	 * older line for Diatom to read */
@@ -1456,7 +1512,11 @@ void plat_display_plain(void)
 	if (drm_fd < 0 || !display_held) return;
 	/* Saturation too: the program after this one sees the panel plain */
 	screen_saturation_apply(0);
+#ifdef RK_GAMMA_SUNXI
+	n = panelgamma_sunxi_apply(gamma_disp_fd, NULL) == 0 ? 1 : -1;
+#else
 	n = panelgamma_clear(drm_fd);
+#endif
 	if (n > 0)
 		fprintf(stderr, "video: the display's gamma table emptied for the program after this one\n");
 	else if (n < 0)
@@ -2270,15 +2330,24 @@ bool plat_charge_read(ch_reading *r)
 	r->pct = v;
 	/* Into the battery positive: rk817_charger says Discharging below 0 */
 	v = read_int("/sys/class/power_supply/battery/current_avg");
+#if RK_BATTERY_NOW
+	if (v == -1) v = read_int("/sys/class/power_supply/battery/current_now");
+#endif
 	/* -1 is read_int's no answer, and a current of -1 uA is none either */
 	r->ma_known = v != -1;
 	r->ma = r->ma_known ? v / 1000 : 0;
+#if RK_BATTERY_NOW
+	v = read_int("/sys/class/power_supply/battery/voltage_avg");
+	if (v == -1) v = read_int("/sys/class/power_supply/battery/voltage_now");
+	r->mv = v / 1000;
+#else
 	r->mv = read_int("/sys/class/power_supply/battery/voltage_avg") / 1000;
+#endif
 	v = read_int("/sys/class/power_supply/battery/charge_now");
 	r->now_mah = v >= 0 ? v / 1000 : -1;
 	v = read_int("/sys/class/power_supply/battery/charge_full");
 	r->full_mah = v > 0 ? v / 1000 : -1;
-	r->online = read_int("/sys/class/power_supply/rk817-charger/online") == 1;
+	r->online = read_int(RK_CHARGER_ONLINE) == 1;
 	if ((fd = open("/sys/class/power_supply/battery/status", O_RDONLY | O_CLOEXEC)) >= 0) {
 		n = read(fd, st, sizeof st - 1);
 		close(fd);
@@ -2380,7 +2449,7 @@ bool plat_battery(int *pct, bool *charging)
 		 * rk817_charger says Discharging on the cable with a full battery,
 		 * and Auto Off powered a plugged-in device down, twice on
 		 * 2026-11-04. */
-		v = read_int("/sys/class/power_supply/rk817-charger/online");
+		v = read_int(RK_CHARGER_ONLINE);
 		if (RK_DC_CHARGING && v == 0 && battery_charging()) v = 1;
 		if (v == 0 || v == 1) {
 			*charging = charging_from(v, NULL);

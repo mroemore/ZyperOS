@@ -2398,6 +2398,17 @@ device-files: build-native/devicegen
 	@mkdir -p config/device
 	./build-native/devicegen config/device
 
+# The RG35XX SP's own numbers and files (tools/spfeatures-check.c): its
+# 8% default on its 0..2499 ladder, the H616 codec's DAC control and window,
+# its route switches, its own asound.conf, the deleted headphone switch, the
+# board's packages and the sunxi gamma path. Plain C, no SDL.
+check-spfeatures: build-native/spfeatures-check
+	@./build-native/spfeatures-check
+
+build-native/spfeatures-check: tools/spfeatures-check.c src/device/rg35xxsp_levels.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -g -o $@ tools/spfeatures-check.c
+
 check-devicegen: build-native/devicegen
 	@mkdir -p build-native/devicegen-out
 	@./build-native/devicegen build-native/devicegen-out

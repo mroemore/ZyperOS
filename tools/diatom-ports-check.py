@@ -11,10 +11,14 @@ adjacent string literals, and checks what ends up in each binary:
 
   pixel2, r36s  /sys/class/devfreq/ff400000.gpu/{max,min}_freq
                 its ceiling 0 / 300 MHz / 200 MHz, its floor 520 MHz, the
-                DDR's ceiling file, and soc-thermal for On-Screen Stats
+                DDR's ceiling file, and soc-thermal for On-Screen Stats;
+                the RK817's "Master Playback Volume" (255) and the 2 dB
+                headroom, not the SP's codec's controls
   rg35xxsp      /sys/class/devfreq/1800000.gpu/{max,min}_freq
                 its ceiling 0 / 456 MHz / 420 MHz, its floor 648 MHz, no DDR
-                ceiling file (the H700 has no DMC), and cpu-thermal
+                ceiling file (the H700 has no DMC), and cpu-thermal; the H616
+                codec's "DAC Playback Volume" and its line-out/speaker route,
+                and the sunxi gamma table (panelgamma_sunxi_apply)
 
 The Pixel 2's and the R36S's strings are pinned to what they wrote before the
 device hooks existed (RK_GPU_*, HUD_ZONE_*), so a hook that moved them fails
@@ -43,6 +47,11 @@ PORTS = {
         "dmc": True,
         "zones": ("soc-thermal", "gpu-thermal"),
         "not_zones": ("cpu-thermal",),
+        "gain": "Master Playback Volume",
+        "not_gain": "DAC Playback Volume",
+        "route": (),
+        "headroom": "0.7943",
+        "sunxi": False,
     },
     "r36s": {
         "node": "ff400000.gpu",
@@ -51,6 +60,11 @@ PORTS = {
         "dmc": False,
         "zones": ("soc-thermal", "gpu-thermal"),
         "not_zones": ("cpu-thermal",),
+        "gain": "Master Playback Volume",
+        "not_gain": "DAC Playback Volume",
+        "route": (),
+        "headroom": "0.7943",
+        "sunxi": False,
     },
     "rg35xxsp": {
         "node": "1800000.gpu",
@@ -59,6 +73,11 @@ PORTS = {
         "dmc": False,
         "zones": ("cpu-thermal", "gpu-thermal"),
         "not_zones": ("soc-thermal",),
+        "gain": "DAC Playback Volume",
+        "not_gain": "Master Playback Volume",
+        "route": ("Line Out Playback Volume", "Line Out Playback Switch", "Speaker Switch"),
+        "headroom": "0.7943",
+        "sunxi": True,
     },
 }
 
@@ -131,6 +150,19 @@ def check(cc, cflags, port, want):
     for other in ("ff400000.gpu", "1800000.gpu"):
         if other != node and any(other in lit for lit in lits):
             fails.append("%s: names the GPU node of another board (%s)" % (port, other))
+
+    # The codec's level and the headroom: the Pixel 2's and R36S's RK817
+    # control and 2 dB, the SP's H616 control and its line-out/speaker route.
+    need(want["gain"], "codec's level control")
+    if any(want["not_gain"] == lit for lit in lits):
+        fails.append("%s: writes %s, another board's codec control" % (port, want["not_gain"]))
+    for lit in want["route"]:
+        need(lit, "codec's routing control")
+    if want["headroom"] not in run.stdout:
+        fails.append("%s: no audio headroom (%s)" % (port, want["headroom"]))
+    if ("panelgamma_sunxi_apply" in run.stdout) != want["sunxi"]:
+        fails.append("%s: %s the sunxi gamma table" %
+                     (port, "does not use" if want["sunxi"] else "uses"))
     return fails
 
 
@@ -144,14 +176,16 @@ def main():
     for port, want in PORTS.items():
         fails += check(cc, cflags, port, want)
         if not any(f.startswith(port + ":") for f in fails):
-            print("  ok   %s: %s, 0/%s/%s Hz, floor %s%s" %
+            print("  ok   %s: %s, 0/%s/%s Hz, floor %s%s; %s%s" %
                   (port, want["node"], want["steps"][1], want["steps"][2],
-                   want["floor"], "" if want["dmc"] else ", no DDR ceiling"))
+                   want["floor"], "" if want["dmc"] else ", no DDR ceiling",
+                   want["gain"], ", sunxi gamma" if want["sunxi"] else ""))
     if fails:
         for f in fails:
             print("FAIL " + f)
         return 1
-    print("ok: each Diatom port's power ceilings and thermal zones are its own device's")
+    print("ok: each Diatom port's power ceilings, thermal zones, codec controls and gamma path "
+          "are its own device's")
     return 0
 
 

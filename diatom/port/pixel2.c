@@ -44,6 +44,9 @@
 #ifndef RK_JACK
 #define RK_JACK 1
 #endif
+/* A port whose codec needs its output path switched on before a level is
+ * written (the SP's line out and speaker) defines RK_AUDIO_ROUTE: it is
+ * called once, after the mixer opens. Nothing else has it. */
 /* Whether the DDR has a ceiling to set: its rate through the kernel's DMC
  * driver, /sys/class/devfreq/dmc. Not on the R36S (RK_DMC 0), whose device
  * tree leaves the DMC off and its DDR at the loader's rate: with the ceiling
@@ -84,6 +87,9 @@
 #include "hud.h"
 #include "osdbar.h"
 #include "panelgamma.h"
+#ifdef RK_GAMMA_SUNXI
+#include "panelgamma_sunxi.h"   /* the sunxi display's table, not the VOP's */
+#endif
 #include "port_clock.h"
 #include "port_cpufreq.h"
 #include "port_power.h"
@@ -108,11 +114,21 @@
  * (2026-10-30). MP4 plays everything 2 dB down too (for its own overs, in
  * October), so a game and a song sound alike. Not a USB-C DAC, which has its
  * own path and has not been heard to clip. */
-#define RK817_HEADROOM 0.7943f
+#ifndef RK_HEADROOM
+#define RK_HEADROOM 0.7943f
+#endif
+/* The name the rest of this file uses; the SP gives its own figure
+ * (diatom/port/rg35xxsp.c, src/device/rg35xxsp_levels.h). */
+#define RK817_HEADROOM RK_HEADROOM
 
 /* ---------- the display ---------------------------------------------------- */
 
 static int                 g_drm_fd = -1;
+#ifdef RK_GAMMA_SUNXI
+/* /dev/disp, the sunxi display's gamma table: the SP's sun4i-drm has no
+ * GAMMA_LUT CRTC property (the Pixel 2's VOP path). */
+static int                 g_disp_fd = -1;
+#endif
 static struct gbm_device  *g_gbm;
 static struct gbm_surface *g_gbm_surface;
 static struct gbm_bo      *g_shown_bo;      /* on glass, released after the next flip */
@@ -224,7 +240,9 @@ struct dm_ctl_elem_value {
 #define DM_CTL_ELEM_READ   _IOWR('U', 0x12, struct dm_ctl_elem_value)
 #define DM_CTL_ELEM_WRITE  _IOWR('U', 0x13, struct dm_ctl_elem_value)
 
+#ifndef GAIN_CTL
 #define GAIN_CTL     "Master Playback Volume"
+#endif
 #define GAIN_LEVELS  20         /* what the USER moves in: 20 steps of 5% */
 
 /* The windows the twenty levels spread over, as ATTENUATION from the
@@ -246,11 +264,21 @@ struct dm_ctl_elem_value {
  * same numbers and the same rounding on both sides, for the reason brick.c
  * gives: a level that crosses the socket has to mean the same thing on both.
  * Change one, change the other. */
+#ifndef GAIN_RAW_MAX
 #define GAIN_RAW_MAX    255
+#endif
+#ifndef SPK_ATT_TOP
 #define SPK_ATT_TOP     0
+#endif
+#ifndef SPK_ATT_BOTTOM
 #define SPK_ATT_BOTTOM  97   /* 87 until 1.0.6: two old steps under the old floor */
+#endif
+#ifndef HP_ATT_TOP
 #define HP_ATT_TOP      11
+#endif
+#ifndef HP_ATT_BOTTOM
 #define HP_ATT_BOTTOM   188
+#endif
 
 /* A USB-C DAC's volume: "USB Playback Volume" on the codec's card, a software
  * volume that plastron's ALSA config puts in front of the DAC (its pcm.usb),
@@ -260,10 +288,18 @@ struct dm_ctl_elem_value {
  * DAC plugged in mid-game needs nothing re-applied. 0-255, 0.375 dB a step,
  * the codec's step; 0 is silence. The window is ZyperOS's, a starting guess
  * from the EarPods' headphone window. Change one, change the other. */
+#ifndef USB_CTL
 #define USB_CTL         "USB Playback Volume"
+#endif
+#ifndef USB_RAW_MAX
 #define USB_RAW_MAX     255
+#endif
+#ifndef USB_ATT_TOP
 #define USB_ATT_TOP     11
+#endif
+#ifndef USB_ATT_BOTTOM
 #define USB_ATT_BOTTOM  188
+#endif
 
 static bool g_muted;                /* the launcher's */
 static int  g_mixer_fd = -1;
@@ -864,7 +900,11 @@ static void display_gamma(void)
 		}
 	}
 	if (want == g_gamma_have) return;
+#ifdef RK_GAMMA_SUNXI
+	n = panelgamma_sunxi_apply(g_disp_fd, &g_gamma_color) == 0 ? 1 : -1;
+#else
 	n = panelgamma_apply_color(g_drm_fd, want, &g_gamma_color);
+#endif
 	if (n > 0)
 		port_logf(DIATOM_LOG_INFO, RK_PORT ": the display's gamma table set for brightness %d%s",
 		          want, g_gamma_color.night ? ", Night Mode on" : "");
@@ -1822,7 +1862,15 @@ bool diatom_port_init(diatom_port_caps *out)
 	g_thread_running = true;
 
 	g_mixer_fd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+#ifdef RK_GAMMA_SUNXI
+	g_disp_fd = open("/dev/disp", O_RDWR | O_CLOEXEC);
+	if (g_disp_fd < 0)
+		port_logf(DIATOM_LOG_WARN, RK_PORT ": no /dev/disp; Screen Colors have no table");
+#endif
 	jack_open();
+#ifdef RK_AUDIO_ROUTE
+	RK_AUDIO_ROUTE();
+#endif
 	input_open();
 	/* The motor is the joypad's: plastron's device tree hands PWM0 to the
 	 * joypad driver, which makes the pad an FF_RUMBLE device. An image
@@ -1876,6 +1924,9 @@ void diatom_port_shutdown(void)
 	if (g_pad_fd >= 0)   close(g_pad_fd);
 	if (g_keys_fd >= 0)  close(g_keys_fd);
 	if (g_jack_fd >= 0)  close(g_jack_fd);
+#ifdef RK_GAMMA_SUNXI
+	if (g_disp_fd >= 0)  close(g_disp_fd);
+#endif
 	pthread_mutex_lock(&g_audio_dev_mx);
 	if (g_audio)         SDL_CloseAudioDevice(g_audio);
 	g_audio = 0;

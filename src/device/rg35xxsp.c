@@ -10,9 +10,14 @@
  *   keys are two keys of their own, not a rocker axis; no stick, so no
  *   sticks to read; MENU is BTN_MODE. Its POWER is the AXP717's
  *   axp20x-pek, which sends KEY_POWER like the Pixel 2's;
- * - no headphone jack to read (RK_JACK 0): the codec reports a switch on a
- *   board with no jack wired to it, so the speaker's window is the one
- *   sound uses and the status bar shows no headphones;
+ * - no headphone jack to read (RK_JACK 0), and its codec node has no
+ *   hp-det-gpios (plastron's dts deletes it): the H616 codec's jack switch
+ *   is not made at all, so a floating pin can never put the sound on the
+ *   headphone path, and the speaker's window is the one sound uses;
+ * - its sound is the SoC's H616 codec, not the RK817: the level is its
+ *   "DAC Playback Volume" and the route its "Line Out Playback Volume" and
+ *   "Speaker Switch" (rg35xxsp_levels.h), and the 2 dB headroom Diatom
+ *   still applies is the RK817's figure, not this codec's measurement;
  * - its backlight is the device tree's pwm-backlight, 0..2499 (RK_BRIGHT_
  *   LADDER's twelve rungs), not the Pixel 2's 0..255;
  * - its radio is on the board (RK_WIFI_PRESENT true): the RTL8821CS, so
@@ -34,6 +39,33 @@
  * docs/devices/rg35xxsp.md, "For a tester", says how. */
 #include "rg35xxsp_levels.h"
 #include "rg35xxsp_usb.h"
+
+/* The H616 codec's playback controls and their windows
+ * (rg35xxsp_levels.h): the DAC's digital volume is the level, the line out
+ * and the speaker switch are its route, and the USB-C DAC keeps the Pixel
+ * 2's software control. */
+#define GAIN_CTL             RG35XXSP_GAIN_CTL
+#define GAIN_RAW_MAX         RG35XXSP_GAIN_RAW_MAX
+#define SPK_ATT_TOP          RG35XXSP_SPK_ATT_TOP
+#define SPK_ATT_BOTTOM       RG35XXSP_SPK_ATT_BOTTOM
+#define HP_ATT_TOP           RG35XXSP_HP_ATT_TOP
+#define HP_ATT_BOTTOM        RG35XXSP_HP_ATT_BOTTOM
+#define USB_CTL              RG35XXSP_USB_CTL
+#define USB_RAW_MAX          RG35XXSP_USB_RAW_MAX
+#define USB_ATT_TOP          RG35XXSP_USB_ATT_TOP
+#define USB_ATT_BOTTOM       RG35XXSP_USB_ATT_BOTTOM
+/* Where the gain is written and what it starts at */
+#define RK_VOL_DEFAULT       RG35XXSP_VOL_DEFAULT
+/* The AXP717's charger, not the RK817's */
+#define RK_CHARGER_ONLINE    RG35XXSP_CHARGER_ONLINE
+#define RK_BATTERY_NOW       1
+/* The DE33 display's table is the sunxi one (/dev/disp), not the VOP's */
+#define RK_GAMMA_SUNXI
+/* The codec's line out and speaker must be on before a level is heard */
+#define RK_AUDIO_ROUTE()     sp_audio_route()
+static void sp_audio_route(void);
+/* 8% of the panel at most, not the Pixel 2's middle rung (rg35xxsp_levels.h) */
+#define RK_BRIGHT_DEFAULT    RG35XXSP_BRIGHT_DEFAULT
 
 #define RK_ID          "rg35xxsp"
 #define RK_JACK        0
@@ -62,6 +94,20 @@ static rg35xxsp_usb sp_usb;      /* the probe's state (rg35xxsp_usb.h) */
 
 #include "rg35xxsp_usb.c"
 #include "pixel2.c"
+
+/* The H616 codec's route: its line out at 0 dB and both switches on, so the
+ * DAC's level reaches LINEOUT and the speaker. The card's reset state leaves
+ * the line out muted; the speaker pin is a DAPM pin switch. The headphone
+ * path is gone with hp-det-gpios (the board has no jack), so the speaker is
+ * the only output. Called from plat_settings_init once the mixer is open,
+ * and from Diatom's port at its start; a rejection is logged by ctl_write and
+ * the level is still written. */
+static void sp_audio_route(void)
+{
+	ctl_write(RG35XXSP_LINEOUT_CTL, RG35XXSP_LINEOUT_VOL);
+	ctl_write(RG35XXSP_LINEOUT_SWITCH_CTL, RG35XXSP_LINEOUT_EN);
+	ctl_write(RG35XXSP_SPEAKER_CTL, RG35XXSP_SPEAKER_EN);
+}
 
 /* ---- the lid -------------------------------------------------------------- */
 
