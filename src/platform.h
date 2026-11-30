@@ -311,8 +311,9 @@ void plat_resident_on_unlock(void (*fn)(int id));
 void plat_resident_pause(bool on);
 /* Flush the resident's battery save now (Diatom's `FLUSH`, answered with
  * `FLUSHED`): the lid's sleep, so a game that saved in the last second is not
- * left to the every-eighth-frame autosave. True when Diatom answered within
- * timeout_ms; false with no resident, or when it did not answer. */
+ * left to the every-eighth-frame autosave. True when there is no resident to
+ * ask, or Diatom answered within timeout_ms; false only when a flush was
+ * asked for and did not answer (the caller logs that). */
 bool plat_resident_flush(unsigned timeout_ms);
 
 /* Called from inside plat_resident_wait when Diatom reports its speed step,

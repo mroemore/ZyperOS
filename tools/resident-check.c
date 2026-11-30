@@ -294,6 +294,9 @@ int main(void)
 	pid_t pid;
 	unsigned t0;
 
+	printf("no resident yet:\n");
+	CHECK(plat_resident_flush(10), "nothing to flush, and no false failure");
+
 	snprintf(path, sizeof path, "/tmp/zyperos-resident-check-%d.sock", (int)getpid());
 	unlink(path);
 	listener = socket(AF_UNIX, SOCK_STREAM, 0);

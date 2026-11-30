@@ -384,8 +384,21 @@ static bool lid_write_state(const char *state)
 
 /* plat_run's child, while one is running: the slow way's game has no socket,
  * so the lid stops it with SIGSTOP rather than through the resident. -1 when
- * no child is running. */
+ * no child is running. `g_run_game` is false for the updater, which must not
+ * be stopped mid-write; `g_run_stopped` is whether the lid has it stopped,
+ * for the escalation's SIGCONT. */
 static pid_t g_run_child = -1;
+static bool  g_run_game;
+static bool  g_run_stopped;
+
+/* The slow way runs Diatom for a game, and zyperos-update for a rollback
+ * (src/update_screen.c): only the game is the lid's to stop. */
+static bool run_is_game(const char *prog)
+{
+	const char *base = strrchr(prog, '/');
+
+	return base && !strcmp(base + 1, "diatom");
+}
 
 static bool lid_flush_game(void)
 {
@@ -405,8 +418,15 @@ static void lid_pause_game(void)
 	plat_resident_quiet(true);
 	bgm_hold(BGM_HOLD_START, true);
 	if (g_run_child > 0) {
-		if (kill(g_run_child, SIGSTOP) != 0)
-			fprintf(stderr, "lid: stop child %ld: %s\n", (long)g_run_child, strerror(errno));
+		/* The updater is left running: a rollback mid-write is not a game
+		 * to freeze, and the suspend freezes it safely if the kernel takes
+		 * it. */
+		if (g_run_game) {
+			if (kill(g_run_child, SIGSTOP) == 0)
+				g_run_stopped = true;
+			else
+				fprintf(stderr, "lid: stop child %ld: %s\n", (long)g_run_child, strerror(errno));
+		}
 	} else {
 		plat_resident_pause(true);
 	}
@@ -415,8 +435,11 @@ static void lid_pause_game(void)
 static void lid_resume_game(void)
 {
 	if (g_run_child > 0) {
-		if (kill(g_run_child, SIGCONT) != 0)
-			fprintf(stderr, "lid: continue child %ld: %s\n", (long)g_run_child, strerror(errno));
+		if (g_run_game && g_run_stopped) {
+			if (kill(g_run_child, SIGCONT) != 0)
+				fprintf(stderr, "lid: continue child %ld: %s\n", (long)g_run_child, strerror(errno));
+			g_run_stopped = false;
+		}
 	} else {
 		plat_resident_pause(false);
 	}
@@ -708,6 +731,8 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 	 * slow way, and the child is what the sleep path stops (g_run_child). */
 	device_power_pressed();          /* drain stale events */
 	g_run_child = pid;
+	g_run_game = run_is_game(argv[0]);
+	g_run_stopped = false;
 	int ms_since_term = -1;
 	for (;;) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
@@ -718,12 +743,14 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		if (run_tick) run_tick();
 		plat_lid_poll();
 		if (device_power_pressed() && ms_since_term < 0) {
-			if (plat_lid_event() != LID_NO_LID) {
+			if (g_run_game && plat_lid_event() != LID_NO_LID) {
 				/* POWER is the lid's during a game: one tap sleeps, the
-				 * next wakes. Not a turn-off. */
+				 * next wakes. Not a turn-off. An update keeps POWER's
+				 * cancel. */
 				plat_lid_power();
 			} else {
 				run_power_pressed = true;
+				if (g_run_stopped) { kill(pid, SIGCONT); g_run_stopped = false; }
 				kill(pid, SIGTERM);
 				ms_since_term = 0;
 			}
@@ -732,18 +759,24 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 		 * a power press ends it, TERM and its state written, but not taken
 		 * for one */
 		if (run_stop && ms_since_term < 0) {
+			if (g_run_stopped) { kill(pid, SIGCONT); g_run_stopped = false; }
 			kill(pid, SIGTERM);
 			ms_since_term = 0;
 		}
 		if (ms_since_term >= 0) {
 			ms_since_term += 100;
 			if (ms_since_term > 3000) {
+				/* A child the lid stopped cannot act on the TERM: let it
+				 * run first, as the resident's escalation does. */
+				if (g_run_stopped) { kill(pid, SIGCONT); g_run_stopped = false; }
 				kill(pid, SIGKILL);
 				ms_since_term = -1;
 			}
 		}
 	}
 	g_run_child = -1;
+	g_run_game = false;
+	g_run_stopped = false;
 #else
 	if (waitpid(pid, &status, 0) < 0) return -1;
 #endif

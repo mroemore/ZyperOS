@@ -98,8 +98,10 @@ int main(void)
 	 * was not open the last time it was read */
 	reset();
 	s = (lid_state){ .last = LID_CLOSED };
+	g_event = LID_OPEN;
 	ck(!lid_frame(&s, 1000, &ops), "open first: nothing to wake");
 	ck(wakes == 0, "open first: no wake path");
+	ck(s.last == LID_OPEN, "open first: the switch was read");
 
 	/* A refused suspend: the fallback is taken, and said once */
 	reset();
@@ -208,7 +210,9 @@ int main(void)
 	s = (lid_state){ 0 };
 	g_event = LID_OPEN;
 	ck(lid_power(&s, LID_OPEN, 1000) == LID_POWER_SLEEP, "power: sleeps with the lid open");
+	ck(s.by_power, "power: still a power sleep");
 	ck(!lid_frame(&s, 1100, &ops) && wakes == 0, "power: the open lid does not wake it");
+	ck(s.by_power && s.asleep, "power: still a power sleep after the frame");
 	g_event = LID_CLOSED;
 	ck(!lid_frame(&s, 2000, &ops), "power: the lid closes while asleep");
 	ck(!s.by_power, "power: the lid owns the sleep now");

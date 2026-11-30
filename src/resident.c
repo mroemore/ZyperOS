@@ -240,6 +240,7 @@ bool plat_resident_flush(unsigned timeout_ms)
 	size_t keep_n = 0;
 	bool ok = false;
 
+	if (dsock < 0) return true;   /* no resident: nothing to ask */
 	if (!dsend("FLUSH")) return false;
 	for (;;) {
 		unsigned waited = plat_now_ms() - t0;
