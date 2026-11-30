@@ -707,6 +707,13 @@ check-core-stamp:
 check-core-room:
 	@sh tools/core-room-check.sh
 
+# A device's own shelf list (config/systems-<id>.cfg) against the cores its
+# vendor/ carries (tools/systems-vendor-check.sh): a core named there and
+# missing is a shelf that opens onto nothing, which mk/payload.sh refuses
+# only at image time. Skips without vendor/, as check-corepins does.
+check-systems-vendor:
+	@sh tools/systems-vendor-check.sh
+
 # The debugging tools (docs/building.md, "Debugging on the device"). px2-perf's
 # percentiles, frame times, CPU ticks and speed against the clock
 # (tools/px2-perf.h), plain C on this computer; px2-snap's choice of a game's
