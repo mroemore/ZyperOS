@@ -51,6 +51,12 @@ BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF=y
 # Access over the USB cable
 BR2_PACKAGE_DROPBEAR=y
 
+# The initramfs's one program, rootswitch: boot.scr boots it as /rdinit with
+# the kernel, and it mounts the slot's squashfs root and hands over to its init
+# (board/rg35xxsp/post-image.sh packs it). The Brick's program, built for this
+# card: no partition names and no games partition to update a root from
+BR2_PACKAGE_RG35XXSP_ROOTSWITCH=y
+
 # Images: a 64 MB FAT boot partition at 4 MiB and the card image (see
 # genimage.cfg); the root is the squashfs below. No ext4 root: nothing has
 # read rootfs.ext4 since the root went to squashfs on every board.

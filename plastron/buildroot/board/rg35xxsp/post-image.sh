@@ -44,6 +44,14 @@ sh "$BR2_EXTERNAL_PX2_PATH/board/zyperos/post-image-slots.sh" "$BOARD_DIR" "$BOA
 
 # boot.scr loads each of these from the slot's folder: all four in a/
 fail() { echo "rg35xxsp post-image: boot.vfat $*" >&2; exit 1; }
+# And the boot script names the root rootswitch mounts (genimage.cfg's
+# partition 2 or 4, which bootstate.cmd puts in zy_part): on an MBR card there
+# is no partition name for rootswitch to fall back on, so a boot script
+# without this boots to nothing
+if ! tail -c +65 "$BINARIES_DIR/boot.scr" | grep -aq 'zyperos.root=/dev/mmcblk0p${zy_part}'; then
+	echo "rg35xxsp post-image: boot.scr does not name the slot's root" >&2
+	exit 1
+fi
 for f in Image.lz4 initramfs.cpio.gz rg35xxsp.dtb Image; do
 	"$HOST_DIR/bin/mdir" -i "$BINARIES_DIR/boot.vfat" "::a/$f" > /dev/null 2>&1 || fail "has no a/$f"
 done

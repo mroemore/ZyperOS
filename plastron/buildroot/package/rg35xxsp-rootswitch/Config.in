@@ -1,0 +1,11 @@
+config BR2_PACKAGE_RG35XXSP_ROOTSWITCH
+	bool "rg35xxsp-rootswitch"
+	depends on BR2_aarch64
+	help
+	  The RG35XX SP's initramfs program, /rdinit: it mounts the slot's
+	  squashfs root, which the boot script names on the kernel's line
+	  (zyperos.root=), and hands over to its init. It is the Brick's
+	  program, built without the two things the SP's MBR card has not:
+	  the partitions' names, to find the root by, and a games partition
+	  to put a new root on. Built static;
+	  board/rg35xxsp/post-image.sh packs it into initramfs.cpio.gz.
