@@ -2444,6 +2444,8 @@ check-device-compile:
 	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/r36s.c; \
 	echo "  diatom: port/rg35xxsp.c (port/pixel2.c with the RG35XX SP's keys)"; \
 	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/rg35xxsp.c; \
+	echo "  diatom: each port's power ceilings and thermal zones are its own device's"; \
+	python3 tools/diatom-ports-check.py "$(CC)" "-std=gnu11 -D_GNU_SOURCE $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm)"; \
 	echo "  portkeys: tools/portkeys.c, the Pixel 2's keys, bar and motor over a port, whole"; \
 	$(CC) $$F -Isrc -Idiatom/src -Idiatom/include tools/portkeys.c tools/pkkeys.c tools/pkfeel.c src/menukeys.c src/hotkeys.c \
 		tools/pkshutter.c src/pcm_out.c; \

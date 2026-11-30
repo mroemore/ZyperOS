@@ -1588,9 +1588,17 @@ bool diatom_port_level_plugged(void)
 	return __atomic_exchange_n(&g_jack_moved, false, __ATOMIC_RELAXED);
 }
 
-/* On-Screen Stats' host side (port/hud_host.h), on the Pixel 2's sensors */
+/* On-Screen Stats' host side (port/hud_host.h), on the board's sensors: the
+ * SoC's thermal zone and the GPU's on the Pixel 2 and the R36S (soc-thermal,
+ * gpu-thermal). A handheld whose tree names its CPU's zone otherwise gives
+ * both as HUD_ZONE_A and HUD_ZONE_B before this file (the RG35XX SP's
+ * cpu-thermal: dts/sun50i-h700-anbernic-rg35xx-sp.dts). */
+#ifndef HUD_ZONE_A
 #define HUD_ZONE_A       "soc-thermal"
+#endif
+#ifndef HUD_ZONE_B
 #define HUD_ZONE_B       "gpu-thermal"
+#endif
 #define HUD_BATTERY_FILE "/sys/class/power_supply/battery/capacity"
 #include "hud_host.h"
 
@@ -1613,13 +1621,36 @@ void diatom_port_mute_set(bool on)
 
 bool diatom_port_mute_get(void) { return g_muted; }
 
-/* The ceilings, off this board's own tables: the CPU's steps (1296 MHz at
- * the top), the DDR's three trained rates (194, 328, 1056 MHz) and the GPU's
- * steps (200 to 520 MHz). FULL gives each back its top: the CPU its own
- * maximum, and 0 to a devfreq max_freq, which the kernel reads as no
- * ceiling. The DDR runs under the performance governor (plastron's
- * S01governor), so its ceiling is its rate. And the GPU's floor at its top
- * step, 520 MHz, while a core draws with it (see diatom_port.h). */
+/* The GPU's devfreq node and its steps: the RK3326's ff400000.gpu and its
+ * OPPs 200 to 520 MHz on the Pixel 2 and the R36S (plastron's
+ * board/px2/dts/rk3326s-gkd-pixel2.dts). The node is the kernel's devfreq
+ * device under /sys/class/devfreq; the steps are what its max_freq takes at
+ * Medium and Light (Full writes 0, no ceiling) and the top step Fast
+ * Forward's floor holds. A handheld whose GPU is another node with other
+ * steps gives all four as RK_GPU_NODE, RK_GPU_LIGHT, RK_GPU_MEDIUM and
+ * RK_GPU_TOP before this file, in Hz (the RG35XX SP's gpu@1800000, 420 to
+ * 648 MHz: ZyperOS's src/device/rg35xxsp_gpu.h). */
+#ifndef RK_GPU_NODE
+#define RK_GPU_NODE   "ff400000.gpu"
+#define RK_GPU_LIGHT  200000000
+#define RK_GPU_MEDIUM 300000000
+#define RK_GPU_TOP    520000000
+#elif !defined(RK_GPU_LIGHT) || !defined(RK_GPU_MEDIUM) || !defined(RK_GPU_TOP)
+#error "a port's RK_GPU_NODE comes with RK_GPU_LIGHT, RK_GPU_MEDIUM and RK_GPU_TOP"
+#endif
+
+/* A step as the string sysfs takes it, from the number a port gives */
+#define RK_FREQ_(hz) #hz
+#define RK_FREQ(hz)  RK_FREQ_(hz)
+
+/* The ceilings, off the board's own tables: the CPU's steps (1296 MHz at the
+ * top), the DDR's three trained rates (194, 328, 1056 MHz; none on a board
+ * without a DMC, RK_DMC 0) and the GPU's steps (RK_GPU_* above). FULL gives
+ * each back its top: the CPU its own maximum, and 0 to a devfreq max_freq,
+ * which the kernel reads as no ceiling. The DDR runs under the performance
+ * governor (plastron's S01governor), so its ceiling is its rate. And the
+ * GPU's floor at its top step while a core draws with it (see
+ * diatom_port.h). */
 static const diatom_power_profile PX2_POWER = {
 	.clock = {
 		{ DIATOM_CPUFREQ "scaling_max_freq", { NULL, "1008000", "816000" },
@@ -1627,11 +1658,12 @@ static const diatom_power_profile PX2_POWER = {
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "328000000" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ "/sys/class/devfreq/" RK_GPU_NODE "/max_freq",
+		  { "0", RK_FREQ(RK_GPU_MEDIUM), RK_FREQ(RK_GPU_LIGHT) }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = "/sys/class/devfreq/" RK_GPU_NODE "/min_freq",
+	.gpu_floor_top = RK_FREQ(RK_GPU_TOP),
 };
 
 /* The same with the DDR at its full rate at every level, for a card with the
@@ -1650,12 +1682,16 @@ static const diatom_power_profile PX2_POWER_STEADY = {
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "0" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ "/sys/class/devfreq/" RK_GPU_NODE "/max_freq",
+		  { "0", RK_FREQ(RK_GPU_MEDIUM), RK_FREQ(RK_GPU_LIGHT) }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = "/sys/class/devfreq/" RK_GPU_NODE "/min_freq",
+	.gpu_floor_top = RK_FREQ(RK_GPU_TOP),
 };
+
+#undef RK_FREQ
+#undef RK_FREQ_
 
 void diatom_port_fast_clock(bool cpu, bool gpu)
 {

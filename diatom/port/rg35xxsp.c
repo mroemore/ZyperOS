@@ -22,6 +22,16 @@
  * No DDR ceiling (RK_DMC 0): its device tree has no DMC node, so there is no
  * /sys/class/devfreq/dmc to write.
  *
+ * Its GPU is the SoC's gpu@1800000 with its own six OPPs, 420 to 648 MHz
+ * (ZyperOS's src/device/rg35xxsp_gpu.h, from plastron's 0002 and 0007
+ * patches), so the power ceilings take RK_GPU_NODE and its steps: Light the
+ * lowest OPP and Medium the second, as the Pixel 2's are of its five, and the
+ * Fast Forward floor the top. WHICH STEPS the levels should take on the H700
+ * is NOT MEASURED ON THE UNIT yet.
+ *
+ * Its On-Screen Stats read the CPU's own thermal zone, cpu-thermal, where the
+ * Pixel 2's tree calls that sensor soc-thermal.
+ *
  * Its brightness rungs are its pwm-backlight's 0..2499, the launcher's own
  * (ZyperOS's src/device/rg35xxsp_levels.h), not the Pixel 2's 0..255: the
  * Pixel 2's top would be 10% of this panel and its floor black, so the port
@@ -34,8 +44,14 @@
 #define RK_PORT          "rg35xxsp"
 #include "../../src/device/rg35xxsp_input.h"
 #include "../../src/device/rg35xxsp_levels.h"
+#include "../../src/device/rg35xxsp_gpu.h"
 #define RK_KEYS          RG35XXSP_KEYS
 #define RK_BRIGHT_LADDER RG35XXSP_BRIGHT_LADDER
+#define RK_GPU_NODE      RG35XXSP_GPU_NODE
+#define RK_GPU_LIGHT     RG35XXSP_GPU_LIGHT
+#define RK_GPU_MEDIUM    RG35XXSP_GPU_MEDIUM
+#define RK_GPU_TOP       RG35XXSP_GPU_TOP
+#define HUD_ZONE_A       "cpu-thermal"
 #define RK_STICKS        0
 #define RK_JACK          0
 #define RK_DMC           0

@@ -17,6 +17,7 @@
 #include "../src/device/profile.h"
 #include "../src/device/evcode.h"
 #include "../src/device/rg35xxsp_levels.h"
+#include "../src/device/rg35xxsp_gpu.h"
 #include "../src/device/rg35xxsp_usb.h"
 #include "../src/ds/button.h"
 #include "../src/thermal.h"
@@ -295,6 +296,24 @@ static void rg35xxsp(void)
 		ck(n == 12 && rising && ladder[0] == RG35XXSP_BRIGHT_FLOOR && ladder[n - 1] == RG35XXSP_BRIGHT_TOP &&
 		   RG35XXSP_BRIGHT_FLOOR * 100 >= RG35XXSP_BRIGHT_TOP * 2,
 		   "rg35xxsp: twelve rising rungs 88..2499, and a dim on the floor (3.5% of 2499), not near zero");
+	}
+	{
+		/* Its GPU: the H700's gpu@1800000 and the six OPPs plastron's 0007
+		 * patch gives it, 420..648 MHz, and Diatom's levels on two of
+		 * them: Light the lowest, Medium the second, Fast Forward's
+		 * floor the top (src/device/rg35xxsp_gpu.h). */
+		static const int opps[] = RG35XXSP_GPU_OPPS;
+		int i, n = (int)(sizeof opps / sizeof opps[0]);
+		bool rising = true;
+
+		for (i = 1; i < n; i++)
+			if (opps[i] <= opps[i - 1]) rising = false;
+		ck(!strcmp(RG35XXSP_GPU_NODE, "1800000.gpu") && n == RG35XXSP_GPU_OPP_N &&
+		   n == 6 && rising && opps[0] == 420000000 && opps[n - 1] == 648000000,
+		   "rg35xxsp: the H700's GPU devfreq gpu@1800000, six rising OPPs 420..648 MHz");
+		ck(RG35XXSP_GPU_LIGHT == opps[0] && RG35XXSP_GPU_MEDIUM == opps[1] &&
+		   RG35XXSP_GPU_TOP == opps[n - 1],
+		   "rg35xxsp: Diatom's light and medium on its two lowest steps, the floor on its top");
 	}
 	ck(rg35xxsp_cable_attached(1, 1) && !rg35xxsp_cable_attached(0, 1) &&
 	   !rg35xxsp_cable_attached(1, 0) && !rg35xxsp_cable_attached(-1, 1) &&
