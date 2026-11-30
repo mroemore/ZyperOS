@@ -26,6 +26,33 @@ CONFIG_PWM_SUN4I=y
 # The card's root, read-only.
 CONFIG_SQUASHFS=y
 
+# And what else the card carries, nothing else: the boot partition is FAT
+# (genimage.cfg's boot.vfat, mounted as vfat) and the games partition datapart
+# makes is exFAT (board/px2/rootfs-overlay/etc/init.d/datapart's mkfs.exfat,
+# "the games partition ZyperOS keeps its folder on"), so ext4, vfat and exfat
+# stay with squashfs. What goes is every filesystem a distribution's config
+# carries and this card never holds: btrfs, f2fs, iso9660 (with its zisofs),
+# udf, ntfs3, msdos, ext2 (ext4 mounts an ext2 image), nfs and 9p.
+#
+# Btrfs is the one that moves the clock. fs/btrfs/Kconfig selects RAID6_PQ,
+# and that library benchmarks every raid6 parity function at boot to pick the
+# fastest - 509 ms on this SoC, "raid6: int64x1 816 MB/s" to "neonx8
+# 1874 MB/s", 0.049 s to 0.558 s of ROCKNIX's own dmesg on the unit. It is the
+# only selector of RAID6_PQ in this config (MD_RAID456, the other, is not
+# enabled), so the library and its benchmark leave with the filesystem. The
+# line cannot be written here: RAID6_PQ is hidden, absent from the config
+# rather than "not set", and this comment is where that promise lives.
+# CONFIG_EXT2_FS is not set
+# CONFIG_BTRFS_FS is not set
+# CONFIG_F2FS_FS is not set
+# CONFIG_ISO9660_FS is not set
+# CONFIG_UDF_FS is not set
+# CONFIG_MSDOS_FS is not set
+# CONFIG_NTFS3_FS is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_NFSD is not set
+# CONFIG_9P_FS is not set
+
 # The built-in Wi-Fi: an RTL8821CS on SDIO. Its firmware is in the config's
 # CONFIG_EXTRA_FIRMWARE list (rtw88/, rtl_bt/).
 CONFIG_RTW88=y
