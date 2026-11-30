@@ -53,6 +53,13 @@ CONFIG_SQUASHFS=y
 # CONFIG_NFSD is not set
 # CONFIG_9P_FS is not set
 
+# No multiple-device layer under the card: the SP has one slot, no RAID, and
+# no LVM or device mapper above it (the image has no mdadm, lvm2 or
+# cryptsetup), and its roots and its games partition are plain squashfs and
+# exFAT on the card's own partitions. MD is the parent the RAID personalities
+# and device-mapper both sit under.
+# CONFIG_MD is not set
+
 # The built-in Wi-Fi: an RTL8821CS on SDIO. Its firmware is in the config's
 # CONFIG_EXTRA_FIRMWARE list (rtw88/, rtl_bt/).
 CONFIG_RTW88=y
