@@ -9,17 +9,20 @@
 # anbernic_rg35xx_h700_defconfig, which v2026.04 already gives the LPDDR4
 # parameters ROCKNIX's H700 package carries in its lpddr4 defconfig.
 #
-# Output: $DIR/u-boot-sunxi-with-spl.bin, and the copy genimage places at
-# board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin. On the builder (make
-# rg35xxsp-bootloader) $DIR is /work/rg35xxsp-boot; on a machine without
-# /work, $HOME/.tmp/opencode/plastron/rg35xxsp-boot.
+# Output: $DIR/u-boot-sunxi-with-spl.bin, only. `make rg35xxsp-bootloader`
+# copies it from the volume into board/rg35xxsp/bootloader/ (the tree is
+# mounted read-only there); on a machine without /work, $DIR is
+# $HOME/.tmp/opencode/plastron/rg35xxsp-boot.
 #
-# Needs what building U-Boot needs: aarch64-linux-gnu-gcc, Python 3 with its
-# development headers (Python.h) and setuptools, and swig (pylibfdt, which
-# binman imports to write u-boot-sunxi-with-spl.bin in v2026.04). swig 4.3
-# builds it; 4.5.1 generates the Python 2 API and does not. On Void:
-# xbps-install python3-devel py3-setuptools swig, or put a Python that has
-# them first in PATH.
+# Needs what building U-Boot needs: aarch64-linux-gnu-gcc, patch(1), Python 3
+# with its development headers (Python.h) and setuptools, and swig 4.3.x
+# (pylibfdt, which binman imports to write u-boot-sunxi-with-spl.bin in
+# v2026.04; only 4.3.x is known to build it, and anything else is refused). On
+# Void, xbps-install patch python3-devel python3-setuptools, and swig 4.3.x
+# from its wheel (Void's own swig is 4.4.1, which this tree is not tested
+# with):
+#   pip install --user --break-system-packages --no-deps swig==4.3.1
+# The brick-boot image (make rg35xxsp-bootloader) has all of them.
 set -eu
 # The patches apply in filename order: 0001 before 0002, whatever the locale.
 LC_ALL=C
@@ -58,17 +61,32 @@ command -v "$CROSS_COMPILE"gcc >/dev/null 2>&1 || {
 	echo "rg35xxsp-bootloader: no $CROSS_COMPILE gcc (aarch64-linux-gnu-gcc is the default)" >&2
 	exit 1
 }
+command -v patch >/dev/null 2>&1 || {
+	echo "rg35xxsp-bootloader: no patch(1): the board's two U-Boot patches are applied with it (Void: xbps-install patch)" >&2
+	exit 1
+}
 command -v swig >/dev/null 2>&1 || {
 	echo "rg35xxsp-bootloader: no swig: U-Boot v2026.04's pylibfdt, which binman imports, is generated with it" >&2
 	exit 1
 }
+_swigv=$(swig -version 2>/dev/null |
+	sed -n 's/^SWIG Version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1)
+case $_swigv in
+4.3) ;;
+*)
+	echo "rg35xxsp-bootloader: swig ${_swigv:-unknown} will not build this tree's" \
+		"pylibfdt: only 4.3.x is known to (4.5.1 emits the Python 2 API, 4.4" \
+		"is untested). Void carries 4.4.1; use pip install --user" \
+		"--break-system-packages --no-deps swig==4.3.1, or the brick-boot image." >&2
+	exit 1 ;;
+esac
 _pyinc=$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["include"])' 2>/dev/null || true)
 [ -n "$_pyinc" ] && [ -f "$_pyinc/Python.h" ] || {
 	echo "rg35xxsp-bootloader: $(command -v python3 || echo python3) has no Python.h in ${_pyinc:-its include path}: pylibfdt is a C extension (Void: xbps-install python3-devel)" >&2
 	exit 1
 }
 python3 -c 'import setuptools' >/dev/null 2>&1 || {
-	echo "rg35xxsp-bootloader: $(command -v python3 || echo python3) has no setuptools: pylibfdt's setup.py needs it (Void: xbps-install py3-setuptools)" >&2
+	echo "rg35xxsp-bootloader: $(command -v python3 || echo python3) has no setuptools: pylibfdt's setup.py needs it (Void: xbps-install python3-setuptools)" >&2
 	exit 1
 }
 
@@ -106,10 +124,12 @@ make -s -C "$SRC_TFA" -j"$JOBS" PLAT=sun50i_h616 CROSS_COMPILE="$CROSS_COMPILE" 
 
 cd "$SRC_UBOOT"
 # In filename order, and each one whole: a patch that does not apply stops the
-# build rather than leaving a tree nobody described.
+# build rather than leaving a tree nobody described. patch(1), not git apply:
+# the build image has patch and no git. --no-backup-if-mismatch because 0002
+# lands at an offset in v2026.04 and would otherwise leave board.c.orig.
 for p in "$BOARD"/u-boot/patches/*.patch; do
-	if ! git apply -p1 --whitespace=nowarn "$p"; then
-		echo "rg35xxsp-bootloader: $(basename "$p") does not apply to U-Boot v2026.04" >&2
+	if ! patch --no-backup-if-mismatch -p1 -F0 -s --batch < "$p"; then
+		echo "rg35xxsp-bootloader: patch -p1 -F0 could not apply $(basename "$p") to U-Boot v2026.04" >&2
 		exit 1
 	fi
 done
@@ -130,9 +150,6 @@ SOURCE_DATE_EPOCH=$UBOOT_EPOCH make -s -j"$JOBS" ARCH=arm \
 	CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION="$UBOOT_LOCALVERSION" \
 	BL31="$SRC_TFA/build/sun50i_h616/release/bl31.bin"
 cp u-boot-sunxi-with-spl.bin "$DIR/"
-# Where genimage (in-partition-table = false, offset = 8K) reads it.
-mkdir -p "$BOARD/bootloader"
-cp u-boot-sunxi-with-spl.bin "$BOARD/bootloader/"
 strings u-boot-sunxi-with-spl.bin | grep -m1 "^U-Boot 20"
-ls -l "$BOARD/bootloader/u-boot-sunxi-with-spl.bin"
-sha256sum "$BOARD/bootloader/u-boot-sunxi-with-spl.bin"
+ls -l "$DIR/u-boot-sunxi-with-spl.bin"
+sha256sum "$DIR/u-boot-sunxi-with-spl.bin"
