@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * ZyperOS's device tree for the Anbernic RG35XX SP with the "v2" panel.
+ *
+ * Identical to sun50i-h700-anbernic-rg35xxsp-zyperos.dts except for the
+ * panel's first compatible string, which names the firmware blob
+ * panel-mipi-dpi-spi loads (panels/anbernic,rg35xx-sp-v2-panel.panel). The
+ * unit the port was written on has the plus-panel, so this one is UNVERIFIED
+ * ON HARDWARE: build it by name for a v2 unit and see whether the picture
+ * comes up before trusting it (board/rg35xxsp/dts/README).
+ */
+
+#include "sun50i-h700-anbernic-rg35xxsp-zyperos.dts"
+
+/ {
+	model = "Anbernic RG35XX SP (v2 panel)";
+};
+
+&panel {
+	compatible = "anbernic,rg35xx-sp-v2-panel", "panel-mipi-dpi-spi";
+};

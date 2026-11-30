@@ -1,0 +1,112 @@
+The RG35XX SP's device trees, and where every node comes from
+
+Two files, both built by scripts/build-rg35xxsp-kernel.sh into the 7.2.0 tree
+as allwinner/<name>.dtb (the script copies *.dts into
+arch/arm64/boot/dts/allwinner and appends a dtb- rule for each):
+
+  sun50i-h700-anbernic-rg35xxsp-zyperos.dts   the unit this port was written
+      on: the "plus-panel", 640x480. Task 4's defconfig and Task 6's boot
+      script name its DTB, sun50i-h700-anbernic-rg35xxsp-zyperos.dtb.
+  sun50i-h700-anbernic-rg35xxsp-v2panel-zyperos.dts   the same tree for a
+      unit with the "v2" panel: the one property that differs is the panel's
+      first compatible string (anbernic,rg35xx-sp-v2-panel). UNVERIFIED ON
+      HARDWARE - the port's own unit has the plus-panel. Build it by name
+      (make ... allwinner/sun50i-h700-anbernic-rg35xxsp-v2panel-zyperos.dtb)
+      for a v2 unit and check the picture before trusting it. A wrong
+      compatible loads a different panel firmware blob and, per the design
+      (specs/2026-11-30-rg35xxsp-port-design.md, "Panel variants"), gives a
+      garbled screen.
+
+Where each node comes from
+
+The main file includes upstream's sun50i-h700-anbernic-rg35xx-sp.dts, which
+includes sun50i-h700-anbernic-rg35xx-plus.dts, which includes
+sun50i-h700-anbernic-rg35xx-2024.dts, which includes sun50i-h616.dtsi. With
+board/rg35xxsp/patches/linux applied, that chain already has most of this
+board. The file says only what the chain does not.
+
+  node                          comes from
+  ----------------------------  -------------------------------------------
+  display-engine, mixer0,       sun50i-h616.dtsi (Task 1's patch 0002 adds
+  mixer1, tcon_top, tcon_lcd0   the DE33 half: mixer, TCON TOP and the LCD
+                                TCON). 2024.dts enables &de and &tcon_lcd0;
+                                the other two are enabled by absence of a
+                                status. The ZyperOS tree restates all four
+                                okay, together, because one missing is a
+                                black screen.
+  panel@0 on /spi               inherited: 2024.dts, from ROCKNIX's 0111 (the
+                                generic panel-mipi-dpi-spi driver) and, for
+                                the panel's own node, the trees' panel block:
+                                640x480, anbernic,rg35xx-plus-panel +
+                                panel-mipi-dpi-spi, spi-3wire,
+                                spi-max-frequency 3125000, reset PI14
+                                active-low, backlight &backlight,
+                                power-supply &reg_lcd, pinctrl
+                                lcd0_rgb888_pins / lcd0_suspend_pins.
+  backlight                     inherited: 2024.dts, from ROCKNIX's 0010: pwm-
+                                backlight on &pwm channel 0, 40000 ns, pin
+                                group lcd_backlight_pin (PD28, pwm0). The
+                                ZyperOS tree states the range it drives:
+                                eight anchor levels ending at 2499,
+                                num-interpolated-steps 357 (the kernel
+                                expands them to 0..2499), default level 0.
+  joypad (root)                 ROCKNIX's 0140 + 0150, which the port does
+                                not carry, so written here: 17 GPIO keys,
+                                amux-count 0, rumble on &pwm channel 2
+                                (pwm-names "enable", rumble boosts), and
+                                poll-interval 10 for input_setup_polling().
+  gpio-keys-lid                 inherited: sun50i-h700-anbernic-rg35xx-sp.dts
+                                (PE7, SW_LID, wakeup-source).
+  gpio-keys-volume              inherited: 2024.dts (volume up/down on PE1/PE2).
+  gpadc channel 0               sun50i-h616.dtsi's node, enabled here with
+                                channel@0 as the unit's tree has it; the
+                                joypad's io-channels names it, though with
+                                amux-count 0 the driver never reads it.
+  gpio-keys-gamepad             deleted: 2024.dts has a 15-button gpio-keys
+                                gamepad the unit does not (its joypad above
+                                holds the same pads, and ROCKNIX's 0140
+                                deleted it before adding the joypad).
+
+Two corrections to the port plan's text, from the unit's own decompiled tree
+(~/.tmp/opencode/rg35xxsp/sp-rocknix.dts, made from the dtb.img the unit
+boots):
+
+  - The panel is not on &spi0. It is on "spi_lcd: spi", a spi-gpio bus on
+    PI8 (CS), PI9 (SCK), PI10 (MOSI); the panel's path on the unit is
+    /spi/panel@0. The hardware SPI controller's pins are not wired to the
+    panel. Adding a second panel@0 under &spi0 would be a node nothing
+    probes.
+  - The panel's reset is PI14, not PE14 (&pio 8 14, GPIO_ACTIVE_LOW).
+    PE14 belongs to no node on this board.
+
+Verification (both files)
+
+In a built 7.2.0 tree with the board's patches applied, and the two .dts
+copied into arch/arm64/boot/dts/allwinner as the build script does:
+
+  make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+      allwinner/sun50i-h700-anbernic-rg35xxsp-zyperos.dtb \
+      allwinner/sun50i-h700-anbernic-rg35xxsp-v2panel-zyperos.dtb
+
+then, on the result,
+
+  dtc -I dtb -O dts -o check.dts <the .dtb>
+
+`make dtbs`, which builds every sunxi board, still fails - on
+sun50i-h700-anbernic-rg35xx-h.dtb, not on either file here: ROCKNIX's 0144
+adds a "&joypad { amux-count = <4>; }" override to the RG35XX H's tree, and
+0140, which would define that label, is one of the four ROCKNIX patches the
+port does not carry (patches/linux/README). The H is not this port's device;
+scripts/build-rg35xxsp-kernel.sh builds the board's DTBs by name (its
+DTBS list), which is why the tree built before this directory existed. The
+two files here build by name, exit 0.
+
+The decompiled zyperos tree was compared node by node with the unit's: the
+joypad's 17 children match it in GPIO, label and linux,code; /spi/panel@0
+matches in compatible, frequency, 3-wire, reset GPIO, backlight, supply and
+pinctrl; display-engine, both mixers, tcon_top and tcon_lcd0 are okay;
+gpio-keys-lid (PE7) and gpio-keys-volume (PE1/PE2) are present; and
+gpio-keys-gamepad is gone. "grep -c display-engine" on the decompiled output
+is 2, not 1: the node name and the compatible string
+"allwinner,sun50i-h616-display-engine" both contain the word. The node
+itself is there once.
