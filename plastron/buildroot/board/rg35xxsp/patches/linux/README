@@ -4,8 +4,10 @@ These are ROCKNIX's, from
 https://github.com/ROCKNIX/distribution, projects/ROCKNIX/devices/H700/
 patches/linux (the H700 handhelds' stack: the RG35XX SP, Plus, 2024 and H).
 scripts/build-rg35xxsp-kernel.sh applies them, in filename order, to
-kernel.org's linux-7.2.tar.xz with git apply -p1 -C1. A patch that does not
-apply stops the build.
+kernel.org's linux-7.2.tar.xz with git apply -p1 -C1; plastron's Buildroot
+build applies the same directory with patch -F0 -g0 -p1 (no fuzz at all), in
+the order the series file here gives. A patch that does not apply stops
+either build, and the two produce the same tree (the context note below).
 
 Why five of ROCKNIX's thirty-two files are absent
   0140-rg35xx-2024-use-rocknix-joypad-driver.patch  the board's device tree
@@ -23,7 +25,7 @@ Why five of ROCKNIX's thirty-two files are absent
   0203-sound-soc-Add-sunxi_v2-for-h616-ahub.patch.disabled  ROCKNIX's own
       audio HUB driver, which they ship switched off.
 
-The four that are not ROCKNIX's text
+The ten that are not ROCKNIX's text as published
   0002-rg35xx-enable-HDMI-LCD.patch  regenerated against vanilla 7.2.0. Its
       two sun8i_mixer.c hunks (the unused phy_index, and the engine.ops
       assignment the DE33 branch makes itself) no longer apply to 7.2.0's
@@ -33,9 +35,17 @@ The four that are not ROCKNIX's text
       block now sits where it anchors), so 0110 carries the driver and its
       Makefile line, and the entry comes from here. It sorts after 0002 and
       before 0110.
-  0127-enable-mmc1-for-RG35XX-2024.patch  one context line in its second
-      hunk lost its leading space on the way to us, which patch(1) forgives
-      and git apply does not; restored, nothing else changed.
+  0010-..., 0126-..., 0127-..., 0152-..., 0153-..., 0159-..., 0204-...
+      their context lines taken from 7.2.0, the changes untouched (0127 also
+      keeps the leading space of a context line it lost on the way to us,
+      which patch(1) forgives and git apply does not). Buildroot applies a
+      patch directory with patch -F0 (support/scripts/apply-patches.sh): no
+      fuzz at all, and these hunks were generated where the Anbernic device
+      trees had more lines around them than 7.2.0's, so patch found no place
+      for them while git apply -C1 did. Regenerating the context (not the
+      change) lets the one stack apply both ways: a fresh tree patched with
+      patch -F0 -g0 -p1 and one patched with git apply -p1 -C1 come out
+      byte-identical (2026-11-30).
 
   5-rocknix-joypad.patch  the same file as board/px2/patches/linux/5-rocknix-
       joypad.patch, ROCKNIX's single-ADC joypad driver: the SP's controls use
@@ -47,6 +57,12 @@ The four that are not ROCKNIX's text
       off, while every other fragment line that does not hold stops the
       build. The driver is ported in the repo's own copy, and this one is
       replaced with it.
+
+series
+  The order the patches apply in, one name a line: the numbered names', in
+  which 0002- sorts before 0002a- (the C collation, and the order the build
+  script's *.patch glob gives). Buildroot's applier iterates ls, whose order
+  depends on the container's locale; this file pins it.
 
 The firmware
   ../firmware/ is copied to external-firmware/ in the kernel tree, which is

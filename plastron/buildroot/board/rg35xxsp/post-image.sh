@@ -2,18 +2,20 @@
 # The RG35XX SP's card, sdcard.img in output-rg35xxsp/images: its boot files
 # (the kernel, also LZ4-compressed, and device tree the Buildroot kernel
 # build leaves in images/, the initramfs whose one program is rootswitch, the
-# boot loader, board/rg35xxsp/bootloader, from make rg35xxsp-bootloader), the
-# state partition, then board/zyperos/post-image-slots.sh: boot.scr from
-# boot-prelude.cmd, the shared bootstate.cmd and boot-slot.cmd, the first
-# bootstate.txt, and the card laid out by genimage.cfg.
+# boot loader, board/rg35xxsp/bootloader, from make rg35xxsp-bootloader), then
+# board/zyperos/post-image-slots.sh: boot.scr from boot-prelude.cmd, the
+# shared bootstate.cmd and boot-slot.cmd, the first bootstate.txt, root B
+# moved to the table's fourth entry (genimage.cfg writes it third, the third
+# staying empty for the games partition), and the card laid out by
+# genimage.cfg.
 #
 # The card is MBR, not the Brick's GPT: the H700's boot ROM reads sector 16
 # (8 KiB) for its first stage, where a GPT's own entries sit (genimage.cfg and
 # the design, "Card and updates").
 set -eu
 BOARD_DIR=$(dirname "$0")
-# The tree the kernel build for this port installs, written to the card under
-# the short name the boot script and genimage.cfg use
+# The device tree the kernel build for this port installs, written to the card
+# under the short name the boot script and genimage.cfg use
 DTB=sun50i-h700-anbernic-rg35xxsp-zyperos.dtb
 # Fixed dates, so the same files pack to the same bytes
 export SOURCE_DATE_EPOCH=1791936000
@@ -37,14 +39,7 @@ cp "$BINARIES_DIR/$DTB" "$BINARIES_DIR/rg35xxsp.dtb"
 # unpacking. Image stays beside it, for U-Boot's own boot command.
 "$HOST_DIR/bin/lz4" -9 -f -q --no-frame-crc "$BINARIES_DIR/Image" "$BINARIES_DIR/Image.lz4"
 cp "$BOARD_DIR/bootloader/u-boot-sunxi-with-spl.bin" "$BINARIES_DIR/"
-# The state partition, empty: ext4, 16 MB, for what changes and has to last.
-# The same bytes every build: fixed UUID and hash seed, and the build's date
-rm -f "$BINARIES_DIR/state.ext4"
-dd if=/dev/zero of="$BINARIES_DIR/state.ext4" bs=1M count=0 seek=16 2> /dev/null
-E2FSPROGS_FAKE_TIME=$SOURCE_DATE_EPOCH "$HOST_DIR/sbin/mkfs.ext4" -q -F -L plastron-state \
-	-O ^64bit,^orphan_file -U 2d8f6a40-6c1e-4f5b-9e3a-706c61737465 \
-	-E hash_seed=2d8f6a40-6c1e-4f5b-9e3a-706c61737465 "$BINARIES_DIR/state.ext4"
-# boot.scr, bootstate.txt, genimage, and root B where genimage.cfg writes it
+# boot.scr, bootstate.txt, genimage, and root B moved to partition 4
 sh "$BR2_EXTERNAL_PX2_PATH/board/zyperos/post-image-slots.sh" "$BOARD_DIR" "$BOARD_DIR/boot-slot.cmd" rootfs
 
 # boot.scr loads each of these from the slot's folder: all four in a/

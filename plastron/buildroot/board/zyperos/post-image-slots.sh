@@ -13,10 +13,8 @@
 # written, so root B, the third it writes, is moved to the table's fourth
 # entry afterwards: the games partition the first boot adds
 # (/etc/init.d/datapart) stays partition 3, as every card before the slots has
-# it, and starts after root B. A board whose card writes root B fourth itself
-# (the RG35XX SP's, which has a state partition third) is left as it is. A GPT
-# board (the Brick) writes root B fourth, after its state partition, and
-# leaves the games partition the fifth.
+# it, and starts after root B. A GPT board (the Brick) writes root B fourth,
+# after its state partition, and leaves the games partition the fifth.
 set -eu
 BOARD_DIR=$1
 TAIL=${2:-$(dirname "$0")/boot-slots.cmd}
@@ -73,29 +71,6 @@ if grep -q 'partition-table-type *= *"gpt"' "$BOARD_DIR/genimage.cfg"; then
 	echo "post-image-slots: GPT, root B written as partition 4"
 	exit 0
 fi
-# The table as genimage writes it: the partitions genimage.cfg lists, in that
-# order, without the boot loader's own area (in-partition-table = false).
-# Every MBR board so far writes root B third and leaves the third entry to
-# the games partition the first boot adds, so root B is moved to the fourth.
-# A board that writes root B fourth itself (the RG35XX SP's card, with its
-# state partition third) has already placed it where bootstate.cmd boots slot
-# b, and the table is left as it is.
-TABLE=$(awk '
-	/^[[:space:]]*partition[[:space:]]/ { name = $2; intable = 1; inpart = 1; next }
-	inpart && /^[[:space:]]*}/ { if (intable) print name; inpart = 0; next }
-	inpart && /in-partition-table[[:space:]]*=[[:space:]]*false/ { intable = 0 }
-' "$BOARD_DIR/genimage.cfg")
-ROOT_B_POS=$(printf '%s\n' "$TABLE" | awk -v name="$ROOT-b" '$0 == name { print NR }')
-case "$ROOT_B_POS" in
-4)
-	echo "post-image-slots: root B is partition 4, as $BOARD_DIR/genimage.cfg writes it"
-	exit 0 ;;
-3) ;;
-*)
-	echo "post-image-slots: $BOARD_DIR/genimage.cfg's table is not the card's: root B" \
-		"($ROOT-b) is entry ${ROOT_B_POS:-none} of $(printf '%s\n' "$TABLE" | grep -c .)" >&2
-	exit 1 ;;
-esac
 python3 - "$BINARIES_DIR/sdcard.img" <<'PY'
 import struct, sys
 p = sys.argv[1]
