@@ -1,5 +1,7 @@
 /* rootswitch's reading of the kernel's command line, apart so the host can
- * test it (ZyperOS's tools/rootswitch-check.c, make check-rootswitch). */
+ * test it (ZyperOS's tools/rootswitch-check.c, make check-rootswitch). Both
+ * inline: a build with only one of them in use would otherwise warn that the
+ * other is unused (the RG35XX SP's has no root update). */
 #ifndef ROOTSWITCH_CMDLINE_H
 #define ROOTSWITCH_CMDLINE_H
 
@@ -10,7 +12,7 @@
  * (board/brick/boot-slot.cmd) puts on the line for the slot it boots: 1 and
  * the device in out when the line has one, whole, that starts with /dev/
  * and fits; 0 otherwise, and rootswitch finds the root by its name */
-static int root_from_cmdline(const char *cmdline, char *out, size_t size)
+static inline int root_from_cmdline(const char *cmdline, char *out, size_t size)
 {
 	static const char key[] = "zyperos.root=";
 	const char *p = cmdline;
@@ -32,7 +34,7 @@ static int root_from_cmdline(const char *cmdline, char *out, size_t size)
 }
 
 /* rootupdate=1, a word of its own, from the boot script */
-static int update_from_cmdline(const char *cmdline)
+static inline int update_from_cmdline(const char *cmdline)
 {
 	const char *p = cmdline;
 
