@@ -1,0 +1,19 @@
+# What ROCKNIX's H700 DDR4 defconfig adds to U-Boot v2026.04's own
+# anbernic_rg35xx_h700_defconfig, and why each line is here rather than left
+# to U-Boot's defaults:
+#
+#   AXP_DISABLE_BOOT_ON_POWERON  what board.c's AXP717 charge-only-boot path
+#                                (patches/0002) is gated on: without it a
+#                                charger plug starts the unit
+#   EFI_LOADER                   dead weight on a boot this budget measures
+#   BOOTDELAY                    no console delay at all
+#   LED_STATUS                   the status LED shows the loader is alive
+#                                before the panel is
+CONFIG_AXP_DISABLE_BOOT_ON_POWERON=y
+CONFIG_EFI_LOADER=n
+CONFIG_BOOTDELAY=0
+CONFIG_LED_STATUS=y
+CONFIG_LED_STATUS_GPIO=y
+CONFIG_LED_STATUS0=y
+CONFIG_LED_STATUS_BIT=267
+CONFIG_LED_STATUS_STATE=2
