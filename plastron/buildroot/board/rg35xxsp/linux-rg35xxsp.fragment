@@ -16,6 +16,23 @@ CONFIG_DRM_PANEL_MIPI=y
 CONFIG_DRM_SUN4I=y
 CONFIG_DRM_SUN50I_PLANES=y
 
+# The panel is DPI: tcon-lcd0 drives its RGB lines and the SPI panel driver
+# (DRM_PANEL_MIPI) sends its mode and init sequence, so the SoC's MIPI-DSI
+# controller has no node in this tree to bind - 0155's
+# DRM_MODE_CONNECTOR_DSI is the connector's type, not the path. DRM_ITE_IT6263
+# is the LVDS-to-HDMI bridge other ROCKNIX boards carry; this board's tree has
+# no node for it either.
+#
+# The H700's HDMI controller stays although the SP has no HDMI port. The
+# device tree enables 6000000.hdmi (0204's HDMI sound machine names it), and
+# sun4i-drm's component walk follows tcon-top's HDMI ports to that node: a
+# tree with the node enabled and no driver leaves the display engine waiting
+# for a component that never registers, which is no card1 and no display.
+# Turning it off is a device tree change - disable the node, drop 0204 - not a
+# config line; it is worth 2 to 4 ms when someone does it and can test it.
+# CONFIG_DRM_SUN6I_DSI is not set
+# CONFIG_DRM_ITE_IT6263 is not set
+
 # The H700's GPU, Mali-G31.
 CONFIG_DRM_PANFROST=y
 
