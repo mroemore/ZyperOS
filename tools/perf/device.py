@@ -41,7 +41,6 @@ import platform
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -370,8 +369,10 @@ def restore_tree(snap):
 
     A path the run created is removed.  A path that existed before the run is
     never removed: if it was snapshotted it is rewritten when its bytes
-    changed, and if it was too large or unreadable to snapshot it is left
-    alone and reported, never deleted.
+    changed (or recreated when the run deleted it), and if it was too large
+    or unreadable to snapshot it is left alone and reported, never deleted.
+    A symlink left at a snapshotted path is unlinked before the original bytes
+    are written, so a restore cannot write outside the tree.
     """
     root = snap["root"]
     if not os.path.isdir(root):
@@ -389,6 +390,13 @@ def restore_tree(snap):
                     changed.append(rel + " (created by the run, removed)")
                 elif original is None:
                     changed.append(rel + " (existed before the run, not snapshotted: left alone)")
+                elif os.path.islink(path):
+                    os.unlink(path)
+                    with open(path, "wb") as f:
+                        f.write(original["data"])
+                    os.chmod(path, original["mode"])
+                    os.utime(path, ns=(original["mtime_ns"], original["mtime_ns"]))
+                    changed.append(rel + " (was a link: replaced with the original file)")
                 else:
                     with open(path, "rb") as f:
                         now = f.read()
@@ -400,6 +408,22 @@ def restore_tree(snap):
                         changed.append(rel + " (rewritten, restored)")
             except OSError:
                 changed.append(rel + " (could not restore)")
+
+    # A file the run deleted is put back.  Only snapshotted files can be.
+    for rel, original in snap["files"].items():
+        path = os.path.join(root, rel)
+        if os.path.exists(path) or os.path.islink(path):
+            continue
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(original["data"])
+            os.chmod(path, original["mode"])
+            os.utime(path, ns=(original["mtime_ns"], original["mtime_ns"]))
+            changed.append(rel + " (deleted by the run, recreated)")
+        except OSError:
+            changed.append(rel + " (deleted by the run, could not recreate)")
+
     for dirpath, _dirnames, _filenames in os.walk(root, topdown=False):
         rel = os.path.relpath(dirpath, root)
         if rel not in snap["dirs"]:
@@ -649,24 +673,21 @@ def resolve(spec, systems):
 # Running
 
 
-def write_append(path, scratch, profile, net_port):
-    video = ""
-    if profile == "raw":
-        # Fast-forward needs no vsync or threaded pipeline; see README.
-        video = 'video_vsync = "false"\nvideo_threaded = "false"\n'
-    net = ""
-    if net_port:
-        net = (
-            'network_cmd_enable = "true"\n'
-            'network_cmd_port = "%d"\n'
-            'network_cmd_allow_remote = "false"\n' % net_port
-        )
+def write_append(path, scratch):
+    """The session-only overlay.
+
+    Threaded video is forced on: it is the only mode in which RetroArch
+    prints the frame count the measurement is made of.  The user's own config
+    is a copy in the scratch directory, so this changes nothing permanent, and
+    every result records that the pipeline was forced.
+    """
     body = (
         'log_to_file = "true"\n'
         'log_to_file_timestamp = "false"\n'
         'log_dir = "%(s)s/logs"\n'
         'fps_show = "false"\n'
         'statistics_show = "false"\n'
+        'video_threaded = "true"\n'
         'savefile_directory = "%(s)s/saves"\n'
         'savestate_directory = "%(s)s/states"\n'
         'screenshot_directory = "%(s)s/shots"\n'
@@ -679,50 +700,17 @@ def write_append(path, scratch, profile, net_port):
         'savestate_auto_load = "false"\n'
         'savestate_auto_save = "false"\n'
         'savefile_autosave_enable = "false"\n'
-        "%(video)s"
-        "%(net)s"
-        % {"s": scratch, "video": video, "net": net}
+        % {"s": scratch}
     )
     with open(path, "w") as f:
         f.write(body)
 
 
-def wait_playing_and_fastforward(port, stop_event):
-    """Wait for RetroArch to say PLAYING, then turn fast-forward on once."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(0.2)
-    deadline = time.monotonic() + 60.0
-    try:
-        while not stop_event.is_set() and time.monotonic() < deadline:
-            try:
-                sock.sendto(b"GET_STATUS\n", ("127.0.0.1", port))
-                data, _ = sock.recvfrom(2048)
-            except (socket.timeout, OSError):
-                continue
-            if b"PLAYING" in data:
-                # FAST_FORWARD toggles: exactly one datagram turns it on.
-                sock.sendto(b"FAST_FORWARD\n", ("127.0.0.1", port))
-                return True
-    finally:
-        sock.close()
-    return False
-
-
-def run_pass(name, argv, env, timeout, log_path, net_port=None, fastforward=False):
+def run_pass(name, argv, env, timeout, log_path):
     try:
         os.unlink(log_path)
     except OSError:
         pass
-
-    stop = threading.Event()
-    ff_result = {"started": False}
-    ff_thread = None
-    if fastforward and net_port:
-        def ff():
-            ff_result["started"] = wait_playing_and_fastforward(net_port, stop)
-
-        ff_thread = threading.Thread(target=ff, daemon=True)
-        ff_thread.start()
 
     t0 = time.monotonic()
     proc = subprocess.Popen(
@@ -747,9 +735,6 @@ def run_pass(name, argv, env, timeout, log_path, net_port=None, fastforward=Fals
             proc.kill()
             rc = proc.wait(timeout=10)
     finally:
-        stop.set()
-        if ff_thread is not None:
-            ff_thread.join(timeout=2.0)
         _CHILD = None
     t1 = time.monotonic()
 
@@ -763,8 +748,6 @@ def run_pass(name, argv, env, timeout, log_path, net_port=None, fastforward=Fals
         "wall_s": round(t1 - t0, 4),
         "returncode": rc,
         "timed_out": timed_out,
-        "fast_forward_requested": bool(fastforward),
-        "fast_forward_started": ff_result["started"],
         "log": log_path,
         "parsed": parsed,
         "log_text": log_text[-200000:],
@@ -798,6 +781,7 @@ def _on_signal(signum, _frame):
     if child is not None and child.poll() is None:
         try:
             child.terminate()
+            child.wait(timeout=5)
         except Exception:  # noqa: BLE001
             pass
     _restore_once()
@@ -841,12 +825,15 @@ def run(spec, probe_data):
     for sub in ("saves", "states", "shots", "playlists", "logs"):
         os.makedirs(os.path.join(scratch, sub), exist_ok=True)
 
+    window = int(spec.get("window_frames", 450))
+    prime = int(spec.get("prime_frames", 60))
+    timeout = spec.get("timeout", 120)
+
     result = {
         "id": spec.get("id"),
         "system": resolved["system"],
         "core": resolved["core"],
         "core_source": resolved["core_source"],
-        "profile": spec.get("profile", "delivered"),
         "rom": resolved["rom"],
         "rom_exists": resolved["rom_exists"],
         "rom_size": resolved["rom_size"],
@@ -859,10 +846,11 @@ def run(spec, probe_data):
         "display_env": probe_data["display_env"],
         "display_env_source": probe_data["display_env_source"],
         "governors": probe_data["governors"],
+        "forced": {"video_threaded": True},
         "requested": {
-            "prime_frames": int(spec.get("prime_frames", 60)),
-            "window_frames": int(spec.get("window_frames", 450)),
-            "timeout_s": spec.get("timeout", 120),
+            "prime_frames": prime,
+            "window_frames": window,
+            "timeout_s": timeout,
         },
         "passes": {},
         "status": "pending",
@@ -890,21 +878,12 @@ def run(spec, probe_data):
     os.makedirs(env["XDG_CONFIG_HOME"], exist_ok=True)
     os.makedirs(env["XDG_CACHE_HOME"], exist_ok=True)
 
-    # A copy of the user's config: any migration or rewrite lands on the copy.
     config_path = os.path.join(scratch, "retroarch.cfg")
     source_cfg = probe_data["paths"]["config"]
     if source_cfg:
         shutil.copyfile(source_cfg, config_path)
     else:
         config_path = None
-
-    profile = spec.get("profile", "delivered")
-    window = result["requested"]["window_frames"]
-    prime = result["requested"]["prime_frames"]
-    timeout = result["requested"]["timeout_s"]
-    net_port = None
-    if profile == "raw":
-        net_port = int(spec.get("network_port") or 55355)
 
     extra = [str(a) for a in (spec.get("args") or [])]
 
@@ -916,11 +895,11 @@ def run(spec, probe_data):
         "skipped": _PENDING_SNAPSHOT["skipped"],
     }
 
-    def run_one(name, frames, pass_timeout):
+    def run_one(name, frames, pass_timeout, strict=True):
         log_dir = os.path.join(scratch, "logs", name)
         os.makedirs(log_dir, exist_ok=True)
         append_path = os.path.join(scratch, "append-%s.cfg" % name)
-        write_append(append_path, scratch, profile, net_port)
+        write_append(append_path, scratch)
         log_path = os.path.join(log_dir, "retroarch.log")
         argv = [
             probe_data["paths"]["retroarch"],
@@ -943,22 +922,12 @@ def run(spec, probe_data):
         sampler = Sampler(float(spec.get("sample_hz", 4)), stop_sampling)
         sampler.start()
 
-        p = run_pass(
-            name,
-            argv,
-            env,
-            pass_timeout,
-            log_path,
-            net_port=net_port,
-            fastforward=(profile == "raw"),
-        )
+        p = run_pass(name, argv, env, pass_timeout, log_path)
         stop_sampling.set()
         sampler.join(timeout=5)
         p["sampling"] = sample_summary(sampler.samples)
         p["samples"] = sampler.samples
-        p["check"] = passcheck.check_pass(
-            name, frames, p, strict=name not in ("prime", "cal")
-        )
+        p["check"] = passcheck.check_pass(name, frames, p, strict=strict)
         result["passes"][name] = p
 
         if not p["check"]["ok"]:
@@ -970,62 +939,29 @@ def run(spec, probe_data):
         return result["status"] == "pending"
 
     # -- The counterbalanced bracket -------------------------------------
-    # Pair 1 measures the frames that run at the end of pass B1 (A1 before
-    # B1); pair 2 measures the frames at the start of B2 (A2 after B2).  A
-    # start-up difference or a thermal trend that pushes one pair up pushes
-    # the other down, so the mean cancels it and the spread measures it.
+    # Pair 1 measures the frames at the end of B1 (A1 before it); pair 2 the
+    # frames at the start of B2 (A2 after it).  Start-up and a thermal trend
+    # that push one pair up push the other down: the mean cancels them and
+    # the spread measures them.
     if prime > 0:
-        run_one("prime", prime, timeout)
+        run_one("prime", prime, timeout, strict=False)
         if not ok():
             return _restore_config(result)
 
-    measured_frames = window
-    b1_name = "B1"
-    if profile == "raw":
-        # Fast-forward's rate is unknown (that is what is being measured), so
-        # a probe pass sizes the measured window.  A first probe of window
-        # frames is enough unless the core is very fast, in which case its
-        # interval is too short and one larger probe replaces it.
-        short_frames = 600
-        run_one("A1", short_frames, timeout)
-        if not ok():
-            return _restore_config(result)
-        probe_frames = max(600, window)
-        run_one("B1p", short_frames + probe_frames, 2 * timeout)
-        if not ok():
-            return _restore_config(result)
-        probe_interval = (
-            result["passes"]["B1p"]["wall_s"] - result["passes"]["A1"]["wall_s"]
-        )
-        if probe_interval >= 2.0:
-            measured_frames = probe_frames
-            b1_name = "B1p"
-        else:
-            rate = probe_frames / max(0.01, probe_interval)
-            measured_frames = int(min(120000, max(2000, rate * 8.0)))
-            run_one("B1", short_frames + measured_frames, 2 * timeout)
-            if not ok():
-                return _restore_config(result)
-        b_frames = short_frames + measured_frames
-        b_timeout = 2 * timeout
-    else:
-        short_frames = window
-        b_frames = 2 * window
-        b_timeout = 2 * timeout
-        run_one("A1", short_frames, timeout)
-        if not ok():
-            return _restore_config(result)
-        run_one("B1", b_frames, b_timeout)
-        if not ok():
-            return _restore_config(result)
+    run_one("A1", window, timeout)
+    if not ok():
+        return _restore_config(result)
+    run_one("B1", 2 * window, 2 * timeout)
+    if not ok():
+        return _restore_config(result)
 
     span_start = time.monotonic()
     procs_before = proc_times()
 
-    run_one("B2", b_frames, b_timeout)
+    run_one("B2", 2 * window, 2 * timeout)
     if not ok():
         return _restore_config(result)
-    run_one("A2", short_frames, timeout)
+    run_one("A2", window, timeout)
     if not ok():
         return _restore_config(result)
 
@@ -1034,35 +970,40 @@ def run(spec, probe_data):
         procs_before, procs_after, time.monotonic() - span_start, own_pid=os.getpid()
     )
     result["requested"].update(
-        {
-            "measured_frames": measured_frames,
-            "short_frames": short_frames,
-            "long_frames": b_frames,
-            "pair1_pass": b1_name,
-        }
+        {"measured_frames": window, "short_frames": window, "long_frames": 2 * window}
     )
 
     # -- The measurement -------------------------------------------------
     a1 = result["passes"]["A1"]
-    b1 = result["passes"][b1_name]
+    b1 = result["passes"]["B1"]
     b2 = result["passes"]["B2"]
     a2 = result["passes"]["A2"]
 
+    def pushed(p):
+        return ((p.get("parsed") or {}).get("frames") or {}).get("pushed")
+
+    # The numerator is the emulator's *observed* frames: the long pass minus
+    # the short one.  Both launches lose their first frames to video start-up,
+    # so their difference is the frames the extra time actually rendered --
+    # the requested count is never used to invent a rate.
+    window1 = (pushed(b1) or 0) - (pushed(a1) or 0)
+    window2 = (pushed(b2) or 0) - (pushed(a2) or 0)
     interval1 = b1["wall_s"] - a1["wall_s"]
     interval2 = b2["wall_s"] - a2["wall_s"]
+
     result["time"] = {
         "pair1_s": round(interval1, 4),
         "pair2_s": round(interval2, 4),
         "measured_s": round((interval1 + interval2) / 2.0, 4),
         "total_s": round(sum(p.get("wall_s", 0.0) for p in result["passes"].values()), 3),
         "method": (
-            "two counterbalanced two-point brackets (A1 %s, B2 A2); each pair "
-            "measures %d frames, start-up cancels inside a pair, the mean "
-            "cancels first-order thermal drift" % (b1_name, measured_frames)
+            "two counterbalanced two-point brackets (A1 B1, B2 A2); each pair "
+            "measures the observed frames of its long pass over its short pass, "
+            "start-up cancels inside a pair, the mean cancels first-order "
+            "thermal drift"
         ),
     }
 
-    short_interval = 2.0 if profile == "raw" else 1.0
     nominal = None
     for p in (b1, b2, a1, a2):
         if p.get("parsed") and p["parsed"].get("geometry"):
@@ -1071,38 +1012,26 @@ def run(spec, probe_data):
     result["nominal_fps"] = nominal
 
     fail_reason = None
-    if interval1 < short_interval or interval2 < short_interval:
+    if window1 <= 0 or window2 <= 0:
+        fail_reason = (
+            "the long pass pushed no more frames than the short one "
+            "(%d and %d); the pair did not measure a window" % (window1, window2)
+        )
+    elif interval1 < 1.0 or interval2 < 1.0:
         fail_reason = (
             "measured intervals %.2fs and %.2fs are too short to trust "
-            "(need at least %.1fs each); raise --window" % (interval1, interval2, short_interval)
+            "(need at least 1.0s each); raise --window" % (interval1, interval2)
         )
-    elif nominal and profile == "raw":
-        # Fast-forward is a fire-and-forget UDP datagram; the proof it took
-        # effect is that the content advanced faster than real time.  A pass
-        # at (or below) the core's own rate is not headroom and is refused.
-        rate = 2.0 * measured_frames / (interval1 + interval2)
-        result["raw_speed_ratio"] = round(rate / nominal, 3)
-        if not (b1.get("fast_forward_started") and b2.get("fast_forward_started")):
-            fail_reason = (
-                "fast-forward command was never sent (RetroArch never answered "
-                "GET_STATUS with PLAYING on the command port)"
-            )
-        elif rate <= nominal * 1.1:
-            fail_reason = (
-                "raw pass ran at %.2fx the core's rate: fast-forward did not take "
-                "effect, or the core cannot exceed real time, so this is not a "
-                "headroom measurement" % (rate / nominal)
-            )
 
     if fail_reason is None:
-        r1 = measured_frames / interval1
-        r2 = measured_frames / interval2
-        mean = 2.0 * measured_frames / (interval1 + interval2)
+        r1 = window1 / interval1
+        r2 = window2 / interval2
+        mean = (window1 + window2) / (interval1 + interval2)
         spread = abs(r1 - r2) / mean * 100.0
         bound = spread / 2.0
         result["pairs"] = [
-            {"order": "A1 " + b1_name, "fps": round(r1, 3), "interval_s": round(interval1, 4)},
-            {"order": "B2 A2", "fps": round(r2, 3), "interval_s": round(interval2, 4)},
+            {"order": "A1 B1", "fps": round(r1, 3), "frames": window1, "interval_s": round(interval1, 4)},
+            {"order": "B2 A2", "fps": round(r2, 3), "frames": window2, "interval_s": round(interval2, 4)},
         ]
         result["spread_pct"] = round(spread, 3)
         result["time"]["spread_pct"] = round(spread, 3)
@@ -1126,11 +1055,11 @@ def run(spec, probe_data):
         result["reason"] = fail_reason
         return _restore_config(result)
 
-    fps = result["fps"] = {
+    result["fps"] = {
         "mean": round(mean, 3),
         "min": round(min(r1, r2), 3),
         "max": round(max(r1, r2), 3),
-        "source": "two counterbalanced emulator frame counts / wall clock",
+        "source": "two counterbalanced observed frame counts / wall clock",
     }
     result["frame_time_ms"] = {
         "mean": round(1000.0 / mean, 3),
@@ -1145,23 +1074,23 @@ def run(spec, probe_data):
         ),
     }
     result["speed_ratio"] = round(mean / nominal, 4) if nominal else None
-    observed = {
-        name: (result["passes"].get(name, {}).get("check") or {}).get("observed")
-        for name in ("A1", b1_name, "B2", "A2")
-    }
     result["frames"] = {
-        "measured": measured_frames,
-        "observed": observed,
+        "measured": window,
+        "observed": {
+            name: (result["passes"][name]["check"] or {}).get("observed")
+            for name in ("A1", "B1", "B2", "A2")
+        },
+        "observed_windows": [window1, window2],
         "tolerance": (b1["check"] or {}).get("tolerance"),
         "observed_source": (b1["check"] or {}).get("observed_source"),
     }
-    pushed = ((b1.get("parsed") or {}).get("frames") or {})
-    result["frames"]["pushed_b1"] = pushed.get("pushed")
-    result["frames"]["dropped_b1"] = pushed.get("dropped")
-    if pushed.get("pushed") is not None:
-        denom = pushed["pushed"] + (pushed.get("dropped") or 0)
+    bp = ((b1.get("parsed") or {}).get("frames") or {})
+    result["frames"]["pushed_b1"] = bp.get("pushed")
+    result["frames"]["dropped_b1"] = bp.get("dropped")
+    if bp.get("pushed") is not None:
+        denom = bp["pushed"] + (bp.get("dropped") or 0)
         result["dropped_pct"] = (
-            round(100.0 * (pushed.get("dropped") or 0) / denom, 3) if denom else None
+            round(100.0 * (bp.get("dropped") or 0) / denom, 3) if denom else None
         )
     result["status"] = "ok"
 

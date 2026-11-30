@@ -96,17 +96,24 @@ class CheckPassTest(unittest.TestCase):
             "B1", 900, passdict(fixture("truncated.log"))
         )
         self.assertFalse(v["ok"])
-        self.assertIn("does not show a completed run", v["reason"])
+        self.assertIn("reported no frame count", v["reason"])
 
-    def test_raw_pass_without_counts_accepted_on_clean_exit(self):
-        # Threaded video off: no frame count in the log, so a completed run
-        # is the contract.  The result says the count was not observed.
+    def test_measured_pass_without_a_count_is_refused(self):
+        # Even a clean, complete-looking log is not enough without an observed
+        # count: the rate would fall back to the requested count.
         v = passcheck.check_pass(
             "B1", 35843, passdict(fixture("raw_runtime.log"))
         )
-        self.assertTrue(v["ok"], v["reason"])
+        self.assertFalse(v["ok"])
         self.assertIsNone(v["observed"])
-        self.assertIn("not reported", v["observed_source"])
+        self.assertIn("reported no frame count", v["reason"])
+
+    def test_discarded_pass_without_a_count_is_accepted(self):
+        # The prime pass produces no rate, so a clean exit is enough there.
+        v = passcheck.check_pass(
+            "prime", 60, passdict(fixture("raw_runtime.log")), strict=False
+        )
+        self.assertTrue(v["ok"], v["reason"])
 
     def test_timeout_rejected(self):
         v = passcheck.check_pass(
@@ -141,6 +148,33 @@ class RestoreSafetyTest(unittest.TestCase):
         device.restore_tree(snap)
         self.assertTrue(os.path.exists(big), "existing file was deleted")
         self.assertFalse(os.path.exists(created), "created file was not removed")
+
+    def test_deleted_file_is_recreated(self):
+        path = os.path.join(self.root, "JAXE", "JAXE.opt")
+        with open(path, "wb") as f:
+            f.write(b"original")
+        snap = device.snapshot_tree(self.root)
+        os.unlink(path)
+        device.restore_tree(snap)
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"original")
+
+    def test_symlink_is_replaced_not_followed(self):
+        outside = os.path.join(HERE, "test-scratch", "outside.txt")
+        with open(outside, "wb") as f:
+            f.write(b"outside")
+        path = os.path.join(self.root, "JAXE", "JAXE.opt")
+        with open(path, "wb") as f:
+            f.write(b"original")
+        snap = device.snapshot_tree(self.root)
+        os.unlink(path)
+        os.symlink(outside, path)
+        device.restore_tree(snap)
+        self.assertFalse(os.path.islink(path))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"original")
+        with open(outside, "rb") as f:
+            self.assertEqual(f.read(), b"outside")
 
     def test_changed_file_is_restored_byte_for_byte(self):
         path = os.path.join(self.root, "JAXE", "JAXE.opt")

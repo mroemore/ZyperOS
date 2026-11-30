@@ -9,10 +9,11 @@ to compute a rate from a pass that does not pass.
 The rules exist because RetroArch flushes its log continuously: a core that
 segfaults mid-run leaves a log that looks like a shorter run, and a rate
 computed from the requested frame count would then be inflated by however
-much of the run was missing.  The observed count is the emulator's own --
-`Frames pushed` under threaded video, or the whole-second `Content ran for a
-total of` line converted with the core's declared rate -- and it is compared
-against what was asked for before the pass counts.
+much of the run was missing.  The observed count is the emulator's own
+`Frames pushed`, and it is compared against what was asked for before the
+pass counts.  A pass whose frames cannot be observed may not produce a rate
+at all: the "content ran for" line is wall-clock play time, not a frame
+count, so it cannot stand in for one.
 """
 
 __all__ = ["check_pass", "crash_in_log", "observed_frames"]
@@ -70,10 +71,14 @@ def observed_frames(parsed, requested=0):
     return None, "threaded video off: RetroArch reports no frame count", 0
 
 
-def check_pass(name, requested, p, nominal=None, strict=True):
+def check_pass(name, requested, p, strict=True):
     """Judge one launch.
 
     `p` is run_pass()'s dict: timed_out, returncode, parsed, log_text.
+    `strict` is true for every pass whose frames a rate is computed from: such
+    a pass must report an observed frame count.  The discarded prime pass may
+    be accepted on a clean exit alone.
+
     Returns {ok, reason, observed, observed_source, tolerance}.
     """
     out = {
@@ -115,20 +120,21 @@ def check_pass(name, requested, p, nominal=None, strict=True):
     out["observed_source"] = source
     out["tolerance"] = tol
     if count is None:
-        # With threaded video off RetroArch reports no frame count at all.
-        # Its `--max-frames` loop is then the contract: a zero exit after the
-        # normal shutdown lines means it reached the requested count.  A crash
-        # is caught above by the exit status or a marker, and a log that ends
-        # before the runtime line did not finish the run.
+        if strict:
+            # The rate is frames over time; without an observed count it would
+            # be the requested count over time, which a short pass inflates.
+            # There is no safe accepting branch for a measured pass.
+            out["reason"] = (
+                "pass %s reported no frame count (%s); a measured pass must be "
+                "one whose count can be observed" % (name, source)
+            )
+            return out
         clean_shutdown = (
             parsed.get("geometry") is not None
             and parsed.get("runtime_seconds") is not None
-            and not crash_in_log(p.get("log_text"))
         )
         if clean_shutdown:
-            out["observed_source"] = (
-                "not reported (threaded video off); clean exit at --max-frames"
-            )
+            out["observed_source"] = "not reported; discarded pass, clean exit"
             out["ok"] = True
         else:
             out["reason"] = (
@@ -136,9 +142,7 @@ def check_pass(name, requested, p, nominal=None, strict=True):
                 % (name, source)
             )
         return out
-    if tol == 0 and nominal:
-        tol = int(math.ceil(nominal)) + PUSHED_TOLERANCE
-        out["tolerance"] = tol
+
     if strict and abs(count - requested) > tol:
         out["reason"] = (
             "pass %s observed %d frames, requested %d (tolerance %d): the pass "
