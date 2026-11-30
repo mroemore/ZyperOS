@@ -1,0 +1,4 @@
+[INFO] [Core] Geometry: 320x240, Aspect: 1.333, FPS: 60.00, Sample rate: 48000.00 Hz.
+[INFO] [Vulkan] Device: Mali-G31.
+[INFO] [Runtime] Content ran for a total of: 00 hours, 00 minutes, 15 seconds.
+[INFO] Threaded video stats: Frames pushed: 899, Frames dropped: 3.

@@ -42,7 +42,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEVICE_FILES = ("device.py", "parse.py")
+DEVICE_FILES = ("device.py", "parse.py", "passcheck.py")
 DEVICE_DIR = "/storage/.perf/harness"
 PERF_PREFIX = "PERF_JSON "
 DEFAULT_DEVICE = "root@192.168.68.107"
@@ -157,11 +157,13 @@ class Entry:
 
     @property
     def id(self):
-        stem = os.path.basename(self.rom)
-        base = "%s/%s" % (self.system, stem)
-        if self.core:
-            base += "@" + self.core
-        return base
+        # The same ROM under two cores is the same id: compare joins on it and
+        # refuses a delta when the cores differ.  `key` names the result file.
+        return "%s/%s" % (self.system, os.path.basename(self.rom))
+
+    @property
+    def key(self):
+        return self.id + "@" + (self.core or "auto")
 
     def as_spec(self):
         return {
@@ -210,8 +212,9 @@ def safe_name(entry_id):
 # Result files
 
 
-def json_path(outdir, entry_id):
-    return os.path.join(outdir, safe_name(entry_id) + ".json")
+def json_path(outdir, entry_id, core=None):
+    key = entry_id + ("@" + (core or "auto") if core is not None else "")
+    return os.path.join(outdir, safe_name(key) + ".json")
 
 
 def write_json(path, obj):
@@ -243,7 +246,9 @@ def result_row(r):
     time_info = r.get("time") or {}
     fps = r.get("fps") or {}
     ft = r.get("frame_time_ms") or {}
-    sampling = ((r.get("passes") or {}).get("B") or {}).get("sampling") or {}
+    sampling = r.get("window_sampling") or {}
+    if not sampling:
+        sampling = ((r.get("passes") or {}).get("B") or {}).get("sampling") or {}
     cpu = sampling.get("cpu_khz") or {}
     gpu = sampling.get("gpu_hz") or {}
     temps = sampling.get("temp_c") or {}
@@ -268,9 +273,12 @@ def result_row(r):
         "frame_ms_p95": ft.get("p95"),
         "frame_ms_p99": ft.get("p99"),
         "frames": frames.get("measured"),
-        "pushed_b": frames.get("pushed_b"),
-        "dropped_b": frames.get("dropped_b"),
+        "observed_b1": (frames.get("observed") or {}).get("B1"),
+        "pushed_b1": frames.get("pushed_b1"),
+        "dropped_b1": frames.get("dropped_b1"),
         "dropped_pct": r.get("dropped_pct"),
+        "spread_pct": r.get("spread_pct"),
+        "error_bound_pct": (r.get("time") or {}).get("error_bound_pct"),
         "wall_s": time_info.get("measured_s"),
         "cpu_mhz_mean": _mhz(cpu.get("mean")),
         "cpu_mhz_min": _mhz(cpu.get("min")),
@@ -282,8 +290,11 @@ def result_row(r):
         "temp_gpu_max": temp_gpu,
         "video_driver": r.get("video_driver"),
         "renderer": renderer.get("renderer"),
+        "monitor_hz": (r.get("monitor") or {}).get("hz"),
+        "load1_max": (sampling.get("load1") or {}).get("max"),
         "rom": r.get("rom"),
         "rom_sha256": r.get("rom_sha256"),
+        "config_sha256": (r.get("config") or {}).get("sha256"),
     }
 
 
@@ -313,9 +324,12 @@ CSV_COLUMNS = [
     "frame_ms_p95",
     "frame_ms_p99",
     "frames",
-    "pushed_b",
-    "dropped_b",
+    "observed_b1",
+    "pushed_b1",
+    "dropped_b1",
     "dropped_pct",
+    "spread_pct",
+    "error_bound_pct",
     "wall_s",
     "cpu_mhz_mean",
     "cpu_mhz_min",
@@ -327,8 +341,11 @@ CSV_COLUMNS = [
     "temp_gpu_max",
     "video_driver",
     "renderer",
+    "monitor_hz",
+    "load1_max",
     "rom",
     "rom_sha256",
+    "config_sha256",
 ]
 
 
@@ -355,8 +372,8 @@ def fmt(value, spec="%.2f"):
 def summary_table(results):
     lines = []
     header = (
-        "%-42s %-14s %-9s %8s %7s %6s %8s %8s %11s"
-        % ("id", "core", "status", "fps", "full", "drop", "cpuMHz", "gpuMHz", "temp C/G")
+        "%-42s %-14s %-9s %8s %6s %7s %6s %8s %8s %11s"
+        % ("id", "core", "status", "fps", "bound", "full", "drop", "cpuMHz", "gpuMHz", "temp C/G")
     )
     lines.append(header)
     lines.append("-" * len(header))
@@ -370,14 +387,15 @@ def summary_table(results):
         )
         speed = row["speed_ratio"]
         lines.append(
-            "%-42s %-14s %-9s %8s %7s %6s %8s %8s %11s"
+            "%-42s %-14s %-9s %8s %6s %7s %6s %8s %8s %11s"
             % (
                 (row["id"] or "")[:42],
                 (row["core"] or "")[:14],
                 (row["status"] or "")[:9],
                 fmt(row["fps_mean"], "%.2f"),
+                fmt(row["error_bound_pct"], "%.2f%%"),
                 fmt(speed * 100.0, "%.1f%%") if speed is not None else "-",
-                fmt(row["dropped_b"], "%d"),
+                fmt(row["dropped_b1"], "%d"),
                 fmt(cpu, "%.0f"),
                 fmt(gpu, "%.0f"),
                 temps,
@@ -427,7 +445,7 @@ def run_entry(dev, entry, args, outdir):
             "timeout": args.timeout,
             "sample_hz": args.sample_hz,
             "network_port": args.network_port,
-            "scratch": "/storage/.perf/runs/%s" % safe_name(entry.id)[:60],
+            "scratch": "/storage/.perf/runs/%s" % safe_name(entry.key)[:60],
         }
     )
     # The remote side bounds every pass itself; the host must outlast the
@@ -451,6 +469,7 @@ def run_entry(dev, entry, args, outdir):
             "profile": args.profile,
             "status": "failed",
             "reason": str(exc),
+            "scratch": spec.get("scratch"),
         }
 
     raw.setdefault("id", entry.id)
@@ -462,11 +481,11 @@ def run_entry(dev, entry, args, outdir):
     }
 
     # Bring the pass logs home: they are the evidence behind the numbers.
-    logs_dir = os.path.join(outdir, "logs", safe_name(entry.id))
-    if raw.get("status") in ("ok", "truncated") and not args.no_logs:
+    logs_dir = os.path.join(outdir, "logs", safe_name(entry.key))
+    if not args.no_logs:
         os.makedirs(logs_dir, exist_ok=True)
         copied = {}
-        for name in ("prime", "A", "B"):
+        for name in ("prime", "cal", "A1", "B1", "B2", "A2"):
             pass_info = (raw.get("passes") or {}).get(name)
             remote = (pass_info or {}).get("log")
             if not remote:
@@ -481,7 +500,7 @@ def run_entry(dev, entry, args, outdir):
             copied[name] = os.path.relpath(local, outdir)
         raw["logs_local"] = copied
 
-    if raw.get("status") in ("ok", "truncated") and args.clean_device:
+    if args.clean_device:
         scratch = raw.get("scratch")
         if scratch and scratch.startswith("/storage/.perf/"):
             try:
@@ -490,7 +509,7 @@ def run_entry(dev, entry, args, outdir):
             except DeviceError:
                 pass
 
-    write_json(json_path(outdir, entry.id), raw)
+    write_json(json_path(outdir, entry.id, entry.core), raw)
     return raw
 
 
@@ -581,6 +600,7 @@ def run_list(dev, entries, args, outdir):
         "display_env_source": probe.get("display_env_source"),
         "governors": probe.get("governors"),
         "systems_path": probe.get("systems_path"),
+        "config": probe.get("config"),
         "profile": args.profile,
         "window_frames": args.window,
         "prime_frames": args.prime,
@@ -618,7 +638,7 @@ def run_list(dev, entries, args, outdir):
             fps = (raw.get("fps") or {}).get("mean")
             nominal = raw.get("nominal_fps")
             speed = raw.get("speed_ratio")
-            drop = (raw.get("frames") or {}).get("dropped_b")
+            drop = (raw.get("frames") or {}).get("dropped_b1")
             print(
                 " %s  %.2f fps%s  dropped %s  (%.1fs)"
                 % (
@@ -682,116 +702,273 @@ def load_manifest(outdir):
         return {}
 
 
+def _index(results):
+    """{id: [result, ...]} — the same ROM under two cores keeps one id."""
+    out = {}
+    for r in results:
+        if r.get("id"):
+            out.setdefault(r["id"], []).append(r)
+    return out
+
+
+def _match_pair(la, lb):
+    """One result from each side for an id, or (None, None, why)."""
+    if len(la) == 1 and len(lb) == 1:
+        return la[0], lb[0], None
+    same = [
+        (ra, rb)
+        for ra in la
+        for rb in lb
+        if (ra.get("core") or "") == (rb.get("core") or "")
+    ]
+    if len(same) == 1:
+        return same[0][0], same[0][1], None
+    return None, None, "multiple runs for this id (match by core failed)"
+
+
+def _side_setup(results):
+    """The run conditions that must match for a delta to mean performance."""
+    def one(key, default=None):
+        for r in results:
+            value = r.get(key)
+            if value not in (None, "", {}, []):
+                return value
+        return default
+
+    monitor = None
+    for r in results:
+        if (r.get("monitor") or {}).get("hz"):
+            monitor = r["monitor"]["hz"]
+            break
+    cfg = one("config") or {}
+    renderer = one("renderer") or {}
+    governors_entry = one("governors") or {}
+    return {
+        "profile": one("profile"),
+        "config_sha256": cfg.get("sha256") if isinstance(cfg, dict) else None,
+        "display_env_source": one("display_env_source"),
+        "video_driver": one("video_driver"),
+        "renderer": renderer.get("renderer") if isinstance(renderer, dict) else None,
+        "governor": (governors_entry.get("cpu") or {})
+        if isinstance(governors_entry, dict)
+        else {},
+        "monitor_hz": monitor,
+        "nominal_fps": one("nominal_fps"),
+    }
+
+
+SETUP_FIELDS = (
+    ("profile", "measurement profile"),
+    ("config_sha256", "retroarch.cfg sha256"),
+    ("display_env_source", "display session source"),
+    ("video_driver", "video driver"),
+    ("renderer", "GL renderer"),
+    ("governor", "CPU governor"),
+    ("monitor_hz", "panel refresh (Hz)"),
+    ("nominal_fps", "core's declared rate"),
+)
+
+
 def compare(a_dir, b_dir):
     for d in (a_dir, b_dir):
         if not os.path.isdir(d):
             raise SystemExit("not a results directory: %s" % d)
-    a = {r.get("id"): r for r in load_results(a_dir) if r.get("id")}
-    b = {r.get("id"): r for r in load_results(b_dir) if r.get("id")}
+    results_a = load_results(a_dir)
+    results_b = load_results(b_dir)
+    a = _index(results_a)
+    b = _index(results_b)
     ma, mb = load_manifest(a_dir), load_manifest(b_dir)
+    dev_a = ma.get("device") or {}
+    dev_b = mb.get("device") or {}
 
-    def firmware(m, label, d):
-        dev = m.get("device") or {}
-        print(
-            "%s: %-24s %s %s  kernel %s  RA %s  profile %s"
-            % (
-                label,
-                d,
-                dev.get("os_name") or "?",
-                dev.get("os_version") or "",
-                dev.get("kernel") or "?",
-                dev.get("retroarch") or "?",
-                m.get("profile") or "?",
-            )
+    print(
+        "A: %-22s %s %s  kernel %s  RA %s"
+        % (
+            a_dir,
+            dev_a.get("os_name") or "?",
+            dev_a.get("os_version") or "",
+            dev_a.get("kernel") or "?",
+            dev_a.get("retroarch") or "?",
         )
-
-    firmware(ma, "A", a_dir)
-    firmware(mb, "B", b_dir)
-
-    if ma.get("profile") and mb.get("profile") and ma["profile"] != mb["profile"]:
-        print(
-            "\nWARNING: profiles differ (A %s, B %s): these numbers measure "
-            "different things." % (ma["profile"], mb["profile"])
-        )
-    same_device = (ma.get("device") or {}).get("hostname") == (mb.get("device") or {}).get(
-        "hostname"
     )
-    same_firmware = (ma.get("device") or {}).get("os_version") == (
-        mb.get("device") or {}
-    ).get("os_version")
+    print(
+        "B: %-22s %s %s  kernel %s  RA %s"
+        % (
+            b_dir,
+            dev_b.get("os_name") or "?",
+            dev_b.get("os_version") or "",
+            dev_b.get("kernel") or "?",
+            dev_b.get("retroarch") or "?",
+        )
+    )
+
+    setup_a = _side_setup(results_a)
+    setup_b = _side_setup(results_b)
+    global_refusals = []
+    print("\nSetup (a mismatch makes every delta unsafe):")
+    for key, label in SETUP_FIELDS:
+        va, vb = setup_a.get(key), setup_b.get(key)
+        mark = "same" if va == vb else "DIFFERENT"
+        print("  %-24s A=%-30s B=%-30s %s" % (label, str(va)[:30], str(vb)[:30], mark))
+        if key == "nominal_fps":
+            continue  # per-core, handled per row
+        if va != vb:
+            global_refusals.append("%s differs (A=%s, B=%s)" % (label, va, vb))
+
+    # The firmware deliberately differs: that is the comparison.  Everything
+    # else above must match, or the delta would be attributed to performance.
+    same_device = dev_a.get("hostname") == dev_b.get("hostname")
+    same_firmware = dev_a.get("os_version") == dev_b.get("os_version")
     if same_device and same_firmware:
         print(
             "\nNote: both sides name the same device and firmware; this is a "
             "repeatability check, not a firmware comparison."
         )
+    if global_refusals:
+        print("\nREFUSING every performance delta because the runs are not alike:")
+        for why in global_refusals:
+            print("  - " + why)
+        print(
+            "  Re-run both sides with the same profile, config, driver, governor "
+            "and session before comparing speed."
+        )
 
     ids = sorted(set(a) | set(b))
     header = (
-        "%-40s %-11s %9s %9s %8s %7s %8s %9s %9s"
-        % ("id", "core", "A fps", "B fps", "delta", "A drop", "B drop", "A Tmax", "B Tmax")
+        "%-38s %-23s %8s %8s %8s %9s %9s %7s"
+        % ("id", "core A -> B", "A fps", "B fps", "delta", "A +/-%", "B +/-%", "note")
     )
     print("\n" + header)
     print("-" * len(header))
     deltas = []
+    refused = 0
     only = 0
+    failed = 0
     for rid in ids:
-        ra, rb = a.get(rid), b.get(rid)
-        if not ra or not rb:
+        la, lb = a.get(rid, []), b.get(rid, [])
+        if not la or not lb:
             only += 1
-            side = "A only" if ra else "B only"
-            r = ra or rb
-            print("%-40s %-11s %s" % ((rid or "")[:40], (r.get("core") or "")[:11], side))
+            r = (la or lb)[0]
+            print(
+                "%-38s %-23s %s"
+                % ((rid or "")[:38], (r.get("core") or "")[:23], "A only" if la else "B only")
+            )
             continue
+        ra, rb, why = _match_pair(la, lb)
+        if ra is None:
+            refused += 1
+            print("%-38s %-23s REFUSED: %s" % ((rid or "")[:38], "", why))
+            continue
+
         fa = (ra.get("fps") or {}).get("mean")
         fb = (rb.get("fps") or {}).get("mean")
-        core = ra.get("core") or rb.get("core")
-        da = (ra.get("frames") or {}).get("dropped_b")
-        db = (rb.get("frames") or {}).get("dropped_b")
-        ta = ((ra.get("passes") or {}).get("B") or {}).get("sampling") or {}
-        tb = ((rb.get("passes") or {}).get("B") or {}).get("sampling") or {}
-        tca = ((ta.get("temp_c") or {}).get("cpu-thermal") or {}).get("max")
-        tcb = ((tb.get("temp_c") or {}).get("cpu-thermal") or {}).get("max")
+        ca, cb = ra.get("core") or "", rb.get("core") or ""
+        core_s = ca if ca == cb else "%s -> %s" % (ca, cb)
+        ba = (ra.get("time") or {}).get("error_bound_pct")
+        bb = (rb.get("time") or {}).get("error_bound_pct")
+
+        reasons = list(global_refusals)
+        if ca != cb:
+            reasons.append("core differs (%s vs %s)" % (ca, cb))
+        if (ra.get("video_driver") or "") != (rb.get("video_driver") or ""):
+            reasons.append(
+                "video driver differs (%s vs %s)"
+                % (ra.get("video_driver"), rb.get("video_driver"))
+            )
+        ra_rend = (ra.get("renderer") or {}).get("renderer")
+        rb_rend = (rb.get("renderer") or {}).get("renderer")
+        if ra_rend != rb_rend:
+            reasons.append("renderer differs (%s vs %s)" % (ra_rend, rb_rend))
+        na, nb = ra.get("nominal_fps"), rb.get("nominal_fps")
+        if na != nb:
+            reasons.append("core declares different rates (%s vs %s fps)" % (na, nb))
+        if ra.get("status") != "ok" or rb.get("status") != "ok":
+            failed += 1
+            reasons.append(
+                "status A=%s B=%s" % (ra.get("status"), rb.get("status"))
+            )
+
+        if reasons:
+            refused += 1
+            print(
+                "%-38s %-23s %8s %8s %8s %9s %9s REFUSED"
+                % (
+                    (rid or "")[:38],
+                    core_s[:23],
+                    fmt(fa),
+                    fmt(fb),
+                    "-",
+                    fmt(ba, "%.2f"),
+                    fmt(bb, "%.2f"),
+                )
+            )
+            for why in reasons[:3]:
+                print("      %s" % why)
+            continue
 
         if fa is not None and fb is not None and fa > 0:
             delta = (fb - fa) / fa * 100.0
             deltas.append(delta)
-            delta_s = "%+.1f%%" % delta
+            delta_s = "%+.2f%%" % delta
+            bound_max = max(x for x in (ba, bb) if x is not None) if (
+                ba is not None or bb is not None
+            ) else None
+            note = (
+                "inside bound"
+                if bound_max is not None and abs(delta) <= bound_max
+                else ""
+            )
         else:
             delta_s = "-"
-            if ra.get("status") != "ok" or rb.get("status") != "ok":
-                delta_s = "failed"
+            note = "no rate"
         print(
-            "%-40s %-11s %9s %9s %8s %7s %8s %9s %9s"
+            "%-38s %-23s %8s %8s %8s %9s %9s %7s"
             % (
-                (rid or "")[:40],
-                (core or "")[:11],
+                (rid or "")[:38],
+                core_s[:23],
                 fmt(fa),
                 fmt(fb),
                 delta_s,
-                fmt(da, "%d"),
-                fmt(db, "%d"),
-                fmt(tca, "%.1f"),
-                fmt(tcb, "%.1f"),
+                fmt(ba, "%.2f"),
+                fmt(bb, "%.2f"),
+                note,
             )
         )
 
     print()
     if deltas:
-        print(
-            "common entries with a rate on both sides: %d; mean delta %+.2f%%; "
-            "largest |delta| %.2f%%"
-            % (len(deltas), sum(deltas) / len(deltas), max(abs(d) for d in deltas))
+        ordered = sorted(deltas)
+        mid = len(ordered) // 2
+        median = (
+            ordered[mid]
+            if len(ordered) % 2
+            else (ordered[mid - 1] + ordered[mid]) / 2.0
         )
-    print(
-        "A has %d result(s), B has %d, %d id(s) on one side only. "
-        "Positive delta means B is faster." % (len(a), len(b), only)
-    )
-    failed = [rid for rid in ids if (a.get(rid) or {}).get("status") not in (None, "ok") or
-              (b.get(rid) or {}).get("status") not in (None, "ok")]
-    if failed:
         print(
-            "%d id(s) failed on at least one side; they carry a reason, not a zero."
-            % len(failed)
+            "compared: %d; refused: %d; failed on a side: %d; one side only: %d"
+            % (len(deltas), refused, failed, only)
+        )
+        print(
+            "delta: median %+.2f%%, mean %+.2f%% (unweighted, per entry), "
+            "range %+.2f%% .. %+.2f%%; positive means B is faster"
+            % (
+                median,
+                sum(deltas) / len(deltas),
+                min(deltas),
+                max(deltas),
+            )
+        )
+        print(
+            "The +/- columns are each run's own measured bound (from the "
+            "disagreement of its two counterbalanced pairs). A delta inside "
+            "the larger bound is unproven; the bound does not cover run-to-run "
+            "history, so repeat a suspect pair."
+        )
+    else:
+        print(
+            "no comparable delta: %d refused, %d failed on a side, %d one side "
+            "only. Nothing above attributes a difference to performance."
+            % (refused, failed, only)
         )
     return 0
 
@@ -863,9 +1040,9 @@ def main(argv=None):
         help="delivered: the device's own settings (default); "
         "raw: fast-forward, threaded video off -- headroom, not what a player sees",
     )
-    ap.add_argument("--window", type=int, default=900, help="measured frames (default %(default)s)")
+    ap.add_argument("--window", type=int, default=450, help="frames measured by each of the two counterbalanced pairs (default %(default)s)")
     ap.add_argument("--prime", type=int, default=60, help="discarded warm-up frames (default %(default)s)")
-    ap.add_argument("--timeout", type=int, default=180, help="seconds allowed for pass A (default %(default)s)")
+    ap.add_argument("--timeout", type=int, default=120, help="seconds allowed for the prime and each short pass; a long pass gets twice this (default %(default)s)")
     ap.add_argument("--sample-hz", type=float, default=4.0, help="freq/temp samples a second (default %(default)s)")
     ap.add_argument("--network-port", type=int, default=55355, help="RetroArch command port for raw profile")
     ap.add_argument("--only", action="append", default=[], help="only entries matching this substring")
@@ -910,4 +1087,10 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        # The remote side sees the SSH channel close (SIGHUP) and restores
+        # its snapshot; its scratch directory is left for the next run.
+        print("\ninterrupted", file=sys.stderr)
+        sys.exit(130)

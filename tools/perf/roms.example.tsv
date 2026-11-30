@@ -17,4 +17,4 @@ snes	snes9x2010	Super Mario World (USA).sfc
 gb		Super Mario Land (World).gb
 gba	mgba	Metroid Fusion (USA).gba
 genesis	genesis_plus_gx	Sonic the Hedgehog 2 (World).md
-psx	pcsx_rearmed	Crash Bandicoot (USA).chd
+psx	pcsx_rearmed	Crash Bandicoot (USA).chd	-e 1

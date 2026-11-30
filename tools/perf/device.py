@@ -31,13 +31,16 @@ Both frame counts are RetroArch's --max-frames, not a count we inferred.
 """
 
 import argparse
+import atexit
 import glob
 import hashlib
 import json
+import math
 import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -47,6 +50,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import parse  # noqa: E402  (uploaded beside this file)
+import passcheck  # noqa: E402
 
 DEFAULT_RA = "/usr/bin/retroarch"
 DEFAULT_CFG = "/storage/.config/retroarch/retroarch.cfg"
@@ -245,10 +249,17 @@ def systems_table():
                 if emu_name != "retroarch":
                     # Kept for the record but not usable by this harness.
                     pass
+        if default_core is not None:
+            core_source = "es_systems default"
+        elif cores:
+            core_source = "first listed core (es_systems marks no default)"
+        else:
+            core_source = "unresolved"
         out[name] = {
             "path": sysdef.findtext("path"),
             "cores": cores,
             "default_core": default_core or (cores[0] if cores else None),
+            "default_core_source": core_source,
             "extensions": sysdef.findtext("extension"),
         }
     return out, path
@@ -310,24 +321,41 @@ def sha256_capped(path, cap=512 * 1024 * 1024):
 
 
 def snapshot_tree(root, cap=16 * 1024 * 1024):
-    snap = {"root": root, "files": {}, "dirs": set(), "bytes": 0, "capped": False}
+    """Every path that exists, and the bytes of the ones that can be read.
+
+    `present` is the authority on what may be removed at restore time: a file
+    that existed at snapshot time is never deleted, even if it was too large
+    or unreadable to copy.
+    """
+    snap = {
+        "root": root,
+        "files": {},
+        "present": set(),
+        "dirs": set(),
+        "skipped": [],
+        "bytes": 0,
+        "capped": False,
+    }
     if not os.path.isdir(root):
         return snap
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, _dirnames, filenames in os.walk(root):
         snap["dirs"].add(os.path.relpath(dirpath, root))
         for name in filenames:
             path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root)
+            snap["present"].add(rel)
             try:
                 size = os.path.getsize(path)
                 if snap["bytes"] + size > cap:
                     snap["capped"] = True
+                    snap["skipped"].append(rel + " (past the snapshot size cap)")
                     continue
                 with open(path, "rb") as f:
                     data = f.read()
                 st = os.stat(path)
-            except OSError:
+            except OSError as exc:
+                snap["skipped"].append("%s (%s)" % (rel, exc))
                 continue
-            rel = os.path.relpath(path, root)
             snap["files"][rel] = {
                 "data": data,
                 "mode": st.st_mode & 0o7777,
@@ -338,21 +366,29 @@ def snapshot_tree(root, cap=16 * 1024 * 1024):
 
 
 def restore_tree(snap):
-    """Put the tree back as it was; return the paths that differed."""
+    """Put the tree back as it was; return the paths that differed.
+
+    A path the run created is removed.  A path that existed before the run is
+    never removed: if it was snapshotted it is rewritten when its bytes
+    changed, and if it was too large or unreadable to snapshot it is left
+    alone and reported, never deleted.
+    """
     root = snap["root"]
     if not os.path.isdir(root):
         return []
+    present = snap.get("present", set())
     changed = []
-    # Files that appeared or changed.
     for dirpath, _dirnames, filenames in os.walk(root):
         for name in filenames:
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root)
             original = snap["files"].get(rel)
             try:
-                if original is None:
+                if rel not in present:
                     os.unlink(path)
                     changed.append(rel + " (created by the run, removed)")
+                elif original is None:
+                    changed.append(rel + " (existed before the run, not snapshotted: left alone)")
                 else:
                     with open(path, "rb") as f:
                         now = f.read()
@@ -364,7 +400,6 @@ def restore_tree(snap):
                         changed.append(rel + " (rewritten, restored)")
             except OSError:
                 changed.append(rel + " (could not restore)")
-    # Directories that appeared.
     for dirpath, _dirnames, _filenames in os.walk(root, topdown=False):
         rel = os.path.relpath(dirpath, root)
         if rel not in snap["dirs"]:
@@ -414,11 +449,16 @@ class Sampler(threading.Thread):
             raw = read_int(os.path.join(zone, "temp"))
             if raw is not None:
                 temps[ztype] = round(raw / 1000.0, 2)
+        try:
+            load1 = round(os.getloadavg()[0], 2)
+        except OSError:
+            load1 = None
         return {
             "t": round(time.monotonic() - self.started, 3),
             "cpu_khz": cpu,
             "gpu_hz": read_int(self.gpu_path) if self.gpu_path else None,
             "temps": temps,
+            "load1": load1,
         }
 
     def run(self):
@@ -481,6 +521,63 @@ def governors():
 
 
 # --------------------------------------------------------------------------
+# Background load: who else was running while the device was measured
+
+
+def proc_times():
+    """{pid: (comm, cpu_ticks)} for every process that can be read."""
+    out = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        text = read_text("/proc/%s/stat" % entry)
+        if not text:
+            continue
+        try:
+            open_paren = text.index("(")
+            close_paren = text.rindex(")")
+            comm = text[open_paren + 1 : close_paren]
+            fields = text[close_paren + 2 :].split()
+            ticks = int(fields[11]) + int(fields[12])  # utime + stime
+        except (ValueError, IndexError):
+            continue
+        out[int(entry)] = (comm, ticks)
+    return out
+
+
+def background_load(before, after, span_s, own_pid=None):
+    hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    rows = []
+    for pid, (_comm, _ticks) in after.items():
+        old = before.get(pid)
+        if old is None:
+            continue
+        delta = (_ticks - old[1]) / float(hz)
+        if delta <= 0.05:
+            continue
+        if pid == own_pid or _comm == "retroarch":
+            continue
+        rows.append({"pid": pid, "comm": _comm, "cpu_s": round(delta, 2)})
+    rows.sort(key=lambda r: r["cpu_s"], reverse=True)
+    return {"span_s": round(span_s, 2), "top_cpu": rows[:5]}
+
+
+def merge_sampling(passes):
+    samples = []
+    for p in passes:
+        samples.extend(p.get("samples") or [])
+    summary = sample_summary(samples)
+    loads = [s.get("load1") for s in samples if s.get("load1") is not None]
+    if loads:
+        summary["load1"] = {
+            "mean": round(sum(loads) / len(loads), 2),
+            "min": min(loads),
+            "max": max(loads),
+        }
+    return summary
+
+
+# --------------------------------------------------------------------------
 # Probing and resolving
 
 
@@ -494,6 +591,7 @@ def probe():
                     cores.append({"dir": d, "name": name[: -len("_libretro.so")]})
             break
     env, source = display_env()
+    cfg_path = DEFAULT_CFG if os.path.isfile(DEFAULT_CFG) else None
     return {
         "status": "ok",
         "device": device_info(),
@@ -504,7 +602,11 @@ def probe():
         "display_env_source": source,
         "paths": {
             "retroarch": DEFAULT_RA if os.path.isfile(DEFAULT_RA) else None,
-            "config": DEFAULT_CFG if os.path.isfile(DEFAULT_CFG) else None,
+            "config": cfg_path,
+        },
+        "config": {
+            "path": cfg_path,
+            "sha256": sha256_capped(cfg_path) if cfg_path else None,
         },
         "governors": governors(),
     }
@@ -518,7 +620,7 @@ def resolve(spec, systems):
     info = systems.get(system)
     if not core:
         core = (info or {}).get("default_core") or ""
-        core_source = "es_systems default" if core else "unresolved"
+        core_source = (info or {}).get("default_core_source") or "unresolved"
     core_so = find_core_so(core) if core else None
 
     out = {
@@ -562,6 +664,7 @@ def write_append(path, scratch, profile, net_port):
     body = (
         'log_to_file = "true"\n'
         'log_to_file_timestamp = "false"\n'
+        'log_dir = "%(s)s/logs"\n'
         'fps_show = "false"\n'
         'statistics_show = "false"\n'
         'savefile_directory = "%(s)s/saves"\n'
@@ -629,6 +732,8 @@ def run_pass(name, argv, env, timeout, log_path, net_port=None, fastforward=Fals
         stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,
     )
+    global _CHILD
+    _CHILD = proc
     timed_out = False
     rc = None
     try:
@@ -645,6 +750,7 @@ def run_pass(name, argv, env, timeout, log_path, net_port=None, fastforward=Fals
         stop.set()
         if ff_thread is not None:
             ff_thread.join(timeout=2.0)
+        _CHILD = None
     t1 = time.monotonic()
 
     parsed = None
@@ -667,6 +773,53 @@ def run_pass(name, argv, env, timeout, log_path, net_port=None, fastforward=Fals
 
 CONFIG_ROOT = "/storage/.config/retroarch/config"
 _PENDING_SNAPSHOT = None
+_RESTORE_LOCK = threading.RLock()
+_GUARDS_INSTALLED = False
+_CHILD = None
+
+
+def _restore_once():
+    """Idempotent: safe from a signal handler, atexit, and the normal path."""
+    global _PENDING_SNAPSHOT
+    with _RESTORE_LOCK:
+        if _PENDING_SNAPSHOT is None:
+            return []
+        snap = _PENDING_SNAPSHOT
+        _PENDING_SNAPSHOT = None
+    try:
+        return restore_tree(snap)
+    except Exception:  # noqa: BLE001 - a restore must not hide the exit reason
+        return []
+
+
+def _on_signal(signum, _frame):
+    global _CHILD
+    child = _CHILD
+    if child is not None and child.poll() is None:
+        try:
+            child.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    _restore_once()
+    os._exit(128 + signum)
+
+
+def _install_guards():
+    """Restore the per-core option tree on Ctrl-C, SIGHUP and normal exit.
+
+    SIGKILL cannot be caught; nothing short of a journal and a later repair
+    pass can survive it, and the tree here is emulator cache, not user data.
+    """
+    global _GUARDS_INSTALLED
+    if _GUARDS_INSTALLED:
+        return
+    _GUARDS_INSTALLED = True
+    atexit.register(_restore_once)
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(sig, _on_signal)
+        except (ValueError, OSError):
+            pass
 
 
 def _restore_config(result):
@@ -675,8 +828,7 @@ def _restore_config(result):
     for p in result.get("passes", {}).values():
         p.pop("log_text", None)
     if _PENDING_SNAPSHOT is not None:
-        result["config_changes"] = restore_tree(_PENDING_SNAPSHOT)
-        _PENDING_SNAPSHOT = None
+        result["config_changes"] = _restore_once()
     return result
 
 
@@ -703,13 +855,14 @@ def run(spec, probe_data):
         "core_display_name": resolved["core_display_name"],
         "core_in_system_list": resolved["core_in_system_list"],
         "device": probe_data["device"],
+        "config": probe_data.get("config"),
         "display_env": probe_data["display_env"],
         "display_env_source": probe_data["display_env_source"],
         "governors": probe_data["governors"],
         "requested": {
             "prime_frames": int(spec.get("prime_frames", 60)),
-            "window_frames": int(spec.get("window_frames", 600)),
-            "timeout_s": spec.get("timeout", 180),
+            "window_frames": int(spec.get("window_frames", 450)),
+            "timeout_s": spec.get("timeout", 120),
         },
         "passes": {},
         "status": "pending",
@@ -733,7 +886,9 @@ def run(spec, probe_data):
     env = os.environ.copy()
     env.update(probe_data["display_env"])
     env["XDG_CONFIG_HOME"] = os.path.join(scratch, "xdg")
+    env["XDG_CACHE_HOME"] = os.path.join(scratch, "cache")
     os.makedirs(env["XDG_CONFIG_HOME"], exist_ok=True)
+    os.makedirs(env["XDG_CACHE_HOME"], exist_ok=True)
 
     # A copy of the user's config: any migration or rewrite lands on the copy.
     config_path = os.path.join(scratch, "retroarch.cfg")
@@ -753,8 +908,13 @@ def run(spec, probe_data):
 
     extra = [str(a) for a in (spec.get("args") or [])]
 
+    _install_guards()
     global _PENDING_SNAPSHOT
     _PENDING_SNAPSHOT = snapshot_tree(CONFIG_ROOT)
+    result["config_snapshot"] = {
+        "capped": _PENDING_SNAPSHOT["capped"],
+        "skipped": _PENDING_SNAPSHOT["skipped"],
+    }
 
     def run_one(name, frames, pass_timeout):
         log_dir = os.path.join(scratch, "logs", name)
@@ -777,8 +937,8 @@ def run(spec, probe_data):
         argv += extra
         argv += [resolved["rom"]]
 
-        # Every pass is sampled: the sysfs reads cost the same in A and B, so
-        # the difference between them stays a difference of frame count only.
+        # Every pass is sampled: the sysfs reads cost the same in every pass,
+        # so the difference between passes stays a difference of frame count.
         stop_sampling = threading.Event()
         sampler = Sampler(float(spec.get("sample_hz", 4)), stop_sampling)
         sampler.start()
@@ -796,165 +956,217 @@ def run(spec, probe_data):
         sampler.join(timeout=5)
         p["sampling"] = sample_summary(sampler.samples)
         p["samples"] = sampler.samples
+        p["check"] = passcheck.check_pass(
+            name, frames, p, strict=name not in ("prime", "cal")
+        )
         result["passes"][name] = p
 
-        # A pass that never reached its frame count measured nothing; stop
-        # rather than compute a rate from an unlike pair of runs.
-        if p["timed_out"]:
-            result["status"] = "truncated"
-            result["reason"] = (
-                "pass %s did not finish %d frames within %ss (timeout)"
-                % (name, frames, pass_timeout)
-            )
-        elif p["parsed"] and p["parsed"]["load_errors"]:
-            result["status"] = "failed"
-            result["reason"] = "RetroArch reported: " + p["parsed"]["load_errors"][0]
-        elif p["returncode"] not in (0, -15, 143) and not p["parsed"]:
-            result["status"] = "failed"
-            result["reason"] = (
-                "RetroArch exited %s on pass %s without writing a log "
-                "(no display session, or the core would not load)"
-                % (p["returncode"], name)
-            )
+        if not p["check"]["ok"]:
+            result["status"] = "truncated" if p["timed_out"] else "failed"
+            result["reason"] = p["check"]["reason"]
         return p
 
-    measured_frames = window
-    b_frames = window + window
-    b_timeout = 2 * timeout
+    def ok():
+        return result["status"] == "pending"
 
+    # -- The counterbalanced bracket -------------------------------------
+    # Pair 1 measures the frames that run at the end of pass B1 (A1 before
+    # B1); pair 2 measures the frames at the start of B2 (A2 after B2).  A
+    # start-up difference or a thermal trend that pushes one pair up pushes
+    # the other down, so the mean cancels it and the spread measures it.
     if prime > 0:
         run_one("prime", prime, timeout)
-        if result["status"] != "pending":
+        if not ok():
             return _restore_config(result)
 
+    measured_frames = window
+    b1_name = "B1"
     if profile == "raw":
-        # A first estimate of the core's rate in fast-forward comes from two
-        # short passes; the measured pass is then sized to about ten seconds
-        # of it, so the start-up difference stays a small share of the
-        # interval.  A fast core in fast-forward can otherwise finish the
-        # whole window in a fraction of a second.
-        run_one("cal", 20, timeout)
-        if result["status"] != "pending":
+        # Fast-forward's rate is unknown (that is what is being measured), so
+        # a probe pass sizes the measured window.  A first probe of window
+        # frames is enough unless the core is very fast, in which case its
+        # interval is too short and one larger probe replaces it.
+        short_frames = 600
+        run_one("A1", short_frames, timeout)
+        if not ok():
             return _restore_config(result)
-        run_one("A", 200, timeout)
-        if result["status"] != "pending":
+        probe_frames = max(600, window)
+        run_one("B1p", short_frames + probe_frames, 2 * timeout)
+        if not ok():
             return _restore_config(result)
-        t_cal = result["passes"]["cal"]["wall_s"]
-        t_a = result["passes"]["A"]["wall_s"]
-        span = t_a - t_cal
-        rate_est = (200 - 20) / span if span > 0.02 else 10.0
-        measured_frames = int(min(120000, max(600, rate_est * 10.0)))
-        b_frames = 200 + measured_frames
-        b_timeout = min(
-            4 * timeout,
-            max(timeout, int(measured_frames / max(1.0, rate_est) * 3.0) + 60),
+        probe_interval = (
+            result["passes"]["B1p"]["wall_s"] - result["passes"]["A1"]["wall_s"]
         )
+        if probe_interval >= 2.0:
+            measured_frames = probe_frames
+            b1_name = "B1p"
+        else:
+            rate = probe_frames / max(0.01, probe_interval)
+            measured_frames = int(min(120000, max(2000, rate * 8.0)))
+            run_one("B1", short_frames + measured_frames, 2 * timeout)
+            if not ok():
+                return _restore_config(result)
+        b_frames = short_frames + measured_frames
+        b_timeout = 2 * timeout
     else:
-        run_one("A", window, timeout)
-        if result["status"] != "pending":
+        short_frames = window
+        b_frames = 2 * window
+        b_timeout = 2 * timeout
+        run_one("A1", short_frames, timeout)
+        if not ok():
+            return _restore_config(result)
+        run_one("B1", b_frames, b_timeout)
+        if not ok():
             return _restore_config(result)
 
-    run_one("B", b_frames, b_timeout)
-    result["requested"]["measured_frames"] = measured_frames
-    result["requested"]["pass_a_frames"] = window if profile != "raw" else 200
-    result["requested"]["pass_b_frames"] = b_frames
+    span_start = time.monotonic()
+    procs_before = proc_times()
 
-    if result["status"] == "failed":
+    run_one("B2", b_frames, b_timeout)
+    if not ok():
         return _restore_config(result)
-    # A truncated run falls through: it keeps its wall times and frame counts
-    # as evidence, but is never given a rate.
+    run_one("A2", short_frames, timeout)
+    if not ok():
+        return _restore_config(result)
+
+    procs_after = proc_times()
+    result["background"] = background_load(
+        procs_before, procs_after, time.monotonic() - span_start, own_pid=os.getpid()
+    )
+    result["requested"].update(
+        {
+            "measured_frames": measured_frames,
+            "short_frames": short_frames,
+            "long_frames": b_frames,
+            "pair1_pass": b1_name,
+        }
+    )
 
     # -- The measurement -------------------------------------------------
-    a = result["passes"].get("A")
-    b = result["passes"].get("B")
-    measured = False
+    a1 = result["passes"]["A1"]
+    b1 = result["passes"][b1_name]
+    b2 = result["passes"]["B2"]
+    a2 = result["passes"]["A2"]
+
+    interval1 = b1["wall_s"] - a1["wall_s"]
+    interval2 = b2["wall_s"] - a2["wall_s"]
+    result["time"] = {
+        "pair1_s": round(interval1, 4),
+        "pair2_s": round(interval2, 4),
+        "measured_s": round((interval1 + interval2) / 2.0, 4),
+        "total_s": round(sum(p.get("wall_s", 0.0) for p in result["passes"].values()), 3),
+        "method": (
+            "two counterbalanced two-point brackets (A1 %s, B2 A2); each pair "
+            "measures %d frames, start-up cancels inside a pair, the mean "
+            "cancels first-order thermal drift" % (b1_name, measured_frames)
+        ),
+    }
+
     short_interval = 2.0 if profile == "raw" else 1.0
-    if a and b and not a["timed_out"] and not b["timed_out"]:
-        dt = b["wall_s"] - a["wall_s"]
-        if dt >= short_interval:
-            fps = measured_frames / dt
-            nominal = None
-            for p in (b, a):
-                if p.get("parsed") and p["parsed"].get("geometry"):
-                    nominal = p["parsed"]["geometry"]["fps"]
-                    break
-            result["time"] = {
-                "wall_a_s": a["wall_s"],
-                "wall_b_s": b["wall_s"],
-                "measured_s": round(dt, 4),
-                "total_s": round(
-                    sum(
-                        (p or {}).get("wall_s", 0.0)
-                        for p in result["passes"].values()
-                    ),
-                    3,
-                ),
-                "method": "wall clock difference of passes A and B (start-up cancels)",
-                "residual_s": 0.10,
-                "error_bound_pct": round(100.0 * 0.10 / dt, 2),
-            }
-            pf = b["parsed"]["frames"] if b.get("parsed") else None
-            result["fps"] = {
-                "mean": round(fps, 3),
-                "min": None,
-                "max": None,
-                "source": "emulator frame count / wall clock",
-            }
-            result["frame_time_ms"] = {
-                "mean": round(1000.0 / fps, 3),
-                "p50": None,
-                "p95": None,
-                "p99": None,
-                "source": "unavailable: RetroArch 1.22.2 does not log per-frame times",
-            }
-            result["nominal_fps"] = nominal
-            result["speed_ratio"] = round(fps / nominal, 4) if nominal else None
-            result["frames"] = {
-                "measured": measured_frames,
-                "pushed_b": pf["pushed"] if pf else None,
-                "dropped_b": pf["dropped"] if pf else None,
-                "repeated_b": pf["repeated"] if pf else None,
-            }
-            if pf and pf.get("pushed"):
-                denom = pf["pushed"] + (pf["dropped"] or 0)
-                result["dropped_pct"] = (
-                    round(100.0 * (pf["dropped"] or 0) / denom, 3) if denom else None
-                )
-            measured = True
-            result["status"] = "ok"
-        else:
-            result["status"] = "failed"
-            result["reason"] = (
-                "measured interval %.2fs is too short to trust (start-up "
-                "difference would dominate); raise --window or run without "
-                "--profile raw" % dt
+    nominal = None
+    for p in (b1, b2, a1, a2):
+        if p.get("parsed") and p["parsed"].get("geometry"):
+            nominal = p["parsed"]["geometry"]["fps"]
+            break
+    result["nominal_fps"] = nominal
+
+    fail_reason = None
+    if interval1 < short_interval or interval2 < short_interval:
+        fail_reason = (
+            "measured intervals %.2fs and %.2fs are too short to trust "
+            "(need at least %.1fs each); raise --window" % (interval1, interval2, short_interval)
+        )
+    elif nominal and profile == "raw":
+        # Fast-forward is a fire-and-forget UDP datagram; the proof it took
+        # effect is that the content advanced faster than real time.  A pass
+        # at (or below) the core's own rate is not headroom and is refused.
+        rate = 2.0 * measured_frames / (interval1 + interval2)
+        result["raw_speed_ratio"] = round(rate / nominal, 3)
+        if not (b1.get("fast_forward_started") and b2.get("fast_forward_started")):
+            fail_reason = (
+                "fast-forward command was never sent (RetroArch never answered "
+                "GET_STATUS with PLAYING on the command port)"
+            )
+        elif rate <= nominal * 1.1:
+            fail_reason = (
+                "raw pass ran at %.2fx the core's rate: fast-forward did not take "
+                "effect, or the core cannot exceed real time, so this is not a "
+                "headroom measurement" % (rate / nominal)
             )
 
-    if not measured and result["status"] != "truncated":
+    if fail_reason is None:
+        r1 = measured_frames / interval1
+        r2 = measured_frames / interval2
+        mean = 2.0 * measured_frames / (interval1 + interval2)
+        spread = abs(r1 - r2) / mean * 100.0
+        bound = spread / 2.0
+        result["pairs"] = [
+            {"order": "A1 " + b1_name, "fps": round(r1, 3), "interval_s": round(interval1, 4)},
+            {"order": "B2 A2", "fps": round(r2, 3), "interval_s": round(interval2, 4)},
+        ]
+        result["spread_pct"] = round(spread, 3)
+        result["time"]["spread_pct"] = round(spread, 3)
+        result["time"]["error_bound_pct"] = round(bound, 3)
+        if spread > 5.0:
+            temps = [
+                ((p.get("sampling") or {}).get("temp_c") or {})
+                .get("cpu-thermal", {})
+                .get("max")
+                for p in (b1, b2)
+            ]
+            fail_reason = (
+                "the two counterbalanced estimates differ by %.2f%% (%.2f vs "
+                "%.2f fps; CPU peaks %s/%s C): thermal drift or background load "
+                "moved the run more than the drift allowance of 5%%"
+                % (spread, r1, r2, temps[0], temps[1])
+            )
+
+    if fail_reason is not None:
         result["status"] = "failed"
-        if not result["reason"]:
-            result["reason"] = "could not bracket two complete passes (A/B both required)"
+        result["reason"] = fail_reason
+        return _restore_config(result)
 
-    # A truncated run still says how far it got and what it was doing; it just
-    # carries no rate, because no unlike pair of passes may be divided.
-    if result["status"] == "truncated":
-        last = result["passes"].get("B") or result["passes"].get("A") or {}
-        parsed = last.get("parsed") or {}
-        result["frames"] = {
-            "measured": None,
-            "pushed_last": (parsed.get("frames") or {}).get("pushed"),
-            "dropped_last": (parsed.get("frames") or {}).get("dropped"),
-        }
-        result["time"] = {
-            "wall_a_s": a["wall_s"] if a else None,
-            "wall_b_s": b["wall_s"] if b else None,
-            "measured_s": None,
-            "timed_out": True,
-        }
+    fps = result["fps"] = {
+        "mean": round(mean, 3),
+        "min": round(min(r1, r2), 3),
+        "max": round(max(r1, r2), 3),
+        "source": "two counterbalanced emulator frame counts / wall clock",
+    }
+    result["frame_time_ms"] = {
+        "mean": round(1000.0 / mean, 3),
+        "min": round(1000.0 / max(r1, r2), 3),
+        "max": round(1000.0 / min(r1, r2), 3),
+        "p50": None,
+        "p95": None,
+        "p99": None,
+        "source": (
+            "mean of the two pair estimates; percentiles unavailable: "
+            "RetroArch 1.22.2 does not log per-frame times"
+        ),
+    }
+    result["speed_ratio"] = round(mean / nominal, 4) if nominal else None
+    observed = {
+        name: (result["passes"].get(name, {}).get("check") or {}).get("observed")
+        for name in ("A1", b1_name, "B2", "A2")
+    }
+    result["frames"] = {
+        "measured": measured_frames,
+        "observed": observed,
+        "tolerance": (b1["check"] or {}).get("tolerance"),
+        "observed_source": (b1["check"] or {}).get("observed_source"),
+    }
+    pushed = ((b1.get("parsed") or {}).get("frames") or {})
+    result["frames"]["pushed_b1"] = pushed.get("pushed")
+    result["frames"]["dropped_b1"] = pushed.get("dropped")
+    if pushed.get("pushed") is not None:
+        denom = pushed["pushed"] + (pushed.get("dropped") or 0)
+        result["dropped_pct"] = (
+            round(100.0 * (pushed.get("dropped") or 0) / denom, 3) if denom else None
+        )
+    result["status"] = "ok"
 
-    # The emulator's stated geometry, driver and renderer: pass B first, but a
-    # truncated run has only pass A to speak for it.
-    speaker = b or a or {}
+    # -- What the emulator was doing -------------------------------------
+    speaker = b1 if b1.get("parsed") else b2
     if speaker.get("parsed"):
         parsed = speaker["parsed"]
         result["geometry"] = parsed.get("geometry")
@@ -963,6 +1175,7 @@ def run(spec, probe_data):
         result["gl_version"] = parsed.get("gl_version")
         result["resolution"] = parsed.get("resolution")
         result["screen_resolution"] = parsed.get("screen_resolution")
+        result["monitor"] = parsed.get("monitor")
         log_text = speaker.get("log_text") or ""
         result["audio_started"] = bool(
             re.search(r"\[(Audio|ALSA)\].*(Started|Initialized PLAYBACK)", log_text)
@@ -970,8 +1183,7 @@ def run(spec, probe_data):
         result["retroarch_runtime_s"] = parsed.get("runtime_seconds")
         result["warnings"] = parsed.get("warnings", [])[:20]
 
-    for p in result["passes"].values():
-        p.pop("log_text", None)
+    result["window_sampling"] = merge_sampling([b1, b2])
     result["scratch"] = scratch
     return _restore_config(result)
 
@@ -979,17 +1191,52 @@ def run(spec, probe_data):
 # --------------------------------------------------------------------------
 
 
+def build_nes():
+    """A minimal mapper-0 NES ROM: enable NMI, loop; 60 Hz of blank frames."""
+    import struct
+
+    prg = bytearray(16384)
+    prg[0:13] = bytes(
+        [
+            0x78,        # SEI
+            0xD8,        # CLD
+            0xA2, 0xFF,  # LDX #$FF
+            0x9A,        # TXS
+            0xA9, 0x80,  # LDA #$80 (NMI on)
+            0x8D, 0x00, 0x20,  # STA $2000
+            0x4C, 0x0A, 0x80,  # JMP $800A
+        ]
+    )
+    prg[0x10] = 0x40  # RTI, the NMI handler at $8010
+    prg[0x3FFA:0x4000] = struct.pack("<HHH", 0x8010, 0x8000, 0x8010)
+    header = b"NES\x1a" + bytes([1, 1, 0, 0]) + bytes(8)
+    return header + bytes(prg) + bytes(8192)
+
+
 def synth(spec):
     scratch = spec.get("scratch") or os.path.join(DEFAULT_SCRATCH, "synthetic")
     os.makedirs(scratch, exist_ok=True)
-    path = os.path.join(scratch, "bench.ch8")
-    with open(path, "wb") as f:
+    ch8 = os.path.join(scratch, "bench.ch8")
+    with open(ch8, "wb") as f:
         f.write(SYNTH_CH8)
+    nes_bytes = build_nes()
+    nes = os.path.join(scratch, "bench.nes")
+    with open(nes, "wb") as f:
+        f.write(nes_bytes)
     return {
         "status": "ok",
-        "rom": path,
+        "rom": ch8,
         "size": len(SYNTH_CH8),
         "sha256": hashlib.sha256(SYNTH_CH8).hexdigest(),
+        "roms": [
+            {"system": "chip-8", "core": "jaxe", "rom": ch8},
+            {"system": "nes", "core": "nestopia", "rom": nes},
+        ],
+        "nes": {
+            "rom": nes,
+            "size": len(nes_bytes),
+            "sha256": hashlib.sha256(nes_bytes).hexdigest(),
+        },
     }
 
 
@@ -1011,9 +1258,25 @@ def list_files(spec):
     return {"status": "ok", "dir": path, "files": out}
 
 
+def checklog(spec):
+    """Judge a RetroArch log with the same rules a live pass is judged by."""
+    path = spec.get("log") or ""
+    text = read_text(path, "") or ""
+    p = {
+        "timed_out": bool(spec.get("timed_out", False)),
+        "returncode": spec.get("returncode", 0),
+        "parsed": parse.parse_log(text) if text else None,
+        "log_text": text,
+    }
+    verdict = passcheck.check_pass(
+        spec.get("name", "fixture"), int(spec.get("frames", 0)), p
+    )
+    return {"status": "ok", "path": path, **verdict}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="device half of tools/perf")
-    ap.add_argument("command", choices=("probe", "resolve", "run", "synth", "files"))
+    ap.add_argument("command", choices=("probe", "resolve", "run", "synth", "files", "checklog"))
     ap.add_argument("--spec-stdin", action="store_true")
     args = ap.parse_args(argv)
 
@@ -1033,6 +1296,10 @@ def main(argv=None):
 
         if args.command == "files":
             emit(list_files(spec))
+            return 0
+
+        if args.command == "checklog":
+            emit(checklog(spec))
             return 0
 
         data = probe()

@@ -1,0 +1,13 @@
+[INFO] [Core] Loading dynamic libretro core from: "/tmp/cores/jaxe_libretro.so".
+[INFO] [Config] Loading config: "/storage/.perf/runs/x/retroarch.cfg".
+[INFO] [Core] Geometry: 128x64, Aspect: 2.000, FPS: 60.00, Sample rate: 44100.00 Hz.
+[INFO] [Video] Starting threaded video driver...
+[INFO] [GLCore] Vendor: Mesa, Renderer: Mali-G31 MC1 (Panfrost).
+[INFO] [GLCore] Version: OpenGL ES 3.1 Mesa 26.2.2.
+[INFO] [GLCore] Detecting screen resolution: 640x480.
+[INFO] [GLCore] Using resolution 240x256.
+[INFO] [Display] Found display driver: "glcore".
+[INFO] [Audio] Started synchronous audio driver.
+[INFO] [NetCMD] bringing_up_command_interface_at_port 55355.
+[INFO] [Runtime] Content ran for a total of: 00 hours, 00 minutes, 07 seconds.
+[INFO] Threaded video stats: Frames pushed: 449, Frames dropped: 1.

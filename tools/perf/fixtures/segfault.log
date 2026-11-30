@@ -1,0 +1,7 @@
+[INFO] [Core] Geometry: 128x64, Aspect: 2.000, FPS: 60.00, Sample rate: 44100.00 Hz.
+[INFO] [Video] Starting threaded video driver...
+[INFO] [GLCore] Vendor: Mesa, Renderer: Mali-G31 MC1 (Panfrost).
+[INFO] [Runtime] Content ran for a total of: 00 hours, 00 minutes, 12 seconds.
+[INFO] Threaded video stats: Frames pushed: 740, Frames dropped: 0.
+[ERROR] RetroArch crashed.
+Segmentation fault (core dumped)
