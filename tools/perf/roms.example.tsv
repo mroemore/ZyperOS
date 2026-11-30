@@ -1,0 +1,20 @@
+# An example list for tools/perf/run.py.  Tabs separate the four fields:
+#
+#   system <TAB> core <TAB> rom <TAB> args
+#
+# system  an EmulationStation system name (see es_systems.cfg on the device).
+# core    empty for the core the device itself launches for that system; a
+#         name here must be the libretro short name (e.g. mgba, snes9x2010).
+# rom     absolute, or relative to the system's ROM directory on the device.
+# args    extra RetroArch options, shell-quoted, placed before the content.
+#
+# These paths are illustrative.  tools/perf/gen_list.py writes a real list
+# from docs/devices/rg35xxsp-testgames.md and the files on the device.
+#
+system	core	rom	args
+nes	nestopia	Super Mario Bros. (World).nes
+snes	snes9x2010	Super Mario World (USA).sfc
+gb		Super Mario Land (World).gb
+gba	mgba	Metroid Fusion (USA).gba
+genesis	genesis_plus_gx	Sonic the Hedgehog 2 (World).md
+psx	pcsx_rearmed	Crash Bandicoot (USA).chd
