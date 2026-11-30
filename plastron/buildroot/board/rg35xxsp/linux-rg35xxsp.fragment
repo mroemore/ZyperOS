@@ -66,6 +66,18 @@ CONFIG_RTW88=y
 CONFIG_RTW88_SDIO=y
 CONFIG_RTW88_8821CS=y
 
+# Sound, and only the H700's own codec: sun4i-codec over its I2S, which is what
+# ZyperOS's route opens (rootfs-overlay/etc/asound.conf). What goes is what a
+# desktop's config carries and this board cannot use: ALSA's sequencer with its
+# dummy port, and rawmidi and UMP behind it (there is no MIDI port of any
+# kind), the SPI sound transport (no SPI codec), and the SPDIF transmitter the
+# H700 has and the SP does not bring out. USB audio stays: the USB-C port
+# follows its ID pin and can be a host, so a USB headset is hardware this board
+# can have.
+# CONFIG_SND_SEQUENCER is not set
+# CONFIG_SND_SPI is not set
+# CONFIG_SND_SUN4I_SPDIF is not set
+
 # The controls, on the H700's ADC and GPIOs, through ROCKNIX's driver (the
 # SP's copy of it, board/rg35xxsp/patches/linux/5-rocknix-joypad.patch).
 CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
