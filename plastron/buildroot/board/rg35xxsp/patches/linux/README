@@ -34,14 +34,14 @@ The four that are not ROCKNIX's text
 
   5-rocknix-joypad.patch  the same file as board/px2/patches/linux/5-rocknix-
       joypad.patch, ROCKNIX's single-ADC joypad driver: the SP's controls use
-      it too ("rocknix-singleadc-joypad"). It does not build on 7.2 yet - the
-      driver still uses the input-polldev API 7.2 removed, so its Kconfig
-      entry cannot be selected - which is why linux-rg35xxsp.fragment's
-      CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y is the one line on
-      scripts/build-rg35xxsp-kernel.sh's FRAGMENT_MAYBE list, said and left
-      off, while every other fragment line that does not hold stops the
-      build. The driver is ported in the repo's own copy, and this one is
-      replaced with it.
+      it too ("rocknix-singleadc-joypad"). ROCKNIX's driver polls through
+      input_polled_dev, whose header and Kconfig symbol mainline 7.1.2 and
+      7.2 do not have (the Pixel 2's stack adds them back with
+      1-mainline-0002-input-add-input-polldev-driver.patch, which the SP's
+      patch dir does not carry), so the copy here is ported to
+      input_setup_polling() on a plain input_dev. Its Kconfig entry therefore
+      selects, and this dir's linux-rg35xxsp.fragment's
+      CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y holds.
 
 The firmware
   ../firmware/ is copied to external-firmware/ in the kernel tree, which is

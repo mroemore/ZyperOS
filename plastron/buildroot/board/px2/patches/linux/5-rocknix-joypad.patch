@@ -7,15 +7,28 @@ as a module, from github.com/ROCKNIX/rocknix-joypad at commit
 3bc3ef6445bcdcdd7ca0d4e4dbe964f6d903b3e6 (tarball sha256
 81c57e04...cc66d89), which nothing here loads; this adds it to the
 kernel tree with a Kconfig option so it can be built in.
+
+ROCKNIX's driver polls through input_polled_dev, whose header and Kconfig
+symbol are gone from the kernels this tree builds (7.1.2 and 7.2); the
+API that replaced them, input_setup_polling() on a plain input_dev, is
+there. The copy below is ROCKNIX's driver moved onto it: the GPIO and
+ADC button paths, the rumble and its force feedback, and the absolute
+axes' fuzz, flat, deadzone and tuning properties are as ROCKNIX wrote
+them.
+
+One change beyond the API: joypad_input_g is defined weak here, since only
+the Pixel 2's patch dir carries its strong definition (1-mainline-0004, in
+adc-keys.c); a board without that patch links against this one instead of
+failing on the symbol.
 ---
- drivers/input/joystick/Kconfig                |    8 +
- drivers/input/joystick/Makefile               |    1 +
- drivers/input/joystick/rocknix-joypad.h       |   17 +
- .../input/joystick/rocknix-singleadc-joypad.c | 1459 +++++++++++++++++
- 4 files changed, 1485 insertions(+)
+ drivers/input/joystick/Kconfig                    |    8 +
+ drivers/input/joystick/Makefile                   |    1 +
+ drivers/input/joystick/rocknix-joypad.h           |   17 +
+ drivers/input/joystick/rocknix-singleadc-joypad.c | 1468 +++++++++++++++++++++
+ 4 files changed, 1494 insertions(+)
 
 diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
-index 38355e3..870179e 100644
+index 7755e5b..4ef92ba 100644
 --- a/drivers/input/joystick/Kconfig
 +++ b/drivers/input/joystick/Kconfig
 @@ -422,4 +422,12 @@ config JOYSTICK_SEESAW
@@ -24,7 +37,7 @@ index 38355e3..870179e 100644
  
 +config JOYSTICK_ROCKNIX_SINGLEADC
 +	tristate "ROCKNIX single-ADC joypad"
-+	depends on INPUT_POLLDEV && IIO && PWM && OF
++	depends on IIO && PWM && OF
 +	help
 +	  The built-in controls of RK3326 handhelds such as the GKD Pixel 2:
 +	  buttons on GPIOs, and analog sticks through an ADC behind a
@@ -32,10 +45,10 @@ index 38355e3..870179e 100644
 +
  endif
 diff --git a/drivers/input/joystick/Makefile b/drivers/input/joystick/Makefile
-index 2a0524b..5ebca98 100644
+index 9976f59..e43d8e5 100644
 --- a/drivers/input/joystick/Makefile
 +++ b/drivers/input/joystick/Makefile
-@@ -41,3 +41,4 @@
+@@ -41,3 +41,4 @@ obj-$(CONFIG_JOYSTICK_WARRIOR)		+= warrior.o
  obj-$(CONFIG_JOYSTICK_WALKERA0701)	+= walkera0701.o
  obj-$(CONFIG_JOYSTICK_XPAD)		+= xpad.o
  obj-$(CONFIG_JOYSTICK_ZHENHUA)		+= zhenhua.o
@@ -65,10 +78,10 @@ index 0000000..f91b559
 +#define SARADC_CH_NUM 8
 diff --git a/drivers/input/joystick/rocknix-singleadc-joypad.c b/drivers/input/joystick/rocknix-singleadc-joypad.c
 new file mode 100644
-index 0000000..487fbc3
+index 0000000..31a5f89
 --- /dev/null
 +++ b/drivers/input/joystick/rocknix-singleadc-joypad.c
-@@ -0,0 +1,1459 @@
+@@ -0,0 +1,1468 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
 + * ROCKNIX singleadc joypad driver
@@ -78,7 +91,7 @@ index 0000000..487fbc3
 +
 +/*----------------------------------------------------------------------------*/
 +#include <linux/module.h>
-+#include <linux/input-polldev.h>
++#include <linux/input.h>
 +#include <linux/platform_device.h>
 +#include <linux/iio/consumer.h>
 +#include <linux/version.h>
@@ -300,7 +313,13 @@ index 0000000..487fbc3
 +
 +};
 +
-+extern struct input_dev * joypad_input_g;
++/*
++ * The Pixel 2's adc-keys patch (1-mainline-0004) is the strong definition of
++ * this, and reports BTN_MODE through the device set here. The RG35XX SP has
++ * no such user, so it links against this weak definition instead of failing
++ * on an undefined symbol the SP's patch dir does not provide.
++ */
++struct input_dev *joypad_input_g __weak;
 +
 +static int pwm_vibrator_start(struct joypad *joypad)
 +{
@@ -455,9 +474,9 @@ index 0000000..487fbc3
 +};
 +
 +/*----------------------------------------------------------------------------*/
-+static void joypad_gpio_check(struct input_polled_dev *poll_dev)
++static void joypad_gpio_check(struct input_dev *input)
 +{
-+	struct joypad *joypad = poll_dev->private;
++	struct joypad *joypad = input_get_drvdata(input);
 +	int nbtn, value;
 +
 +	for (nbtn = 0; nbtn < joypad->bt_gpio_count; nbtn++) {
@@ -465,20 +484,20 @@ index 0000000..487fbc3
 +
 +		value = gpiod_get_value_cansleep(gpio->desc);
 +		if (value != gpio->old_value) {
-+			input_event(poll_dev->input,
++			input_event(input,
 +				gpio->report_type,
 +				gpio->linux_code,
 +				value == 1);
 +			gpio->old_value = value;
 +		}
 +	}
-+	input_sync(poll_dev->input);
++	input_sync(input);
 +}
 +
 +/*----------------------------------------------------------------------------*/
-+static void joypad_adc_check(struct input_polled_dev *poll_dev)
++static void joypad_adc_check(struct input_dev *input)
 +{
-+	struct joypad *joypad = poll_dev->private;
++	struct joypad *joypad = input_get_drvdata(input);
 +	int nbtn;
 +	int mag;
 +
@@ -536,20 +555,20 @@ index 0000000..487fbc3
 +		adcy->value = adcy->value > adcy->max ? adcy->max : adcy->value;
 +		adcy->value = adcy->value < adcy->min ? adcy->min : adcy->value;
 +
-+		input_report_abs(poll_dev->input,
++		input_report_abs(input,
 +			adcx->report_type,
 +			adcx->invert ? adcx->value * (-1) : adcx->value);
-+		input_report_abs(poll_dev->input,
++		input_report_abs(input,
 +			adcy->report_type,
 +			adcy->invert ? adcy->value * (-1) : adcy->value);
 +	}
-+	input_sync(poll_dev->input);
++	input_sync(input);
 +}
 +
 +/*----------------------------------------------------------------------------*/
-+static void joypad_poll(struct input_polled_dev *poll_dev)
++static void joypad_poll(struct input_dev *input)
 +{
-+	struct joypad *joypad = poll_dev->private;
++	struct joypad *joypad = input_get_drvdata(input);
 +
 +	if (joypad->enable) {
 +		if (joypad->use_miyoo_serial) {
@@ -558,29 +577,29 @@ index 0000000..487fbc3
 +			 * our miyoo_serial_threadfn(). We'll just do
 +			 * input_report_abs here from the stored values.
 +			 */
-+			input_report_abs(poll_dev->input, ABS_X,  joypad->miyoo.left_x);
-+			input_report_abs(poll_dev->input, ABS_Y,  joypad->miyoo.left_y);
-+			input_report_abs(poll_dev->input, ABS_RX, joypad->miyoo.right_x);
-+			input_report_abs(poll_dev->input, ABS_RY, joypad->miyoo.right_y);
-+			input_sync(poll_dev->input);
++			input_report_abs(input, ABS_X,  joypad->miyoo.left_x);
++			input_report_abs(input, ABS_Y,  joypad->miyoo.left_y);
++			input_report_abs(input, ABS_RX, joypad->miyoo.right_x);
++			input_report_abs(input, ABS_RY, joypad->miyoo.right_y);
++			input_sync(input);
 +
-+			joypad_gpio_check(poll_dev);
++			joypad_gpio_check(input);
 +		} else {
-+			joypad_adc_check(poll_dev);
-+			joypad_gpio_check(poll_dev);
++			joypad_adc_check(input);
++			joypad_gpio_check(input);
 +		}
 +	}
-+	if (poll_dev->poll_interval != joypad->poll_interval) {
++	if (input_get_poll_interval(input) != joypad->poll_interval) {
 +		mutex_lock(&joypad->lock);
-+		poll_dev->poll_interval = joypad->poll_interval;
++		input_set_poll_interval(input, joypad->poll_interval);
 +		mutex_unlock(&joypad->lock);
 +	}
 +}
 +
 +/*----------------------------------------------------------------------------*/
-+static void joypad_open(struct input_polled_dev *poll_dev)
++static int joypad_open(struct input_dev *input)
 +{
-+	struct joypad *joypad = poll_dev->private;
++	struct joypad *joypad = input_get_drvdata(input);
 +	int nbtn;
 +
 +	for (nbtn = 0; nbtn < joypad->bt_gpio_count; nbtn++) {
@@ -591,11 +610,11 @@ index 0000000..487fbc3
 +		gpio->old_value = val;
 +
 +		// Immediately report the current state
-+		input_event(poll_dev->input, gpio->report_type,
++		input_event(input, gpio->report_type,
 +					gpio->linux_code,
 +					val == 1);
 +	}
-+	input_sync(poll_dev->input);
++	input_sync(input);
 +
 +	for (nbtn = 0; nbtn < joypad->amux_count; nbtn++) {
 +		struct bt_adc *adc = &joypad->adcs[nbtn];
@@ -608,19 +627,21 @@ index 0000000..487fbc3
 +		adc->cal = adc->value;
 +	}
 +	/* buttons status sync */
-+	joypad_adc_check(poll_dev);
-+	joypad_gpio_check(poll_dev);
++	joypad_adc_check(input);
++	joypad_gpio_check(input);
 +
 +	/* button report enable */
 +	mutex_lock(&joypad->lock);
 +	joypad->enable = true;
 +	mutex_unlock(&joypad->lock);
++
++	return 0;
 +}
 +
 +/*----------------------------------------------------------------------------*/
-+static void joypad_close(struct input_polled_dev *poll_dev)
++static void joypad_close(struct input_dev *input)
 +{
-+	struct joypad *joypad = poll_dev->private;
++	struct joypad *joypad = input_get_drvdata(input);
 +
 +	if (joypad->has_rumble) {
 +		cancel_work_sync(&joypad->play_work);
@@ -903,7 +924,6 @@ index 0000000..487fbc3
 +/*----------------------------------------------------------------------------*/
 +static int joypad_input_setup(struct device *dev, struct joypad *joypad)
 +{
-+	struct input_polled_dev *poll_dev;
 +	struct input_dev *input;
 +	int nbtn, error;
 +	u32 joypad_bustype = BUS_HOST;
@@ -911,19 +931,23 @@ index 0000000..487fbc3
 +	u32 joypad_revision = 0;
 +	u32 joypad_product = 0;
 +
-+	poll_dev = devm_input_allocate_polled_device(dev);
-+	if (!poll_dev) {
-+		dev_err(dev, "no memory for polled device\n");
++	input = devm_input_allocate_device(dev);
++	if (!input) {
++		dev_err(dev, "no memory for input device\n");
 +		return -ENOMEM;
 +	}
 +
-+	poll_dev->private	= joypad;
-+	poll_dev->poll		= joypad_poll;
-+	poll_dev->poll_interval	= joypad->poll_interval;
-+	poll_dev->open		= joypad_open;
-+	poll_dev->close		= joypad_close;
++	joypad->dev = dev;
++	input_set_drvdata(input, joypad);
 +
-+	input = poll_dev->input;
++	error = input_setup_polling(input, joypad_poll);
++	if (error) {
++		dev_err(dev, "unable to set up polling, err=%d\n", error);
++		return error;
++	}
++	input_set_poll_interval(input, joypad->poll_interval);
++	input->open = joypad_open;
++	input->close = joypad_close;
 +
 +	input->name = DRV_NAME;
 +
@@ -1012,11 +1036,9 @@ index 0000000..487fbc3
 +	if (joypad->auto_repeat)
 +		__set_bit(EV_REP, input->evbit);
 +
-+	joypad->dev = dev;
-+
-+	error = input_register_polled_device(poll_dev);
++	error = input_register_device(input);
 +	if (error) {
-+		dev_err(dev, "unable to register polled device, err=%d\n",
++		dev_err(dev, "unable to register input device, err=%d\n",
 +			error);
 +		return error;
 +	}
