@@ -8,9 +8,11 @@ In src/*.c and src/*.h, outside src/device/ and src/profile.c, it fails on:
   - access("/usr/sbin/...") - what the system has is plat_system_has()'s;
   - plat_usb_peer() compared with USB_PEER_UNKNOWN as a capability (a port
     that cannot tell what is plugged in is not a device's identity);
-  - the string literals "pixel2", "brick" and "smartpro" - a device by name;
-  - device_profile_pixel2, _brick, _smartpro or _desktop - a device's profile by name,
-    which a device build does not even link (it has its own alone);
+  - the string literals "pixel2", "brick", "smartpro", "r36s" and "rg35xxsp"
+    - a device by name;
+  - device_profile_pixel2, _brick, _smartpro, _r36s, _rg35xxsp or _desktop
+    - a device's profile by name, which a device build does not even link
+    (it has its own alone);
   - td_model_pixel2 and the like - a handheld's drawing by name, for the
     same reason (plat_profile()->model is the one in force).
 src/usblink.c may still compare with USB_PEER_UNKNOWN: it acts on the peer
@@ -22,10 +24,11 @@ gadget, xfer, link, cable, hare, sshlink, devmode, phonelink and hotspot
 files), in plastron's shared USB programs (package/usbrole, package/usbdrive)
 or in a shared script (every shell script in board/px2's overlay, which the
 R36S's image takes too, and in board/zyperos's, and sd/zyperos's): an
-r36s, R36S, pixel2 or PIXEL2 word in an if, an #if, a case, a test, a ?: or
-an && / ||. A device's behaviour enters through its own file (src/device/,
-src/usbport.h's plat_usb_port) or its board's defaults
-(board/<board>/rootfs-overlay/etc/default/*). Comments may cite a device.
+r36s, R36S, pixel2, PIXEL2, rg35xxsp or RG35XXSP word in an if, an #if, a
+case, a test, a ?: or an && / ||. A device's behaviour enters through its
+own file (src/device/, src/usbport.h's plat_usb_port) or its board's
+defaults (board/<board>/rootfs-overlay/etc/default/*). Comments may cite a
+device.
 
     python3 tools/devices-lint.py        (make check-devices runs it)
 """
@@ -40,15 +43,15 @@ RULES = [
     (re.compile(r'access\(\s*("/usr/sbin/|HOSTAPD\b)'), 'a system program by its file: use plat_system_has()'),
     (re.compile(r'plat_usb_peer\(\)\s*[!=]=\s*USB_PEER_UNKNOWN|USB_PEER_UNKNOWN\s*[!=]=\s*plat_usb_peer\(\)'),
      'the USB peer as a device guess: use the profile (usb_shared_port, wifi)'),
-    (re.compile(r'"(pixel2|brick|smartpro|r36s)"'), 'a device by name: ask the profile'),
-    (re.compile(r'\bdevice_profile_(pixel2|brick|smartpro|desktop)\b'),
+    (re.compile(r'"(pixel2|brick|smartpro|r36s|rg35xxsp)"'), 'a device by name: ask the profile'),
+    (re.compile(r'\bdevice_profile_(pixel2|brick|smartpro|r36s|rg35xxsp|desktop)\b'),
      'a device\'s profile by name (a device build links its own alone): use plat_profile() or plat_profile_at()'),
-    (re.compile(r'\btd_model_(pixel2|brick|smartpro|desktop)\b'),
+    (re.compile(r'\btd_model_(pixel2|brick|smartpro|r36s|rg35xxsp|desktop)\b'),
      'a handheld\'s model by name (a device build links its own alone): use plat_profile()->model'),
 ]
 # A device's name in a condition (above), in C with its comments out
 COND_C = re.compile(r'^\s*#\s*(if|ifdef|ifndef|elif)\b|\b(if|while|switch|case)\b|\?|&&|\|\|')
-DEVICE_WORD = re.compile(r'\b\w*(r36s|R36S|pixel2|PIXEL2)\w*\b')
+DEVICE_WORD = re.compile(r'\b\w*(r36s|R36S|pixel2|PIXEL2|rg35xxsp|RG35XXSP)\w*\b')
 # and in shell, its comments out
 COND_SH = re.compile(r'\b(if|elif|while|case|test)\b|\[|&&|\|\|')
 # Every script of the overlays more than one board takes (board/px2's, which
@@ -119,10 +122,14 @@ def self_test():
     """The two rules on lines whose answer is known, so a rule that stops
     matching fails here and not in silence"""
     bad_c = ['#if RK_R36S_PORT', 'if (!strcmp(RK_ID, "r36s")) return;', 'ok = is_pixel2 && free;',
-             'case DEV_R36S:', 'return r36s ? host : device;']
-    good_c = ['/* the R36S\'s port */', 'static const usb_port r36s_port = { true };', 'x = y ? 1 : 2;']
-    bad_sh = ['if [ "$BOARD" = r36s ]; then', 'case $DEVICE in pixel2) ;; esac', '[ -e /r36s ] && ROLE=host']
-    good_sh = ['# the R36S binds here too', 'PRODUCT="R36S"', 'if [ -r /etc/default/usbgadget ]; then']
+             'case DEV_R36S:', 'return r36s ? host : device;',
+             'if (plat_profile()->id == 0 && is_rg35xxsp()) return;']
+    good_c = ['/* the R36S\'s port */', 'static const usb_port r36s_port = { true };', 'x = y ? 1 : 2;',
+              'static const usb_port rg35xxsp_port = { false, 0, 0 };']
+    bad_sh = ['if [ "$BOARD" = r36s ]; then', 'case $DEVICE in pixel2) ;; esac', '[ -e /r36s ] && ROLE=host',
+              'if [ -e /rg35xxsp ]; then ROLE=host; fi']
+    good_sh = ['# the R36S binds here too', 'PRODUCT="R36S"', 'if [ -r /etc/default/usbgadget ]; then',
+               'PRODUCT="RG35XXSP"']
     fails = 0
     for line in bad_c:
         code = strip_comments(line)

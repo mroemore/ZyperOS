@@ -1435,10 +1435,17 @@ void plat_backlight(bool on, const char *why)
 
 void plat_backlight_dim(bool dim)
 {
-	if (cur_bright < 0) return;
 	/* Dim is the backlight's floor, and a rung under it stays as it is: its
-	 * table is already on the display, and the floor would be brighter */
-	backlight_level(dim && bright_ladder[cur_bright] > PANELGAMMA_FLOOR ? PANELGAMMA_FLOOR
+	 * table is already on the display, and the floor would be brighter.
+	 * PANELGAMMA_FLOOR is a rung of the Pixel 2's 0..255 backlight; a
+	 * device whose backlight has another range gives its own floor as
+	 * RK_BACKLIGHT_FLOOR (the RG35XX SP's 0..2499, whose 17 would be
+	 * black: src/device/rg35xxsp.c). */
+#ifndef RK_BACKLIGHT_FLOOR
+#define RK_BACKLIGHT_FLOOR PANELGAMMA_FLOOR
+#endif
+	if (cur_bright < 0) return;
+	backlight_level(dim && bright_ladder[cur_bright] > RK_BACKLIGHT_FLOOR ? RK_BACKLIGHT_FLOOR
 	                                                                    : bright_ladder[cur_bright]);
 }
 
@@ -1486,13 +1493,20 @@ bool plat_usb_audio_present(void)
  * Not while the port is a host, which usbrole makes it for a Wi-Fi adapter or
  * a DAC: the one port can't be on a computer's cable then. With an adapter,
  * files go over the air instead, Over The Hare as on the Brick. One small
- * read of the role switch, asked as menus are built. */
+ * read of the role switch (or of the board's own tell, RK_CABLE_ATTACHED,
+ * where it has none: the RG35XX SP), asked as menus are built. */
 #include "usbport.h"     /* the port's policy: plat_usb_port */
 
 #define CABLE_ADDR "10.42.0.1"
 #define USB_ROLE   "/sys/class/usb_role/ff300000.usb-role-switch/role"
 
-bool plat_cable_link(char *addr, size_t n)
+/* Whether a computer is on the cable. The Pixel 2 answers from its port's
+ * role switch: not "host" (a Wi-Fi adapter or a DAC) is a computer's cable.
+ * A handheld whose board has its own tell gives RK_CABLE_ATTACHED before
+ * including this file (the RG35XX SP: the AXP717's VBUS and usb0's carrier),
+ * so a port with no role switch is never read as attached. */
+#ifndef RK_CABLE_ATTACHED
+static bool pixel2_cable_attached(void)
 {
 	char role[16] = "";
 	int fd = open(USB_ROLE, O_RDONLY | O_CLOEXEC);
@@ -1503,7 +1517,14 @@ bool plat_cable_link(char *addr, size_t n)
 	}
 	/* A port that is a host by default (usbport.h) is a computer's cable
 	 * whenever nothing is plugged into it: File Transfer holds it then */
-	if (!strncmp(role, "host", 4) && !(plat_usb_port()->host_default && usbport_free())) return false;
+	return !(!strncmp(role, "host", 4) && !(plat_usb_port()->host_default && usbport_free()));
+}
+#define RK_CABLE_ATTACHED pixel2_cable_attached()
+#endif
+
+bool plat_cable_link(char *addr, size_t n)
+{
+	if (!RK_CABLE_ATTACHED) return false;
 	if (addr && n) snprintf(addr, n, "%s", CABLE_ADDR);
 	return true;
 }

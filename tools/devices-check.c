@@ -16,6 +16,8 @@
 #include "../src/canvas.h"
 #include "../src/device/profile.h"
 #include "../src/device/evcode.h"
+#include "../src/device/rg35xxsp_levels.h"
+#include "../src/device/rg35xxsp_usb.h"
 #include "../src/ds/button.h"
 #include "../src/thermal.h"
 #include "device/build.h"
@@ -281,6 +283,23 @@ static void rg35xxsp(void)
 	}
 	ck(zones_are(p->thermal_zones, "cpu-thermal", "gpu-thermal"),
 	   "rg35xxsp: its chip's zones, its device tree's cpu-thermal and gpu-thermal");
+	{
+		/* Its backlight: twelve rising rungs to 2499, and a dim on the
+		 * lowest (88, 3.5%), not PANELGAMMA_FLOOR's 17 (0.7%, black) */
+		static const int ladder[] = RG35XXSP_BRIGHT_LADDER;
+		int i, n = (int)(sizeof ladder / sizeof ladder[0]);
+		bool rising = true;
+
+		for (i = 1; i < n; i++)
+			if (ladder[i] <= ladder[i - 1]) rising = false;
+		ck(n == 12 && rising && ladder[0] == RG35XXSP_BRIGHT_FLOOR && ladder[n - 1] == RG35XXSP_BRIGHT_TOP &&
+		   RG35XXSP_BRIGHT_FLOOR * 100 >= RG35XXSP_BRIGHT_TOP * 2,
+		   "rg35xxsp: twelve rising rungs 88..2499, and a dim on the floor (3.5% of 2499), not near zero");
+	}
+	ck(rg35xxsp_cable_attached(1, 1) && !rg35xxsp_cable_attached(0, 1) &&
+	   !rg35xxsp_cable_attached(1, 0) && !rg35xxsp_cable_attached(-1, 1) &&
+	   !rg35xxsp_cable_attached(1, -1),
+	   "rg35xxsp: a cable is usb0's carrier and the AXP717's VBUS; a charger or no cable is no link");
 }
 
 static void desktop(void)

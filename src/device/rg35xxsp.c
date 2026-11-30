@@ -21,28 +21,55 @@
  * The lid (gpio-keys-lid's SW_LID) is not read here yet: closing it sleeps
  * the handheld in a change of its own, and it is never a button.
  * The USB-C port follows its ID pin (no fixed ROLE in the board's
- * etc/default/usbrole), so it has no policy of its own beyond the shared
- * default: a computer's cable makes it a device, as File Transfer and the
- * charging screen expect; no adapter is needed for the port to work.
+ * etc/default/usbrole), so it has no usb_port policy of its own: a
+ * computer's cable makes it a device, as File Transfer and the charging
+ * screen expect; no adapter is needed for the port to work. Whether a
+ * computer is on that cable is read from its two facts (rg35xxsp_usb.h),
+ * not from the usb_role switch this board does not have.
  *
  * The key codes are the device tree's (plastron/buildroot/board/rg35xxsp/
  * dts, from the unit's own decompiled tree), not measured with evtest yet;
  * docs/devices/rg35xxsp.md, "For a tester", says how. */
+#include "rg35xxsp_levels.h"
+#include "rg35xxsp_usb.h"
+
 #define RK_ID          "rg35xxsp"
 #define RK_JACK        0
 /* 0..2499, the twelve rungs of the Pixel 2's ladder scaled to the SP's
  * pwm-backlight (its device tree's max_brightness): equal ratios, the
  * panel's own top, and a floor under which this PWM is not tried */
-#define RK_BRIGHT_LADDER { 88, 127, 167, 225, 304, 412, 559, 755, 1010, 1372, 1853, 2499 }
+#define RK_BRIGHT_LADDER  RG35XXSP_BRIGHT_LADDER
+/* Its dim floor is its lowest rung, not PANELGAMMA_FLOOR's rung of a 0..255
+ * backlight, which is 0.7% of this one (a black screen) */
+#define RK_BACKLIGHT_FLOOR RG35XXSP_BRIGHT_FLOOR
 /* The RTL8821CS is on the board: wlan0 absent is the radio off */
 #define RK_WIFI_PRESENT true
+/* A computer on the cable, as this board tells it (rg35xxsp_usb.h); the
+ * Pixel 2's usb_role switch is not there to read */
+#define RK_CABLE_ATTACHED rg35xxsp_cable_attached_now()
+
+_Static_assert(RG35XXSP_BRIGHT_FLOOR * 100 >= RG35XXSP_BRIGHT_TOP * 2,
+               "a dim on the SP is at least 2% of its backlight, not black");
+_Static_assert(RG35XXSP_BRIGHT_FLOOR * 10 <= RG35XXSP_BRIGHT_TOP,
+               "the SP's dim floor is a low rung, not the top");
+
+static bool rg35xxsp_cable_attached_now(void);
 
 #include "pixel2.c"
 
+/* usb0 is plastron's NCM link (S40usbgadget); the AXP717's VBUS says the
+ * port has power. A charger gives the power and never the carrier; the
+ * gadget bound to a computer gives both. */
+static bool rg35xxsp_cable_attached_now(void)
+{
+	return rg35xxsp_cable_attached(read_int("/sys/class/net/usb0/carrier"),
+	                               read_int("/sys/class/power_supply/axp20x-usb/online"));
+}
+
 /* The USB-C port, a device on a computer's cable as the shared default
  * (src/usbport.h): the SP's controller follows its ID pin, and the board
- * sets no fixed role, so there is no far end of its own to read and no
- * cable line to draw. The port's state itself is the controller's. */
+ * sets no fixed role, so there is no usb_role to hold and no peer of its
+ * own. The cable's presence is the pair read above. */
 #include "usbport.h"
 
 const usb_port *plat_usb_port(void)
