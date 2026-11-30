@@ -30,10 +30,36 @@ define RG35XXSP_ROOTSWITCH_BUILD_CMDS
 		-DROOTSWITCH_NAMED_PARTS=0 -DROOTSWITCH_ROOT_UPDATE=0 \
 		-o $(@D)/rdinit $(@D)/rootswitch.c
 	$(TARGET_STRIP) $(@D)/rdinit
+	$(RG35XXSP_ROOTSWITCH_PROBE_BUILD)
 endef
 
 define RG35XXSP_ROOTSWITCH_INSTALL_IMAGES_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/rdinit $(BINARIES_DIR)/rdinit
+	$(RG35XXSP_ROOTSWITCH_PROBE_INSTALL)
 endef
+
+# The one option that makes a card a probe card: board/rg35xxsp/probe's
+# firstframe, built here and left in images/ for board/rg35xxsp/post-image.sh,
+# which packs it as /rdinit and rootswitch as /rdinit-root when it is there.
+# Nothing above this line reads it: with the option off the build half is
+# empty and the install half takes a stale binary back out.
+ifeq ($(BR2_PACKAGE_RG35XXSP_ROOTSWITCH_PROBE),y)
+define RG35XXSP_ROOTSWITCH_PROBE_BUILD
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -static -O2 -Wall -Wextra \
+		-o $(@D)/firstframe $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/probe/firstframe.c
+	$(TARGET_STRIP) $(@D)/firstframe
+endef
+define RG35XXSP_ROOTSWITCH_PROBE_INSTALL
+	$(INSTALL) -D -m 0755 $(@D)/firstframe $(BINARIES_DIR)/firstframe
+endef
+else
+# images/ outlives a package, and post-image.sh packs whatever is in it: the
+# binary a probe build left is taken back out here, so the card made after the
+# option is turned off is a normal card and not one with a probe in its
+# initramfs.
+define RG35XXSP_ROOTSWITCH_PROBE_INSTALL
+	$(RM) $(BINARIES_DIR)/firstframe
+endef
+endif
 
 $(eval $(generic-package))

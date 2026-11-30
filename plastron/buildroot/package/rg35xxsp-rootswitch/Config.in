@@ -9,3 +9,16 @@ config BR2_PACKAGE_RG35XXSP_ROOTSWITCH
 	  the partitions' names, to find the root by, and a games partition
 	  to put a new root on. Built static;
 	  board/rg35xxsp/post-image.sh packs it into initramfs.cpio.gz.
+
+config BR2_PACKAGE_RG35XXSP_ROOTSWITCH_PROBE
+	bool "the boot probe, ahead of rootswitch"
+	depends on BR2_PACKAGE_RG35XXSP_ROOTSWITCH
+	help
+	  Pack board/rg35xxsp/probe's firstframe in the initramfs as /rdinit,
+	  with rootswitch kept beside it as /rdinit-root: it stamps the
+	  monotonic time the first userspace instruction runs and the time the
+	  first frame is committed into /dev/kmsg, draws colour bars over the
+	  panel, and then execs rootswitch. A card built with it measures the
+	  start's segments (board/rg35xxsp/probe/README); it is not a card to
+	  hand anyone, because it draws in front of ZyperOS's splash. Off, and
+	  not in configs/rg35xxsp_defconfig.

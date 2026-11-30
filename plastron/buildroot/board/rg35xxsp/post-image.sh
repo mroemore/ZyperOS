@@ -20,11 +20,19 @@ DTB=sun50i-h700-anbernic-rg35xxsp-zyperos.dtb
 # Fixed dates, so the same files pack to the same bytes
 export SOURCE_DATE_EPOCH=1791936000
 
-# The initramfs: rootswitch and the three folders it mounts, nothing else
+# The initramfs: rootswitch and the three folders it mounts, nothing else -
+# except on a probe card (board/rg35xxsp/probe), where firstframe is /rdinit
+# with rootswitch beside it as /rdinit-root. The package installs firstframe
+# only when BR2_PACKAGE_RG35XXSP_ROOTSWITCH_PROBE is set; a normal card's
+# initramfs has no such file and is what it always was.
 [ -f "$BINARIES_DIR/rdinit" ] || { echo "no rdinit: the initramfs's program (rootswitch) is not built" >&2; exit 1; }
 D=$(mktemp -d)
 mkdir -p "$D/dev" "$D/sys" "$D/root"
 cp "$BINARIES_DIR/rdinit" "$D/rdinit"
+if [ -f "$BINARIES_DIR/firstframe" ]; then
+	mv "$D/rdinit" "$D/rdinit-root"
+	cp "$BINARIES_DIR/firstframe" "$D/rdinit"
+fi
 find "$D" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 (cd "$D" && find . | LC_ALL=C sort | cpio -o -H newc --reproducible --quiet) |
 	gzip -9 -n > "$BINARIES_DIR/initramfs.cpio.gz"

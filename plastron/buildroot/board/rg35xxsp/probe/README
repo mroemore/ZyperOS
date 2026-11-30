@@ -1,0 +1,84 @@
+# The boot probe: what the start costs, from inside the kernel's clock
+
+`firstframe.c` is a card's `/rdinit` when the card is a *probe card*. It is
+the first userspace instruction the kernel runs. It stamps the monotonic time
+it starts, lights the backlight, draws colour bars through the display engine
+(card1, which is the SP's display), stamps the time `SETCRTC` returns - the
+first frame committed - and then execs `rootswitch` (`/rdinit-root`), so the
+card boots exactly as a normal one does. The bars are drawn over at ZyperOS's
+splash and launcher; nothing is changed on the card.
+
+It exists because `docs/devices/rg35xxsp.md` splits the start into three
+segments - bootloader, kernel to `/init`, `/init` to first frame - and a
+stopwatch only gives the total. This program gives the kernel's own two edges
+in the same clock as `dmesg`'s `[    0.xxx]` prefixes (CLOCK_MONOTONIC starts
+with the kernel on Linux), so:
+
+- `zyper: init start t=1.143` is the end of "kernel to `/init`" (the design's
+  1.143 s row was read this way);
+- press-to-frame from a stopwatch, minus the next line's `t`, is the
+  bootloader's share (BROM, boot0, U-Boot and the kernel's load);
+- `zyper: first frame t=1.286 (+0.143)` minus the start is "`/init` to first
+  frame", and it is the number a trim of the launcher or the splash moves.
+
+## Building a probe card
+
+The probe is off in every normal build and is not in
+`configs/rg35xxsp_defconfig`. One option turns it on:
+
+    make O=$OUT BR2_EXTERNAL=$EXT rg35xxsp_defconfig
+    sed -i 's/^# BR2_PACKAGE_RG35XXSP_ROOTSWITCH_PROBE is not set$/BR2_PACKAGE_RG35XXSP_ROOTSWITCH_PROBE=y/' "$OUT/.config"
+    make O=$OUT BR2_EXTERNAL=$EXT rg35xxsp-rootswitch-rebuild
+    make O=$OUT BR2_EXTERNAL=$EXT
+
+The third line is Buildroot's own: a package does not rebuild because a
+config line under it changed. Turning the option off again wants the same
+three, and the rebuild is what takes the binary out of `images/` so the next
+card's initramfs is rootswitch alone.
+
+`configs` -> `Target packages` -> `rg35xxsp-rootswitch` -> the probe is the
+same one line in `menuconfig`. What it does: `package/rg35xxsp-rootswitch`
+builds this file with the target compiler, and `board/rg35xxsp/post-image.sh`
+packs it into the initramfs as `/rdinit`, with `rootswitch` moved to
+`/rdinit-root`. With the option off, neither the file nor the packing exist
+and the initramfs is rootswitch alone.
+
+## Reading a probe card
+
+Over the serial console (`console=ttyS0,115200` is on the kernel's line) or
+from a shell on the booted card:
+
+    dmesg | grep -E 'zyper:|Freeing unused kernel memory|Run /init'
+
+The first line is the kernel's own, `Freeing unused kernel memory` and `Run
+/init`, and the probe's lines follow in order. Their shape is this (the times
+are the design's 1.143 s start, filled in here to show the order, not a run of
+this card):
+
+    zyper: mode 640x480 '640x480'
+    zyper: init start             t=1.143 (+0.000)
+    zyper: card1 opened           t=1.144 (+0.001)
+    zyper: backlight on           t=1.144 (+0.001)
+    zyper: resources              t=1.145 (+0.002)
+    zyper: connector found        t=1.145 (+0.002)
+    zyper: dumb buffer            t=1.174 (+0.031)
+    zyper: painted                t=1.200 (+0.057)
+    zyper: addfb                  t=1.201 (+0.058)
+    zyper: setcrtc enter          t=1.201 (+0.058)
+    zyper: first frame            t=1.286 (+0.143)
+    zyper: DONE last-frame-only
+
+The times are that shape, not a promise. `first frame` is when the buffer
+went to the display pipeline; the panel shows it at the next refresh, and the
+line after the probe's is rootswitch's own mount and hand-over.
+
+`firstframe 20` (the option is the number of seconds) holds the bars up after
+the frame so a human can time the press with a stopwatch against something
+that stays on the screen. It is not needed for the log: the stamps are taken
+before the hold. A probe card used for the stopwatch figure holds; the same
+card used for a boot-time sweep does not.
+
+The bars are the eight standard colour bars, white to black, at the panel's
+own mode. `setcrtc` failing (no display, a tree without the panel) still
+leaves the card booting: every path execs `/rdinit-root`, and the log says
+what was missing.
