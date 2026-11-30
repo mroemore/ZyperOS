@@ -38,6 +38,26 @@ ifneq ($(findstring r36s,$(BR2_LINUX_KERNEL_INTREE_DTS_NAME)),)
 LINUX_PRE_BUILD_HOOKS += R36S_LINUX_ADD_DTS
 endif
 
+# The RG35XX SP's device trees (board/rg35xxsp/dts: ZyperOS's over ROCKNIX's
+# H700 chain, which the patches bring in), copied into mainline's allwinner
+# folder and built by the same rules as the trees beside them; and the
+# firmware linux-rg35xxsp.config embeds (CONFIG_EXTRA_FIRMWARE_DIR, the
+# fifteen files in board/rg35xxsp/firmware), which nothing fetches at build
+# time. Both the unit's tree and the v2-panel one, which is built by name and
+# not written to the card (board/rg35xxsp/dts/README says which unit each is
+# for)
+define RG35XXSP_LINUX_ADD_FILES
+	cp $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/dts/*.dts $(@D)/arch/arm64/boot/dts/allwinner/
+	mkdir -p $(@D)/external-firmware
+	cp -a $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/firmware/. $(@D)/external-firmware/
+	grep -q sun50i-h700-anbernic-rg35xxsp-zyperos $(@D)/arch/arm64/boot/dts/allwinner/Makefile || \
+		printf '%s\n' 'dtb-$$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xxsp-zyperos.dtb sun50i-h700-anbernic-rg35xxsp-v2panel-zyperos.dtb' \
+		>> $(@D)/arch/arm64/boot/dts/allwinner/Makefile
+endef
+ifneq ($(findstring rg35xxsp,$(BR2_LINUX_KERNEL_INTREE_DTS_NAME)),)
+LINUX_PRE_BUILD_HOOKS += RG35XXSP_LINUX_ADD_FILES
+endif
+
 # The Brick's SDL2 draws through Imagination's EGL on the framebuffer, with
 # the video driver board/brick/patches/sdl2 adds (it is off unless asked for)
 ifeq ($(BR2_PACKAGE_PVR_GE8300),y)

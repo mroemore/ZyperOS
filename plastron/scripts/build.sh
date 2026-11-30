@@ -13,7 +13,9 @@ BUILDROOT=/work/buildroot-$BUILDROOT_VERSION
 # QEMU's virt machine, standing in for the Pixel 2 (docs/qemu.md).
 # FLAVOR=r36s is ZyperOS on the R36S, a test card (ZyperOS's
 # docs/devices/r36s.md): the Pixel 2's system with the R36S's kernel,
-# device tree and launcher.
+# device tree and launcher. FLAVOR=rg35xxsp is the same on the Anbernic
+# RG35XX SP (Allwinner H700), with its own kernel (7.2.0), device tree and
+# card (docs/superpowers/specs/2026-11-30-rg35xxsp-port-design.md).
 FLAVOR=${FLAVOR:-zyperos}
 DEFCONFIG=px2_defconfig
 case $FLAVOR in
@@ -23,6 +25,7 @@ brick) OUTPUT=/work/output-brick DEFCONFIG=brick_defconfig ;;
 smartpro) OUTPUT=/work/output-smartpro DEFCONFIG=smartpro_defconfig ;;
 qemu) OUTPUT=/work/output-qemu DEFCONFIG=qemu_defconfig ;;
 r36s) OUTPUT=/work/output-r36s DEFCONFIG=r36s_defconfig ;;
+rg35xxsp) OUTPUT=/work/output-rg35xxsp DEFCONFIG=rg35xxsp_defconfig ;;
 *) echo "unknown FLAVOR $FLAVOR" >&2; exit 1 ;;
 esac
 # A release builds in an empty output folder of its own (scripts/release.sh)
@@ -77,6 +80,11 @@ elif [ "$FLAVOR" = r36s ]; then
 	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \
 		"$OUTPUT/.config" /src/buildroot/board/zyperos/zyperos.config \
 		/src/buildroot/board/r36s/r36s.config >/dev/null
+	make -C "$OUTPUT" olddefconfig >/dev/null
+elif [ "$FLAVOR" = rg35xxsp ]; then
+	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \
+		"$OUTPUT/.config" /src/buildroot/board/zyperos/zyperos.config \
+		/src/buildroot/board/rg35xxsp/rg35xxsp.config >/dev/null
 	make -C "$OUTPUT" olddefconfig >/dev/null
 elif [ "$FLAVOR" = qemu ]; then
 	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \

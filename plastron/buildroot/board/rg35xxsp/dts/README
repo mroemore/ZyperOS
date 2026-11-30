@@ -92,14 +92,13 @@ then, on the result,
 
   dtc -I dtb -O dts -o check.dts <the .dtb>
 
-`make dtbs`, which builds every sunxi board, still fails - on
-sun50i-h700-anbernic-rg35xx-h.dtb, not on either file here: ROCKNIX's 0144
-adds a "&joypad { amux-count = <4>; }" override to the RG35XX H's tree, and
-0140, which would define that label, is one of the four ROCKNIX patches the
-port does not carry (patches/linux/README). The H is not this port's device;
-scripts/build-rg35xxsp-kernel.sh builds the board's DTBs by name (its
-DTBS list), which is why the tree built before this directory existed. The
-two files here build by name, exit 0.
+`make dtbs`, which builds every arm64 board, succeeds. ROCKNIX's 0144 - the
+RG35XX H tree's "&joypad { amux-count = <4>; }" override - is one of the five
+patches the port does not carry (patches/linux/README): &joypad is 0140's
+label, and 0140 is not ours. While 0144 was in the directory the -h tree did
+not parse and the whole dtbs target stopped on it. The two files here build
+in that run, and by name (scripts/build-rg35xxsp-kernel.sh's DTBS list)
+too.
 
 The decompiled zyperos tree was compared node by node with the unit's: the
 joypad's 17 children match it in GPIO, label and linux,code; /spi/panel@0
