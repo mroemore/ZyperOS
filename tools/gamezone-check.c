@@ -47,6 +47,9 @@ int  plat_coreopt_count(const char *tag) { (void)tag; return 0; }
 const char *plat_coreopt(const char *tag, int i) { (void)tag; (void)i; return NULL; }
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
+/* No lid on this check's device: POWER keeps the turn-off path. */
+int  plat_lid_event(void) { return LID_NO_LID; }
+void plat_lid_power(void) { }
 void plat_set_power_pressed(bool on) { (void)on; }
 void plat_side_lights_say(const char *line) { (void)line; }
 bool plat_terminating(void) { return false; }

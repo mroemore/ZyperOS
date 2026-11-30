@@ -377,21 +377,64 @@ static bool lid_write_state(const char *state)
 	return ok;
 }
 
-/* The sleep path (lid_ops.sleep): screen off, the game quieted and stopped,
- * menu music held, then a deep suspend. LID_SLEPT only when the write went
- * through and the lid was open when it came back; any other way out leaves
- * the handheld in screen-off sleep, which is the fallback. */
-static lid_sleep lid_do_sleep(void)
+/* The sleep path's steps (lid_sleep_ops): the save is flushed, the game is
+ * quieted and stopped, menu music is held, the screen goes off, and then a
+ * deep suspend is written. A real sleep resumes and lights the screen again;
+ * a fallback leaves both for the lid's open (src/lid.c). */
+
+/* plat_run's child, while one is running: the slow way's game has no socket,
+ * so the lid stops it with SIGSTOP rather than through the resident. -1 when
+ * no child is running. */
+static pid_t g_run_child = -1;
+
+static bool lid_flush_game(void)
+{
+	bool ok;
+
+	/* A standalone Diatom has no socket to ask for a flush. Its autosave is
+	 * every eighth frame and the kernel freeze keeps it, so there is nothing
+	 * to wait for; the resident path below is the one with a save to flush. */
+	if (g_run_child > 0) return true;
+	ok = plat_resident_flush(500);
+	if (!ok) fprintf(stderr, "lid: the save flush did not answer in 500 ms\n");
+	return ok;
+}
+
+static void lid_pause_game(void)
+{
+	plat_resident_quiet(true);
+	bgm_hold(BGM_HOLD_START, true);
+	if (g_run_child > 0) {
+		if (kill(g_run_child, SIGSTOP) != 0)
+			fprintf(stderr, "lid: stop child %ld: %s\n", (long)g_run_child, strerror(errno));
+	} else {
+		plat_resident_pause(true);
+	}
+}
+
+static void lid_resume_game(void)
+{
+	if (g_run_child > 0) {
+		if (kill(g_run_child, SIGCONT) != 0)
+			fprintf(stderr, "lid: continue child %ld: %s\n", (long)g_run_child, strerror(errno));
+	} else {
+		plat_resident_pause(false);
+	}
+	plat_resident_quiet(false);
+	bgm_hold(BGM_HOLD_START, false);
+}
+
+static void lid_screen(bool on)
+{
+	plat_backlight(on, on ? "lid awake" : "lid sleep");
+}
+
+static lid_sleep lid_suspend(void)
 {
 	unsigned t0, elapsed;
 	bool wrote;
 	int lid;
 
-	fprintf(stderr, "lid: closed; screen off, game stopped, suspending deep\n");
-	plat_resident_quiet(true);
-	bgm_hold(BGM_HOLD_START, true);
-	plat_resident_pause(true);
-	plat_backlight(false, "lid closed");
 	t0 = lid_boot_ms();
 	wrote = lid_write_state("deep");
 	elapsed = lid_boot_ms() - t0;
@@ -400,7 +443,7 @@ static lid_sleep lid_do_sleep(void)
 	 * clock, and then only for what the log says: either way it stays in
 	 * screen-off sleep (lid_decide). */
 	lid = plat_lid_event();
-	if (lid_decide(elapsed, wrote, lid) == LID_SLEPT) {
+	if (lid_decide(wrote, lid) == LID_SLEPT) {
 		fprintf(stderr, "lid: deep suspend, awake after %u ms\n", elapsed);
 		return LID_SLEPT;
 	}
@@ -415,19 +458,30 @@ static lid_sleep lid_do_sleep(void)
 	return LID_FELL_BACK;
 }
 
+static const lid_sleep_ops g_lid_sleep_ops = {
+	lid_flush_game, lid_pause_game, lid_resume_game, lid_screen, lid_suspend
+};
+
+static lid_sleep lid_do_sleep(void)
+{
+	lid_sleep r;
+
+	fprintf(stderr, "lid: sleeping; flushing the save, stopping the game, suspending deep\n");
+	r = lid_sleep_steps(&g_lid_sleep_ops);
+	if (r == LID_SLEPT) fprintf(stderr, "lid: slept and woke\n");
+	return r;
+}
+
 static void lid_do_wake(void)
 {
-	plat_resident_pause(false);
-	plat_resident_quiet(false);
-	bgm_hold(BGM_HOLD_START, false);
-	plat_backlight(true, "lid opened");
-	fprintf(stderr, "lid: opened; awake\n");
+	lid_wake_steps(&g_lid_sleep_ops);
+	fprintf(stderr, "lid: awake\n");
 }
 
 static void lid_do_fallback(void)
 {
 	fprintf(stderr, "lid: screen-off sleep: the game is stopped and the screen dark "
-	                "until the lid opens\n");
+	                "until the lid opens or POWER is pressed\n");
 }
 
 static lid_state g_lid;
@@ -435,7 +489,23 @@ static const lid_ops g_lid_ops = { lid_do_sleep, lid_do_wake, lid_do_fallback };
 
 void plat_lid_poll(void)
 {
-	lid_frame(&g_lid, &g_lid_ops);
+	lid_frame(&g_lid, plat_now_ms(), &g_lid_ops);
+}
+
+/* POWER while a game runs (src/resident.c, and plat_run's slow way): one tap
+ * sleeps, the next wakes, as the lid does. A closed lid gets nothing. */
+void plat_lid_power(void)
+{
+	lid_power_act act = lid_power(&g_lid, plat_lid_event(), plat_now_ms());
+
+	if (act == LID_POWER_WAKE) {
+		lid_do_wake();
+	} else if (act == LID_POWER_SLEEP) {
+		fprintf(stderr, "lid: POWER, sleeping\n");
+		/* A real sleep resumes and lights the screen inside the steps; the
+		 * state is all that is left to forget. A fallback stays asleep. */
+		if (lid_do_sleep() == LID_SLEPT) lid_note_wake(&g_lid, plat_now_ms());
+	}
 }
 
 void plat_in_begin(in_state *st)
@@ -633,20 +703,30 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 #ifdef __linux__
 	/* Escape hatch: a core that dead-ends (a bad ROM, a missing BIOS) leaves
 	 * the child showing an error screen that eats no input. Watch the power
-	 * button while waiting and end the child on a press. */
+	 * button while waiting and end the child on a press. The lid is watched
+	 * too: this loop is the only launcher code turning while a game runs the
+	 * slow way, and the child is what the sleep path stops (g_run_child). */
 	device_power_pressed();          /* drain stale events */
+	g_run_child = pid;
 	int ms_since_term = -1;
 	for (;;) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		wdog_feed();                     /* the loop is this one now (wdog.h) */
 		if (r == pid) break;
-		if (r < 0) return -1;
+		if (r < 0) { g_run_child = -1; return -1; }
 		usleep(100 * 1000);
 		if (run_tick) run_tick();
+		plat_lid_poll();
 		if (device_power_pressed() && ms_since_term < 0) {
-			run_power_pressed = true;
-			kill(pid, SIGTERM);
-			ms_since_term = 0;
+			if (plat_lid_event() != LID_NO_LID) {
+				/* POWER is the lid's during a game: one tap sleeps, the
+				 * next wakes. Not a turn-off. */
+				plat_lid_power();
+			} else {
+				run_power_pressed = true;
+				kill(pid, SIGTERM);
+				ms_since_term = 0;
+			}
 		}
 		/* A quit asked from the launcher's own channel (px2-open): ended as
 		 * a power press ends it, TERM and its state written, but not taken
@@ -663,6 +743,7 @@ int plat_run(char *const argv[], const char *const envkv[], const char *workdir)
 			}
 		}
 	}
+	g_run_child = -1;
 #else
 	if (waitpid(pid, &status, 0) < 0) return -1;
 #endif

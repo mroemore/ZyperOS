@@ -319,6 +319,9 @@ typedef enum {
 	 * (cheats.h), empty for none. Answered CHEATS count=N, or ERROR
 	 * code=bad_cheats with the codes as they were. */
 	DIATOM_MSG_SETCHEATS,
+	/* The launcher wants the battery save written now (the lid's sleep), and
+	 * Diatom answers FLUSHED when it is on the card. */
+	DIATOM_MSG_FLUSH,
 	/* The launcher went away - or was displaced by a newer one, which means
 	 * the same thing. The game keeps running. */
 	DIATOM_MSG_HANGUP

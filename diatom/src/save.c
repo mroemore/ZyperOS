@@ -72,7 +72,9 @@ static unsigned        g_late_ticks;
 static pthread_t       g_writer;
 static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_cv = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t  g_write_cv = PTHREAD_COND_INITIALIZER;
 static bool            g_pending, g_stop, g_running;
+static bool            g_writing;   /* the writer is in write_atomic now */
 
 static uint64_t now_us(void)
 {
@@ -134,11 +136,14 @@ static void *writer(void *arg)
 			pthread_cond_wait(&g_cv, &g_mx);
 		if (g_stop && !g_pending) break;
 		g_pending = false;
+		g_writing = true;
 		pthread_mutex_unlock(&g_mx);
 
 		write_atomic(g_sram_path, g_staging, g_sram_size);
 
 		pthread_mutex_lock(&g_mx);
+		g_writing = false;
+		pthread_cond_broadcast(&g_write_cv);
 	}
 	pthread_mutex_unlock(&g_mx);
 	return arg;
@@ -328,7 +333,18 @@ void diatom_save_flush(void)
 {
 	rtc_flush();
 	if (!g_sram_size) return;
-	if (!memcmp(g_sram, g_shadow, g_sram_size)) return;
+
+	/* The writer may be in the middle of the older staging copy, and a
+	 * queued one would be older still: let it finish, drop what is queued,
+	 * and write the current SRAM synchronously. This is the lid's `FLUSH`,
+	 * where a stall costs nothing and a missed write costs the player's
+	 * progress. Written even when the shadow already matches: a queued
+	 * write of the same bytes may still be in the writer's hands, and the
+	 * lid is about to freeze it. */
+	pthread_mutex_lock(&g_mx);
+	while (g_writing) pthread_cond_wait(&g_write_cv, &g_mx);
+	g_pending = false;
+	pthread_mutex_unlock(&g_mx);
 
 	/* Synchronous on purpose. This runs on the exit and signal paths, where a
 	 * stall costs nothing and a missed write costs the player's progress. */

@@ -201,8 +201,13 @@ void plat_input_settle(in_state *st);
 /* The lid, once a frame: plat_lid_event is read and a close sleeps the
  * handheld (a deep suspend, or screen-off sleep when that does not take) and
  * an open wakes it (src/lid.h). Called by plat_in_begin for every screen, and
- * by a game's wait, which is the only loop turning while a game runs. */
+ * by a game's tick, which is the only launcher code turning while a resident
+ * game runs; plat_run's slow way calls it in its own wait loop. */
 void plat_lid_poll(void);
+/* POWER during a game, as the lid: one tap sleeps, the next wakes. A closed
+ * lid gets nothing (a bag press), and a handheld with no lid keeps POWER's
+ * turn-off. Called from the resident's wait and plat_run's loop. */
+void plat_lid_power(void);
 bool in_repeat(in_state *st, in_button b);
 /* A pair of opposite buttons, `neg` and `pos` (Up and Down, Left and Right),
  * each read once this frame by in_repeat: -1 for `neg`'s press or repeat,
@@ -304,6 +309,11 @@ void plat_resident_on_unlock(void (*fn)(int id));
  * the in-game menu; the lid's wake continues it. Nothing when no resident is
  * running. */
 void plat_resident_pause(bool on);
+/* Flush the resident's battery save now (Diatom's `FLUSH`, answered with
+ * `FLUSHED`): the lid's sleep, so a game that saved in the last second is not
+ * left to the every-eighth-frame autosave. True when Diatom answered within
+ * timeout_ms; false with no resident, or when it did not answer. */
+bool plat_resident_flush(unsigned timeout_ms);
 
 /* Called from inside plat_resident_wait when Diatom reports its speed step,
  * in halves (2 is 1x, 3 is 1.5x, up to 6, 3x, and 0 for Max): on every

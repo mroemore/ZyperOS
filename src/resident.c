@@ -47,6 +47,10 @@ static bool   d_boost_live;
  * told. -1 is "never told", which a new connection is. */
 static int    d_quiet, d_quiet_said = -1;
 static int    d_lowbat, d_lowbat_said = -1;
+/* The lid stopped the resident (SIGSTOP): the STOP escalation must SIGCONT
+ * it first, or SIGTERM would sit pending and SIGKILL would end a run the
+ * player only closed the lid on. */
+static bool   d_asleep;
 /* Diatom's CHANNELS, the same way: what the launcher wants, and what this
  * connection was last told, "" being never. */
 static char   d_chan[8] = "stereo", d_chan_said[8];
@@ -65,6 +69,7 @@ static void dclose(void)
 	if (dsock >= 0) close(dsock);
 	dsock = -1;
 	dused = 0;
+	d_asleep = false;
 }
 
 /* The next RUN's own keys, and the stylus and the swap Diatom reports. See
@@ -210,10 +215,57 @@ static pid_t diatom_pid(void)
 void plat_resident_pause(bool on)
 {
 	pid_t pid = diatom_pid();
+	bool stopped = false;
 
-	if (pid > 0 && kill(pid, on ? SIGSTOP : SIGCONT) != 0)
-		fprintf(stderr, "lid: %s diatom %ld: %s\n", on ? "stop" : "continue",
-		        (long)pid, strerror(errno));
+	if (pid > 0) {
+		if (kill(pid, on ? SIGSTOP : SIGCONT) != 0)
+			fprintf(stderr, "lid: %s diatom %ld: %s\n", on ? "stop" : "continue",
+			        (long)pid, strerror(errno));
+		else
+			stopped = on;
+	}
+	d_asleep = stopped;
+}
+
+/* Flush the resident's battery save now: Diatom's `FLUSH`, answered with
+ * `FLUSHED` once its synchronous diatom_save_flush has written the SRAM. The
+ * lid's sleep sends this before it stops the resident, so a game that saved
+ * in the last second is not left to the every-eighth-frame autosave. Lines
+ * that arrive while waiting are put back in the socket buffer for the next
+ * dline, in order, so a level or a hotkey is not lost. */
+bool plat_resident_flush(unsigned timeout_ms)
+{
+	unsigned t0 = plat_now_ms();
+	char keep[4096];
+	size_t keep_n = 0;
+	bool ok = false;
+
+	if (!dsend("FLUSH")) return false;
+	for (;;) {
+		unsigned waited = plat_now_ms() - t0;
+		char *l;
+		size_t len;
+
+		if (waited >= timeout_ms) break;
+		l = dline((int)(timeout_ms - waited));
+		if (!l) break;
+		if (!strcmp(l, "FLUSHED")) {
+			ok = true;
+			break;
+		}
+		len = strlen(l);
+		if (keep_n + len + 1 < sizeof keep) {
+			memcpy(keep + keep_n, l, len);
+			keep_n += len;
+			keep[keep_n++] = '\n';
+		}
+	}
+	if (keep_n && keep_n <= sizeof dbuf - dused) {
+		memmove(dbuf + keep_n, dbuf, dused);
+		memcpy(dbuf, keep, keep_n);
+		dused += keep_n;
+	}
+	return ok;
 }
 
 static char d_audio_dev[128];
@@ -1256,7 +1308,12 @@ static int diatom_wait(void)
 		/* A press, or a hold done (MENU > Power Button) */
 		power = device_power_pressed() || power;
 		d_power_hold(power);
-		if (power && !sent_stop) {
+		if (power && !sent_stop && plat_lid_event() != LID_NO_LID) {
+			/* The SP's POWER is the lid's too: one tap sleeps, the next
+			 * wakes (src/lid.h). A closed lid gets nothing. */
+			plat_lid_power();
+			power = false;
+		} else if (power && !sent_stop) {
 			plat_set_power_pressed(true);
 			sent_stop = 1;
 			stop_at = plat_now_ms();
@@ -1292,16 +1349,25 @@ static int diatom_wait(void)
 
 		/* STOP is a request; a core wedged inside retro_run cannot honor
 		 * it. Escalate on the clock: SIGTERM still flushes saves, SIGKILL
-		 * is the end of the line and reports the emulator dead. */
+		 * is the end of the line and reports the emulator dead. A resident
+		 * stopped for the lid cannot act on either until it runs: SIGCONT
+		 * it first, once, or SIGTERM would sit pending and SIGKILL would
+		 * end a run the player only closed the lid on. */
 		if (sent_stop && stop_at) {
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
 			if (waited > 5000) {
-				if (pid > 0) kill(pid, SIGKILL);
+				if (pid > 0) {
+					if (d_asleep) { kill(pid, SIGCONT); d_asleep = false; }
+					kill(pid, SIGKILL);
+				}
 				dclose();
 				return RES_DEAD;
 			}
-			if (waited > 2500 && pid > 0) kill(pid, SIGTERM);
+			if (waited > 2500 && pid > 0) {
+				if (d_asleep) { kill(pid, SIGCONT); d_asleep = false; }
+				kill(pid, SIGTERM);
+			}
 		}
 	}
 }
