@@ -63,6 +63,13 @@
 #ifndef RK_DC_CHARGING
 #define RK_DC_CHARGING   0
 #endif
+/* The backlight floor a dim goes to: PANELGAMMA_FLOOR is a rung of the
+ * Pixel 2's 0..255 backlight. A device whose backlight has another range
+ * gives its own (the RG35XX SP's 0..2499, where 17 would be black:
+ * src/device/rg35xxsp.c). */
+#ifndef RK_BACKLIGHT_FLOOR
+#define RK_BACKLIGHT_FLOOR (PANELGAMMA_FLOOR)
+#endif
 
 #include <dirent.h>
 #include <errno.h>
@@ -1435,16 +1442,9 @@ void plat_backlight(bool on, const char *why)
 
 void plat_backlight_dim(bool dim)
 {
-	/* Dim is the backlight's floor, and a rung under it stays as it is: its
-	 * table is already on the display, and the floor would be brighter.
-	 * PANELGAMMA_FLOOR is a rung of the Pixel 2's 0..255 backlight; a
-	 * device whose backlight has another range gives its own floor as
-	 * RK_BACKLIGHT_FLOOR (the RG35XX SP's 0..2499, whose 17 would be
-	 * black: src/device/rg35xxsp.c). */
-#ifndef RK_BACKLIGHT_FLOOR
-#define RK_BACKLIGHT_FLOOR PANELGAMMA_FLOOR
-#endif
 	if (cur_bright < 0) return;
+	/* Dim is the backlight's floor, and a rung under it stays as it is: its
+	 * table is already on the display, and the floor would be brighter */
 	backlight_level(dim && bright_ladder[cur_bright] > RK_BACKLIGHT_FLOOR ? RK_BACKLIGHT_FLOOR
 	                                                                    : bright_ladder[cur_bright]);
 }
@@ -1519,7 +1519,7 @@ static bool pixel2_cable_attached(void)
 	 * whenever nothing is plugged into it: File Transfer holds it then */
 	return !(!strncmp(role, "host", 4) && !(plat_usb_port()->host_default && usbport_free()));
 }
-#define RK_CABLE_ATTACHED pixel2_cable_attached()
+#define RK_CABLE_ATTACHED (pixel2_cable_attached())
 #endif
 
 bool plat_cable_link(char *addr, size_t n)
@@ -1535,6 +1535,7 @@ bool plat_cable_link(char *addr, size_t n)
  * cable. Every extcon's "state" is read, lines like "SDP=1". */
 static void link_setup(void);
 
+#ifndef RK_USB_PEER
 usb_peer plat_usb_peer(void)
 {
 	DIR *d;
@@ -1582,6 +1583,7 @@ usb_peer plat_usb_peer(void)
 	if (data) return USB_PEER_COMPUTER;
 	return dcp ? USB_PEER_CHARGER : USB_PEER_NONE;
 }
+#endif
 
 /* The gadget plastron's S40usbgadget makes, bound to the controller by
  * writing its name into UDC, and let go by writing nothing. S40usbgadget
@@ -1736,11 +1738,13 @@ static void link_setup(void)
 	                           after_bind, plat_now_ms });
 }
 
+#ifndef RK_USB_PEER
 bool plat_usb_link(int op)
 {
 	link_setup();
 	return gadget_link(op);
 }
+#endif
 
 int plat_usb_configured(void)
 {

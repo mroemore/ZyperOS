@@ -1509,6 +1509,26 @@ build-native/emptyhome-check: tools/emptyhome-check.c src/emptyhome.c src/emptyh
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2) -Isrc \
 	      -o $@ tools/emptyhome-check.c src/emptyhome.c src/canvas.c $(I18N_SRC)
 
+# The RG35XX SP's cable, from the board's two facts to File Transfer's three
+# ways in: the probe (src/device/rg35xxsp_usb.h) walked as the platform walks
+# it, the link it gives, then the empty home's A, MENU's row and Developer
+# Mode's gate through their own functions.
+check-rg35xxsp-cable: build-native/rg35xxsp-cable-check
+	@./build-native/rg35xxsp-cable-check
+
+build-native/rg35xxsp-cable-check: tools/rg35xxsp-cable-check.c src/emptyhome.c src/emptyhome.h \
+                                   src/device/rg35xxsp_usb.h src/sys_menu.c src/wifi_menu.c src/wifi.c \
+                                   src/homesys.c src/menu.c src/game_menu.c src/controls.c src/hotkeys.c \
+                                   src/powerhold.c src/remap.c src/ctltab.c src/audioout.c src/sidelights.c \
+                                   src/keyhints.c src/spawn.c src/device/td_model.c \
+                                   src/device/pixel2_model.c src/device/brick_model.c src/canvas.c $(I18N_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2) -Isrc \
+	      -o $@ tools/rg35xxsp-cable-check.c src/emptyhome.c src/sys_menu.c src/wifi_menu.c src/wifi.c \
+	      src/homesys.c src/menu.c src/game_menu.c src/controls.c src/hotkeys.c src/powerhold.c \
+	      src/remap.c src/ctltab.c src/audioout.c src/sidelights.c src/keyhints.c src/spawn.c \
+	      src/device/td_model.c src/device/pixel2_model.c src/device/brick_model.c src/canvas.c $(I18N_SRC)
+
 check-roundrect: build-native/roundrect-check
 	@./build-native/roundrect-check | tail -1
 

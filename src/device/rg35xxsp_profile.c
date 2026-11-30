@@ -89,8 +89,10 @@ const device_profile device_profile_rg35xxsp = {
 	 * launcher buzz it yet; Diatom's port runs it */
 	.rumble = false,
 	.player2 = false,       /* not built or tried on it */
-	/* Its USB-C is the port to a computer and its charger alike */
-	.usb_shared_port = true,
+	/* Its USB-C is the port to a computer and its charger; the Wi-Fi radio
+	 * is built in, so no adapter shares the port and nothing is unplugged
+	 * for the cable (the Pixel 2's and R36S's shared port is not this) */
+	.usb_shared_port = false,
 	/* The DE33 display engine has a gamma table, but the launcher's path
 	 * to it (src/panelgamma.c) is the RK3326 VOP's and is not tried here */
 	.screen_colors = false,

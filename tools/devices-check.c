@@ -242,9 +242,9 @@ static void rg35xxsp(void)
 	   !p->chords.stick_dpad,
 	   "rg35xxsp: brightness on MENU+VOL, MENU on press, Home, no taps or battery lights, no stick");
 	ck(p->model == NULL && !p->model_borrowed && !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
-	   p->speaker_mono && !p->rumble && !p->player2 && p->wifi == DEV_WIFI_BUILTIN,
+	   p->speaker_mono && !p->rumble && !p->player2 && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
 	   "rg35xxsp: no model yet, no Bluetooth, GPU shaders and frames, one speaker, the joypad's motor not run "
-	   "by the launcher yet, no Player 2, built-in Wi-Fi");
+	   "by the launcher yet, no Player 2, a port of its own and built-in Wi-Fi");
 	ck(!p->mute_switch && !p->screen_colors && p->batt_empty_mv == 0,
 	   "rg35xxsp: no mute switch or Screen Colors, and no empty voltage until its cutoff is measured");
 	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_NONE,

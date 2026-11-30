@@ -1,0 +1,7 @@
+# The RG35XX SP's USB gadget (board/px2's S40usbgadget, which the board's
+# rootfs-overlay takes): its name for the computer, and its folder on the
+# card, .userdata/rg35xxsp, where the launcher keeps Developer Mode's
+# "developer" file. Without this file the shared script names the handheld
+# the Pixel 2, as the R36S was named until its own file.
+PRODUCT="Anbernic RG35XX SP"
+USERDATA=rg35xxsp
