@@ -1960,12 +1960,33 @@ check-border-lists:
 	else echo "check-border-lists: skipped, no SDL2"; fi
 
 # How the Brick's initramfs (plastron's brick-rootswitch) reads the kernel's
-# line: the slot's root the boot script names, and a developer's root update
+# line: the slot's root the boot script names, and a developer's root update.
+# And both boards' rootswitch.c, as their packages build it: the Brick's with
+# its defaults, the RG35XX SP's with the two defines package/
+# rg35xxsp-rootswitch/rg35xxsp-rootswitch.mk passes (asserted here, so a flag
+# changed or mistyped there fails). rootswitch.c is Linux (devtmpfs, mount(2),
+# /sys), so the two builds are skipped where its headers are not.
 check-rootswitch:
 	@mkdir -p build-native
 	@$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Iplastron/buildroot/package/brick-rootswitch/src \
 	      -o build-native/rootswitch-check tools/rootswitch-check.c
 	@./build-native/rootswitch-check
+	@defines=$$(grep -o -e '-DROOTSWITCH_[A-Z_]*=[01]' \
+	    plastron/buildroot/package/rg35xxsp-rootswitch/rg35xxsp-rootswitch.mk | paste -sd' ' -); \
+	[ "$$defines" = "-DROOTSWITCH_NAMED_PARTS=0 -DROOTSWITCH_ROOT_UPDATE=0" ] || \
+	  { echo "check-rootswitch: rg35xxsp-rootswitch.mk passes '$$defines', not the SP's two defines" >&2; exit 1; }
+	@if [ "$$(uname -s)" != Linux ]; then echo "check-rootswitch: rootswitch.c is Linux; both builds skipped"; exit 0; fi; \
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O2 -Iplastron/buildroot/package/brick-rootswitch/src \
+	    -o build-native/rootswitch-brick plastron/buildroot/package/brick-rootswitch/src/rootswitch.c && \
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O2 -Iplastron/buildroot/package/brick-rootswitch/src \
+	    -DROOTSWITCH_NAMED_PARTS=0 -DROOTSWITCH_ROOT_UPDATE=0 \
+	    -o build-native/rootswitch-rg35xxsp plastron/buildroot/package/brick-rootswitch/src/rootswitch.c && \
+	echo "check-rootswitch: the Brick's and the SP's rootswitch both build"
+
+# The RG35XX SP's slot boot, run the way U-Boot runs it (tools/spboot-check.sh):
+# a slot with its files boots, one without its Image.lz4 falls back to the other
+check-spboot:
+	@sh tools/spboot-check.sh
 
 # Where the Brick's first start puts the games partition (its datapart): after
 # root B, partition 5, never over what a card of another layout holds

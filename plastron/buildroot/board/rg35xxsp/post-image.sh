@@ -44,14 +44,53 @@ sh "$BR2_EXTERNAL_PX2_PATH/board/zyperos/post-image-slots.sh" "$BOARD_DIR" "$BOA
 
 # boot.scr loads each of these from the slot's folder: all four in a/
 fail() { echo "rg35xxsp post-image: boot.vfat $*" >&2; exit 1; }
-# And the boot script names the root rootswitch mounts (genimage.cfg's
-# partition 2 or 4, which bootstate.cmd puts in zy_part): on an MBR card there
-# is no partition name for rootswitch to fall back on, so a boot script
-# without this boots to nothing
-if ! tail -c +65 "$BINARIES_DIR/boot.scr" | grep -aq 'zyperos.root=/dev/mmcblk0p${zy_part}'; then
-	echo "rg35xxsp post-image: boot.scr does not name the slot's root" >&2
-	exit 1
-fi
+fail_script() { echo "rg35xxsp post-image: boot.scr $*" >&2; exit 1; }
+# And boots the root each slot resolves to. The resolution is bootstate.cmd's
+# own line, run here as the shell it is (setenv as a function), and the device
+# is what the kernel's line then names: on an MBR card there is no partition
+# name for rootswitch to fall back on, so the line has to name a partition the
+# card has.
+script=$(tail -c +65 "$BINARIES_DIR/boot.scr")
+printf '%s\n' "$script" | grep -aq 'zyperos.root=/dev/mmcblk0p${zy_part}' ||
+	fail_script "does not name the slot's root"
+# bootstate.cmd's line is the only one that resolves a slot to a partition
+# from the "<name>" side ("... = \"b\"; then setenv zy_part N ..."): the slot
+# script's own fallback swaps the other way ("... = \"a\"; then setenv slot b")
+rule=$(printf '%s\n' "$script" | grep -a 'then setenv zy_part')
+[ -n "$rule" ] || fail_script "has no line resolving a slot to a partition"
+resolve() {
+	setenv() { eval "$1=\$2"; }
+	slot=$1 zy_part=
+	eval "$rule"
+	printf '%s' "$zy_part"
+}
+parts=
+for slot in a b; do
+	part=$(resolve "$slot")
+	device=/dev/mmcblk0p$part
+	printf '%s\n' "$script" | grep -a 'setenv bootargs' |
+		sed -e "s/\${zy_part}/$part/" -e "s/\${slot}/$slot/g" |
+		grep -q "zyperos.root=$device zyperos.slot=$slot" ||
+		fail_script "line for slot $slot does not name $device"
+	parts="$parts $part"
+done
+# And the card has them, as the Linux partitions genimage.cfg writes the roots
+python3 - "$BINARIES_DIR/sdcard.img" $parts <<'PY' || fail_script "boots a partition the card has not"
+import struct, sys
+path, want = sys.argv[1], [int(p) for p in sys.argv[2:]]
+with open(path, "rb") as f:
+    mbr = f.read(512)
+have = {}
+for i in range(4):
+    entry = mbr[446 + 16 * i:462 + 16 * i]
+    if any(entry):
+        have[i + 1] = (entry[4], struct.unpack("<II", entry[8:16])[1])
+bad = [p for p in want if p not in have or have[p][0] != 0x83 or have[p][1] == 0]
+if bad:
+    sys.exit("rg35xxsp post-image: boot.scr boots %s; the card has %s" % (bad, have))
+print("rg35xxsp post-image: boot.scr boots partitions %s, the card's two roots"
+      % ", ".join(str(p) for p in want))
+PY
 for f in Image.lz4 initramfs.cpio.gz rg35xxsp.dtb Image; do
 	"$HOST_DIR/bin/mdir" -i "$BINARIES_DIR/boot.vfat" "::a/$f" > /dev/null 2>&1 || fail "has no a/$f"
 done
