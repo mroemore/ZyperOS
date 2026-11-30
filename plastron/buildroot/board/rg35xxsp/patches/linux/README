@@ -63,7 +63,8 @@ The firmware
   rtl_bt/rtl8821cs_config.bin, rtl_bt/rtl8821cs_fw.bin  the RTL8821CS's
       Bluetooth firmware and its settings blob, from linux-firmware, whose
       WHENCE declares the rtl_bt files "Redistributable. See
-      LICENCE.ibt_firmware for details".
+      LICENCE.rtlwifi_firmware.txt for details" - Realtek's licence, the same
+      file as the Wi-Fi blob below.
   rtw88/rtw8821c_fw.bin  the RTL8821CS's Wi-Fi firmware, from linux-firmware,
       whose WHENCE declares the rtw88 files "Redistributable. See
       LICENCE.rtlwifi_firmware.txt for details".
@@ -71,9 +72,9 @@ The firmware
       signature by the kernel's key, ISC (LICENSE in wireless-regdb), which
       cfg80211 reads for the built-in Wi-Fi's channels.
 
-  No copy of those three texts ships in this repository: LICENSES/ holds
+  No copy of those two texts ships in this repository: LICENSES/ holds
   ZyperOS's own third-party notices (TortOS's, the fonts'), and
   THIRD-PARTY-LICENSES.md names what the card carries, and neither covers
-  these files. The texts live with the projects that publish them, named
-  above, and belong in the card's notices the first time one is written with
-  this board in it.
+  these files. The text for each lives with the project that publishes it,
+  named above, and belongs in the card's notices the first time one is
+  written with this board in it.

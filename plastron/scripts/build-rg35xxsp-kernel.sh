@@ -80,7 +80,11 @@ case ${1:-} in
 --verify-config)
 	[ $# = 2 ] || { echo "usage: $0 [--verify-config CONFIG]" >&2; exit 2; }
 	if check_fragment "$2"; then
-		echo "rg35xxsp-kernel: $2 holds every line of $FRAGMENT"
+		if [ -n "$FRAGMENT_MAYBE" ]; then
+			echo "rg35xxsp-kernel: $2 holds every line of $FRAGMENT but the may-be list ($FRAGMENT_MAYBE)"
+		else
+			echo "rg35xxsp-kernel: $2 holds every line of $FRAGMENT"
+		fi
 	else
 		exit 1
 	fi
@@ -107,10 +111,10 @@ if [ ! -f "$TARBALL" ]; then
 	wget -q -O "$TARBALL.part" "$LINUX_URL"
 	mv "$TARBALL.part" "$TARBALL"
 fi
-# $TARBALL as kernel.org published it, or the line that says what it is not
+# $TARBALL as kernel.org published it, or one line saying what it is instead
 if ! _sum=$(echo "$LINUX_SHA256  $TARBALL" | sha256sum -c - 2>&1); then
-	echo "rg35xxsp-kernel: $_sum" >&2
-	echo "rg35xxsp-kernel: $TARBALL is not $LINUX_URL" >&2
+	echo "rg35xxsp-kernel: $TARBALL is not $LINUX_URL" \
+		"(sha256 $LINUX_SHA256): $(printf '%s' "$_sum" | tr '\n' ' ')" >&2
 	exit 1
 fi
 
