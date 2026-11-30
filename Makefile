@@ -2401,13 +2401,27 @@ device-files: build-native/devicegen
 # The RG35XX SP's own numbers and files (tools/spfeatures-check.c): its
 # 8% default on its 0..2499 ladder, the H616 codec's DAC control and window,
 # its route switches, its own asound.conf, the deleted headphone switch, the
-# board's packages and the sunxi gamma path. Plain C, no SDL.
-check-spfeatures: build-native/spfeatures-check
-	@./build-native/spfeatures-check
+# board's packages, and the sunxi gamma path and gate on the PREPROCESSED
+# launcher and profile, so comments and dead #ifs cannot satisfy them. The
+# binary takes absolute paths and the repository root, so it runs from any
+# working directory.
+check-spfeatures: build-native/spfeatures-check build-native/spfeatures-launcher.i build-native/spfeatures-profile.i
+	@./build-native/spfeatures-check "$(CURDIR)/build-native/spfeatures-launcher.i" \
+		"$(CURDIR)/build-native/spfeatures-profile.i" "$(CURDIR)"
 
 build-native/spfeatures-check: tools/spfeatures-check.c src/device/rg35xxsp_levels.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -g -o $@ tools/spfeatures-check.c
+
+build-native/spfeatures-launcher.i: src/device/rg35xxsp.c src/device/pixel2.c \
+                                    src/device/rg35xxsp_levels.h src/device/rg35xxsp_usb.h FORCE
+	@mkdir -p build-native
+	@SDL="$$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags 2>/dev/null)"; \
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Isrc $$SDL -DZYPEROS_DEVICE_ID='"rg35xxsp"' -E -P $< -o $@
+
+build-native/spfeatures-profile.i: src/profile.c src/device/profile.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Isrc -DZYPEROS_PROFILE=device_profile_rg35xxsp -E -P $< -o $@
 
 check-devicegen: build-native/devicegen
 	@mkdir -p build-native/devicegen-out

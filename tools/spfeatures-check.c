@@ -5,8 +5,19 @@
  * switch deleted from its codec node, its own asound.conf, and the packages
  * its audio and Wi-Fi need named in its board config.
  *
+ * The launcher's gamma path is checked on its PREPROCESSED source, not its
+ * text: Makefile's check-spfeatures passes build-native/spfeatures-launcher.i
+ * (src/device/rg35xxsp.c with the device's defines) and
+ * build-native/spfeatures-profile.i (src/profile.c), so a comment or a dead
+ * #if cannot satisfy the check. The Diatom half is the same idea in
+ * tools/diatom-ports-check.py, run by check-device-compile.
+ *
  * Plain C, no SDL, no device: the unit proves the numbers sound and feel
- * right; this proves the tree carries this board's and not the Pixel 2's. */
+ * right; this proves the tree carries this board's and not the Pixel 2's.
+ *
+ *     spfeatures-check LAUNCHER_I PROFILE_I REPO_ROOT
+ *
+ * Absolute paths, so the binary runs from any working directory. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,31 +33,94 @@ static void ck(int cond, const char *what)
 	if (!cond) { printf("  FAIL %s\n", what); fails++; }
 }
 
-static int has(const char *path, const char *needle, const char *what)
+/* The whole file at an absolute path, or NULL with `what` failed. */
+static char *slurp(const char *path, const char *what)
 {
-	char buf[65536], *p;
-	size_t n;
+	char *buf;
+	size_t n, cap = 65536;
 	FILE *f = fopen(path, "r");
 
 	if (!f) {
 		printf("  FAIL %s (%s: %s)\n", what, path, strerror(errno));
 		checks++;
 		fails++;
-		return 0;
+		return NULL;
 	}
-	n = fread(buf, 1, sizeof buf - 1, f);
+	buf = malloc(cap);
+	if (!buf) { fclose(f); return NULL; }
+	n = 0;
+	for (;;) {
+		size_t got;
+
+		if (n + 1 >= cap) {
+			char *bigger = realloc(buf, cap * 2);
+
+			if (!bigger) { free(buf); fclose(f); return NULL; }
+			buf = bigger;
+			cap *= 2;
+		}
+		got = fread(buf + n, 1, cap - n - 1, f);
+		n += got;
+		if (got == 0) break;
+	}
 	fclose(f);
 	buf[n] = '\0';
-	p = strstr(buf, needle);
-	ck(p != NULL, what);
-	return p != NULL;
+	return buf;
 }
 
-int main(void)
+static void contains(const char *text, const char *needle, const char *what)
+{
+	ck(text && strstr(text, needle) != NULL, what);
+}
+
+static void lacks(const char *text, const char *needle, const char *what)
+{
+	ck(text && strstr(text, needle) == NULL, what);
+}
+
+static size_t count_of(const char *text, const char *needle)
+{
+	size_t n = 0, len = strlen(needle);
+
+	while (text && (text = strstr(text, needle))) {
+		n++;
+		text += len;
+	}
+	return n;
+}
+
+/* A file in the repository, named relative to its root. */
+static void has_file(const char *root, const char *rel, const char *needle, const char *what)
+{
+	char path[4096];
+	char *text;
+
+	snprintf(path, sizeof path, "%s/%s", root, rel);
+	text = slurp(path, what);
+	if (text) {
+		contains(text, needle, what);
+		free(text);
+	}
+}
+
+int main(int argc, char **argv)
 {
 	static const int ladder[] = RG35XXSP_BRIGHT_LADDER;
 	int i, n = (int)(sizeof ladder / sizeof ladder[0]);
 	int want8 = RG35XXSP_BRIGHT_TOP * 8 / 100, best = 0;
+	const char *launcher_i, *profile_i, *root;
+	char *launch, *prof;
+
+	if (argc != 4) {
+		fprintf(stderr, "usage: spfeatures-check LAUNCHER_I PROFILE_I REPO_ROOT\n");
+		return 2;
+	}
+	launcher_i = argv[1];
+	profile_i = argv[2];
+	root = argv[3];
+	launch = slurp(launcher_i, "sp-features: the preprocessed launcher");
+	prof = slurp(profile_i, "sp-features: the preprocessed profile");
+	if (!launch || !prof) { free(launch); free(prof); return 2; }
 
 	/* Brightness: the default is the rung nearest 8% of 2499, and at most
 	 * the design's 10% */
@@ -65,18 +139,51 @@ int main(void)
 	/* The gamma gate's behaviour, not its words: absent when there is no
 	 * node, present when there is. The menu uses this through
 	 * plat_screen_colors_present (ZyperOS's src/device/rg35xxsp.c). */
+	ck(!rg35xxsp_screen_colors_at(NULL),
+	   "sp-features: no node, no Screen Colors (NULL)");
+	ck(!rg35xxsp_screen_colors_at("/nonexistent/zyperos-disp"),
+	   "sp-features: no node, no Screen Colors (missing path)");
 	{
-		char path[] = "build-native/spfeatures-disp-XXXXXX";
-		int fd = mkstemp(path);
+		char path[4096];
+		int fd;
 
-		ck(!rg35xxsp_screen_colors_at(NULL),
-		   "sp-features: no node, no Screen Colors (NULL)");
-		ck(!rg35xxsp_screen_colors_at("/nonexistent/zyperos-disp"),
-		   "sp-features: no node, no Screen Colors (missing path)");
-		ck(fd >= 0 && rg35xxsp_screen_colors_at(path),
-		   "sp-features: a readable/writable node offers Screen Colors");
-		if (fd >= 0) { close(fd); unlink(path); }
+		snprintf(path, sizeof path, "%s/build-native/spfeatures-disp-XXXXXX", root);
+		fd = mkstemp(path);
+		if (fd < 0) {
+			/* Its own failure, not the gate's: a scratch node could not
+			 * be made. */
+			printf("  FAIL sp-features: a scratch node for the gate (%s: %s)\n",
+			       path, strerror(errno));
+			checks++;
+			fails++;
+		} else {
+			ck(rg35xxsp_screen_colors_at(path),
+			   "sp-features: a readable/writable node offers Screen Colors");
+			close(fd);
+			unlink(path);
+		}
 	}
+
+	/* The launcher, as the compiler sees it after the device's defines: its
+	 * strong gate, the sunxi table, no VOP GAMMA_LUT call, and the route. */
+	contains(launch, "return rg35xxsp_screen_colors_at(\"/dev/disp\");",
+	         "sp-features: the launcher's gate asks for /dev/disp");
+	contains(launch, "n = panelgamma_sunxi_apply(",
+	         "sp-features: the launcher applies the sunxi gamma table");
+	lacks(launch, "n = panelgamma_apply_color(",
+	      "sp-features: the launcher does not compile the VOP GAMMA_LUT call");
+	contains(launch, "ctl_write(\"DAC Playback Switch\", 1)",
+	         "sp-features: the launcher's route closes the DAC switch");
+	contains(launch, "ctl_write(\"Line Out Playback Volume\", 18)",
+	         "sp-features: the launcher's route keeps the unit's line out");
+	contains(launch, "ctl_write(\"Speaker Switch\", 1)",
+	         "sp-features: the launcher's route connects the speaker");
+
+	/* The gate lives in src/profile.c: both rows must go through it. */
+	ck(count_of(prof, "active->screen_colors && plat_screen_colors_present()") == 2,
+	   "sp-features: Screen Colors and Night Mode are both gated at runtime");
+	contains(prof, "plat_screen_colors_present()",
+	         "sp-features: the profile asks the device's gamma node");
 
 	/* Audio: the H616 codec's own control, the window inside it, the route
 	 * switches, the USB control and the conservative headroom */
@@ -99,29 +206,25 @@ int main(void)
 	   "sp-features: the headroom is an attenuation, never a boost");
 
 	/* The files that carry the rest on the image */
-	has("plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/asound.conf",
-	    "type dmix", "sp-features: the SP has its own asound.conf with dmix");
-	has("plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/asound.conf",
-	    "hw:0,0", "sp-features: its default mix is the H616 card");
-	has("plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/asound.conf",
-	    "USB Playback Volume", "sp-features: its USB-C DAC keeps the software volume");
-	has("plastron/buildroot/board/rg35xxsp/dts/sun50i-h700-anbernic-rg35xxsp-zyperos.dts",
-	    "/delete-property/ hp-det-gpios", "sp-features: the codec's headphone switch is deleted");
-	has("plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
-	    "BR2_PACKAGE_HOSTAPD=y", "sp-features: the board config carries hostapd");
-	has("plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
-	    "BR2_PACKAGE_WPA_SUPPLICANT=y", "sp-features: the board config carries wpa_supplicant");
-	has("plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
-	    "BR2_PACKAGE_ALSA_LIB=y", "sp-features: the board config carries alsa-lib");
-	has("plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
-	    "BR2_PACKAGE_DROPBEAR=y", "sp-features: the board config carries dropbear");
-	has("src/device/rg35xxsp.c", "RK_GAMMA_SUNXI",
-	    "sp-features: the launcher takes the sunxi gamma path");
-	has("diatom/port/rg35xxsp.c", "RK_GAMMA_SUNXI",
-	    "sp-features: Diatom takes the sunxi gamma path");
-	has("diatom/port/rg35xxsp.c", "RG35XXSP_HEADROOM",
-	    "sp-features: Diatom uses the SP's own headroom name");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/asound.conf",
+	         "type dmix", "sp-features: the SP has its own asound.conf with dmix");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/asound.conf",
+	         "hw:0,0", "sp-features: its default mix is the H616 card");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rootfs-overlay/etc/asound.conf",
+	         "USB Playback Volume", "sp-features: its USB-C DAC keeps the software volume");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/dts/sun50i-h700-anbernic-rg35xxsp-zyperos.dts",
+	         "/delete-property/ hp-det-gpios", "sp-features: the codec's headphone switch is deleted");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
+	         "BR2_PACKAGE_HOSTAPD=y", "sp-features: the board config carries hostapd");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
+	         "BR2_PACKAGE_WPA_SUPPLICANT=y", "sp-features: the board config carries wpa_supplicant");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
+	         "BR2_PACKAGE_ALSA_LIB=y", "sp-features: the board config carries alsa-lib");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
+	         "BR2_PACKAGE_DROPBEAR=y", "sp-features: the board config carries dropbear");
 
+	free(launch);
+	free(prof);
 	if (fails) {
 		printf("sp-features: %d of %d checks failed\n", fails, checks);
 		return 1;
