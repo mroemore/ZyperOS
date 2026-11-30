@@ -9,6 +9,7 @@
 #include "sidelights.h"
 #include "startfail.h"   /* plat_start_error: why a game never started, with no SDL */
 #include "device/profile.h"   /* what the handheld is, and the answers it gives */
+#include "lid.h"         /* plat_lid_event, and the lid's sleep policy */
 
 /* Everything that knows which device it is running on sits behind this file:
  * the display, the buttons, the panel backlight, the codec, the battery, and
@@ -197,6 +198,11 @@ unsigned plat_input_wait_hook(unsigned ms);
  * leave `st` empty. How long that takes depends on the device - on one whose
  * input arrives in bursts as it starts, settling means waiting them out. */
 void plat_input_settle(in_state *st);
+/* The lid, once a frame: plat_lid_event is read and a close sleeps the
+ * handheld (a deep suspend, or screen-off sleep when that does not take) and
+ * an open wakes it (src/lid.h). Called by plat_in_begin for every screen, and
+ * by a game's wait, which is the only loop turning while a game runs. */
+void plat_lid_poll(void);
 bool in_repeat(in_state *st, in_button b);
 /* A pair of opposite buttons, `neg` and `pos` (Up and Down, Left and Right),
  * each read once this frame by in_repeat: -1 for `neg`'s press or repeat,
@@ -291,6 +297,13 @@ bool plat_resident_start_error(plat_start_error *out);
  * buffered would have to be sized against a play session, and this has nothing
  * to size. NULL to stop. */
 void plat_resident_on_unlock(void (*fn)(int id));
+
+/* Stop the resident where it is (true), or let it go on (false): SIGSTOP and
+ * SIGCONT, verified against the pid file as STOP is (src/resident.c). The
+ * lid's fallback keeps a game paused behind a dark screen without opening
+ * the in-game menu; the lid's wake continues it. Nothing when no resident is
+ * running. */
+void plat_resident_pause(bool on);
 
 /* Called from inside plat_resident_wait when Diatom reports its speed step,
  * in halves (2 is 1x, 3 is 1.5x, up to 6, 3x, and 0 for Max): on every

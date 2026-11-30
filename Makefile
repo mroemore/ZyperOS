@@ -460,6 +460,18 @@ build-native/powerhold-check: tools/powerhold-check.c src/powerhold.c src/powerh
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/powerhold-check.c src/powerhold.c
 
+# The lid's policy (src/lid.h): a closed lid sleeps the handheld and an open
+# one wakes it, a suspend that does not take falls back to screen-off sleep
+# (and says so), a handheld with no switch does nothing, and the lid is never
+# a button. plat_lid_event is the check's stub; the sleep path's three
+# operations are counted.
+check-lid: build-native/lid-check
+	@./build-native/lid-check
+
+build-native/lid-check: tools/lid-check.c src/lid.c src/lid.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -o $@ tools/lid-check.c src/lid.c
+
 # MENU > Display > Home Systems' setting (src/homesys.h): the word of the tags
 # that are off, read and written back, a hand edit's spaces and repeats, and
 # whole tags only when the word is cut.

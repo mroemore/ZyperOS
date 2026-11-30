@@ -18,8 +18,10 @@
  * - its radio is on the board (RK_WIFI_PRESENT true): the RTL8821CS, so
  *   wlan0 gone is Wi-Fi off, not a missing adapter.
  *
- * The lid (gpio-keys-lid's SW_LID) is not read here yet: closing it sleeps
- * the handheld in a change of its own, and it is never a button.
+ * The lid is gpio-keys-lid's SW_LID (PE7, wakeup-source): it is read here on
+ * a descriptor of its own, SW_LID only, and never handed to the input engine,
+ * so it is never a button. Closing it sleeps the handheld and opening it
+ * wakes it (src/lid.h, and the sleep path in src/platform.c).
  * The USB-C port follows its ID pin (no fixed ROLE in the board's
  * etc/default/usbrole), so it has no usb_port policy of its own: a
  * computer's cable makes it a device, as File Transfer and the charging
@@ -60,6 +62,64 @@ static rg35xxsp_usb sp_usb;      /* the probe's state (rg35xxsp_usb.h) */
 
 #include "rg35xxsp_usb.c"
 #include "pixel2.c"
+
+/* ---- the lid -------------------------------------------------------------- */
+
+/* gpio-keys-lid reports SW_LID (plastron's dts, and the unit's own tree:
+ * PE7, wakeup-source with wakeup-event-action deasserted, so opening wakes
+ * and closing does not). Found by what it reports, as every input device is
+ * (pixel2.c's input_scan), and kept on a descriptor of its own: its events
+ * never reach plat_in_key, so the lid cannot act as a button. The scan runs
+ * once; the device is there before the launcher starts. */
+static int  lid_fd = -1;
+static int  lid_closed;
+static bool lid_scanned;
+
+static void lid_scan(void)
+{
+	unsigned long sw[NLONGS(SW_MAX)];
+	char path[32], name[64];
+	int i, fd;
+
+	lid_scanned = true;
+	for (i = 0; i < 32; i++) {
+		snprintf(path, sizeof path, "/dev/input/event%d", i);
+		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
+		memset(sw, 0, sizeof sw);
+		if (ioctl(fd, EVIOCGBIT(EV_SW, sizeof sw), sw) < 0 || !BIT_IS_SET(sw, SW_LID)) {
+			close(fd);
+			continue;
+		}
+		ioctl(fd, EVIOCGNAME(sizeof name), name);
+		lid_fd = fd;
+		/* The state it is in now, not only the next edge: EVIOCGSW */
+		memset(sw, 0, sizeof sw);
+		if (ioctl(fd, EVIOCGSW(sizeof sw), sw) >= 0)
+			lid_closed = BIT_IS_SET(sw, SW_LID) ? 1 : 0;
+		fprintf(stderr, "lid: %s at %s, %s\n", name, path, lid_closed ? "closed" : "open");
+		return;
+	}
+	fprintf(stderr, "lid: no gpio-keys-lid switch found\n");
+}
+
+int plat_lid_event(void)
+{
+	struct input_event ev;
+
+	if (lid_fd < 0 && !lid_scanned) lid_scan();
+	if (lid_fd < 0) return LID_NO_LID;
+	while (read(lid_fd, &ev, sizeof ev) == (ssize_t)sizeof ev) {
+		if (ev.type == EV_SW && ev.code == SW_LID) {
+			int closed = ev.value ? 1 : 0;
+
+			if (closed != lid_closed) {
+				lid_closed = closed;
+				fprintf(stderr, "lid: %s\n", closed ? "closed" : "opened");
+			}
+		}
+	}
+	return lid_closed ? LID_CLOSED : LID_OPEN;
+}
 
 /* The cable: the AXP717's VBUS says one is in, and the gadget is bound then,
  * before any screen asks, so a computer's reset shows and `usb0`'s carrier

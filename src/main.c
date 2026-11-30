@@ -3228,6 +3228,11 @@ static void on_game_tick(void)
 {
 	char msg[96];
 
+	/* The lid: this tick is the only launcher code that runs while a game
+	 * has the screen (plat_resident_wait calls it about ten times a
+	 * second), so a close sleeps the handheld here, with the game stopped
+	 * where it is. The lid is not a button (src/lid.h). */
+	plat_lid_poll();
 	/* Developer Mode's SSH, which a game does not end (see dev_ssh_tick) */
 	dev_ssh_tick();
 	/* Night Mode's hour behind the game: Diatom loads its table, and this

@@ -5,6 +5,7 @@
  * line. The device itself is in src/device/<name>.c, chosen at build time,
  * and the Diatom transport is in resident.c. */
 #include "coreopts.h"   /* the defaults under the player's own */
+#include "bgm.h"        /* menu music held while the lid is closed */
 #include "db.h"
 #include "device.h"
 #include "dslang.h"
@@ -336,11 +337,116 @@ void plat_in_sync(in_state *st)
 	ie_sync(engine(), &s);
 }
 
+/* ---- the lid -------------------------------------------------------------- */
+
+/* The device's switch, if it has one. Every handheld but the RG35XX SP has
+ * none; its platform file overrides this (src/device/rg35xxsp.c). */
+__attribute__((weak)) int plat_lid_event(void) { return LID_NO_LID; }
+
+/* CLOCK_BOOTTIME counts the time the system spends suspended; CLOCK_MONOTONIC
+ * stops while it sleeps, so a write to /sys/power/state timed on it would read
+ * as instant whether the handheld slept or was refused. */
+static unsigned lid_boot_ms(void)
+{
+#ifdef CLOCK_BOOTTIME
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_BOOTTIME, &ts) == 0)
+		return (unsigned)((long)ts.tv_sec * 1000L + ts.tv_nsec / 1000000L);
+#endif
+	return plat_now_ms();
+}
+
+static bool lid_write_state(const char *state)
+{
+	int fd = open("/sys/power/state", O_WRONLY | O_CLOEXEC);
+	size_t n = strlen(state);
+	ssize_t w;
+	bool ok;
+
+	if (fd < 0) {
+		fprintf(stderr, "lid: /sys/power/state: %s\n", strerror(errno));
+		return false;
+	}
+	w = write(fd, state, n);
+	ok = w == (ssize_t)n;
+	if (!ok)
+		fprintf(stderr, "lid: writing %s to /sys/power/state: %s\n", state,
+		        w < 0 ? strerror(errno) : "short write");
+	close(fd);
+	return ok;
+}
+
+/* The sleep path (lid_ops.sleep): screen off, the game quieted and stopped,
+ * menu music held, then a deep suspend. LID_SLEPT only when the write went
+ * through and the lid was open when it came back; any other way out leaves
+ * the handheld in screen-off sleep, which is the fallback. */
+static lid_sleep lid_do_sleep(void)
+{
+	unsigned t0, elapsed;
+	bool wrote;
+	int lid;
+
+	fprintf(stderr, "lid: closed; screen off, game stopped, suspending deep\n");
+	plat_resident_quiet(true);
+	bgm_hold(BGM_HOLD_START, true);
+	plat_resident_pause(true);
+	plat_backlight(false, "lid closed");
+	t0 = lid_boot_ms();
+	wrote = lid_write_state("deep");
+	elapsed = lid_boot_ms() - t0;
+	/* The switch is read again: an open lid is a wake, however long the
+	 * write took. Only a return with it still closed is judged by the
+	 * clock, and then only for what the log says: either way it stays in
+	 * screen-off sleep (lid_decide). */
+	lid = plat_lid_event();
+	if (lid_decide(elapsed, wrote, lid) == LID_SLEPT) {
+		fprintf(stderr, "lid: deep suspend, awake after %u ms\n", elapsed);
+		return LID_SLEPT;
+	}
+	if (!wrote)
+		fprintf(stderr, "lid: deep suspend refused; screen-off sleep\n");
+	else if (!lid_slept(elapsed, wrote))
+		fprintf(stderr, "lid: deep suspend returned in %u ms, too soon to have slept; "
+		                "screen-off sleep\n", elapsed);
+	else
+		fprintf(stderr, "lid: deep suspend woke after %u ms with the lid still closed; "
+		                "screen-off sleep\n", elapsed);
+	return LID_FELL_BACK;
+}
+
+static void lid_do_wake(void)
+{
+	plat_resident_pause(false);
+	plat_resident_quiet(false);
+	bgm_hold(BGM_HOLD_START, false);
+	plat_backlight(true, "lid opened");
+	fprintf(stderr, "lid: opened; awake\n");
+}
+
+static void lid_do_fallback(void)
+{
+	fprintf(stderr, "lid: screen-off sleep: the game is stopped and the screen dark "
+	                "until the lid opens\n");
+}
+
+static lid_state g_lid;
+static const lid_ops g_lid_ops = { lid_do_sleep, lid_do_wake, lid_do_fallback };
+
+void plat_lid_poll(void)
+{
+	lid_frame(&g_lid, &g_lid_ops);
+}
+
 void plat_in_begin(in_state *st)
 {
 	const ie_sink s = sink_of(st);
 
 	ie_poll_begin(engine(), &s);
+	/* The lid is not a button and is never handed to the engine: it has its
+	 * own reader and its own sleep path (src/lid.h). Here, so every screen's
+	 * poll reads it once a frame; a game's tick calls plat_lid_poll too. */
+	plat_lid_poll();
 }
 
 void plat_menu_forget(void)

@@ -8,6 +8,7 @@
 #include "wdog.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -198,6 +199,21 @@ static pid_t diatom_pid(void)
 	if (n <= 0) return -1;
 	cmd[n] = '\0';
 	return strstr(cmd, "diatom") ? (pid_t)v : -1;
+}
+
+/* The lid's fallback: stop the resident where it is, or let it go on. SIGSTOP
+ * rather than PAUSE, which opens the in-game menu; a lid closed over a game
+ * wants the same frame back, not a menu behind a dark screen. The save is
+ * already on the card: Diatom writes its SRAM from diatom_save_tick on the
+ * frame it changes. The pid is verified as diatom_pid does for STOP, so a
+ * stale file aims no signal. */
+void plat_resident_pause(bool on)
+{
+	pid_t pid = diatom_pid();
+
+	if (pid > 0 && kill(pid, on ? SIGSTOP : SIGCONT) != 0)
+		fprintf(stderr, "lid: %s diatom %ld: %s\n", on ? "stop" : "continue",
+		        (long)pid, strerror(errno));
 }
 
 static char d_audio_dev[128];
