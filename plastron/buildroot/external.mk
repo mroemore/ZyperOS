@@ -40,12 +40,13 @@ endif
 
 # The RG35XX SP's device trees (board/rg35xxsp/dts: ZyperOS's over ROCKNIX's
 # H700 chain, which the patches bring in), copied into mainline's allwinner
-# folder and built by the same rules as the trees beside them; and the
-# firmware linux-rg35xxsp.config embeds (CONFIG_EXTRA_FIRMWARE_DIR, the
-# fifteen files in board/rg35xxsp/firmware), which nothing fetches at build
-# time. Both the unit's tree and the v2-panel one, which is built by name and
-# not written to the card (board/rg35xxsp/dts/README says which unit each is
-# for)
+# folder and given rules beside the trees there; and the firmware
+# linux-rg35xxsp.config embeds (CONFIG_EXTRA_FIRMWARE_DIR, the fifteen files
+# in board/rg35xxsp/firmware), which nothing fetches at build time. Buildroot
+# builds the one the defconfig names, the unit's; the v2-panel tree gets its
+# rule too, so a unit with that panel can be built by hand and checked
+# (board/rg35xxsp/dts/README says which unit each is for), and only the
+# unit's is written to the card.
 define RG35XXSP_LINUX_ADD_FILES
 	cp $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/dts/*.dts $(@D)/arch/arm64/boot/dts/allwinner/
 	mkdir -p $(@D)/external-firmware

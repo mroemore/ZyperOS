@@ -4,25 +4,23 @@ Date: Mon, 20 Jan 2025 12:23:51 +0100
 Subject: [PATCH] enable uart5
 
 ---
- .../allwinner/sun50i-h700-anbernic-rg35xx-2024.dts |  9 ++++++++-
- .../allwinner/sun50i-h700-anbernic-rg40xx-h.dts    | 14 ++++++++++++++
- .../allwinner/sun50i-h700-anbernic-rg40xx-v.dts    | 14 ++++++++++++++
- .../allwinner/sun50i-h700-anbernic-rgcubexx.dts    | 14 ++++++++++++++
- 4 files changed, 50 insertions(+), 1 deletion(-)
+
+ .../boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts      | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
-index 7d89c5a19..6988f3ce4 100644
+index 37e2a44..35ce873 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024.dts
-@@ -23,6 +23,7 @@ aliases {
+@@ -22,6 +22,7 @@ aliases {
  		mmc1 = &mmc2;
  		mmc2 = &mmc1;
  		serial0 = &uart0;
 +		serial1 = &uart5;
  	};
  
- 	battery: battery {
-@@ -225,7 +226,7 @@ button-vol-down {
+ 	backlight: backlight {
+@@ -179,7 +180,7 @@ button-vol-down {
  		};
  	};
  
@@ -31,9 +29,9 @@ index 7d89c5a19..6988f3ce4 100644
  		compatible = "gpio-leds";
  
  		led-0 {
-@@ -442,6 +443,12 @@ joy_mux_pin: joy-mux-pin {
- 		pins = "PI0";
- 		function = "gpio_out";
+@@ -379,6 +380,12 @@ lcd_backlight_pin: pwm0-pin {
+ 		pins = "PD28";
+ 		function = "pwm0";
  	};
 +
 +	/omit-if-no-ref/
@@ -43,7 +41,7 @@ index 7d89c5a19..6988f3ce4 100644
 +	};	
  };
  
- &gpadc {
+ &r_i2c {
+
 -- 
 2.47.1
-
