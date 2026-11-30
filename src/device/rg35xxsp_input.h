@@ -14,7 +14,17 @@
  *   BTN_EAST, and "Action-Pad B" on PA1, BTN_SOUTH). The code is what the
  *   launcher sees, so BTN_EAST is A here, as on the R36S
  *   (src/device/r36s_input.h);
- * - X and Y as BTN_NORTH and BTN_WEST ("Action-Pad X" and "Action Pad Y");
+ * - the cap printed X on BTN_WEST and the one printed Y on BTN_NORTH, which
+ *   is the labels' order the other way round. The tree gives "GPIO BTN-X"
+ *   ("Action-Pad X", PA3) BTN_NORTH (0x133) and "GPIO BTN-Y" ("Action Pad
+ *   Y", PA2) BTN_WEST (0x134), but the cap printed X is the pad that sends
+ *   0x134 and the one printed Y the 0x133 pad: following the labels, the
+ *   tutorial's X lesson answered a press of the cap printed X as Y. The cap
+ *   decides, as it does for A and B, so BTN_WEST is X here and BTN_NORTH is
+ *   Y. The two rows are the codes this unit sends from under its caps; a
+ *   unit whose X and Y caps sit on the labelled pads would take them the
+ *   other way, and tools/inmodel-check.c holds these to the caps it was
+ *   written on;
  * - L1, L2, R1 and R2 as BTN_TL, BTN_TL2, BTN_TR and BTN_TR2, plain keys:
  *   the SP has no battery lights for L2 and R2 to ask for;
  * - SELECT, START and MENU as BTN_SELECT, BTN_START and BTN_MODE (the
@@ -36,7 +46,7 @@ static const dev_code RG35XXSP_KEYS[] = {
 	{ EVC_BTN_DPAD_UP,    IN_UP },     { EVC_BTN_DPAD_DOWN,  IN_DOWN },
 	{ EVC_BTN_DPAD_LEFT,  IN_LEFT },   { EVC_BTN_DPAD_RIGHT, IN_RIGHT },
 	{ EVC_BTN_EAST,       IN_ACCEPT }, { EVC_BTN_SOUTH,      IN_BACK },
-	{ EVC_BTN_NORTH,      IN_X },      { EVC_BTN_WEST,       IN_Y },
+	{ EVC_BTN_WEST,       IN_X },      { EVC_BTN_NORTH,      IN_Y },
 	{ EVC_BTN_TL,         IN_L1 },     { EVC_BTN_TR,         IN_R1 },
 	{ EVC_BTN_TL2,        IN_L2 },     { EVC_BTN_TR2,        IN_R2 },
 	{ EVC_BTN_SELECT,     IN_SELECT }, { EVC_BTN_START,      IN_START },

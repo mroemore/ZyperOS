@@ -258,12 +258,15 @@ static void rg35xxsp(void)
 	   label_is(p, IN_Y, "Y") && label_is(p, IN_VOLDN, "VOL-"),
 	   "rg35xxsp: A, B, X, Y and VOL- as printed");
 	/* Its table: the A cap sends BTN_EAST (the unit's label/code swap) and
-	 * the B cap BTN_SOUTH, as on the R36S; no stick and no L3 */
+	 * the B cap BTN_SOUTH, as on the R36S; the caps printed X and Y are
+	 * the pads its tree labels Y and X (0x134 and 0x133), this unit's
+	 * presses answering the cap printed X as Y when the rows followed the
+	 * labels; no stick and no L3 */
 	ck(dev_button_of_code(&p->input, EVC_BTN_EAST) == IN_ACCEPT &&
 	   dev_button_of_code(&p->input, EVC_BTN_SOUTH) == IN_BACK &&
-	   dev_button_of_code(&p->input, EVC_BTN_NORTH) == IN_X &&
-	   dev_button_of_code(&p->input, EVC_BTN_WEST) == IN_Y,
-	   "rg35xxsp: A on BTN_EAST and B on BTN_SOUTH, the unit's labels and codes");
+	   dev_button_of_code(&p->input, EVC_BTN_WEST) == IN_X &&
+	   dev_button_of_code(&p->input, EVC_BTN_NORTH) == IN_Y,
+	   "rg35xxsp: A on BTN_EAST, B on BTN_SOUTH, and the cap printed X on BTN_WEST and Y on BTN_NORTH");
 	ck(dev_button_of_code(&p->input, EVC_BTN_MODE) == IN_MENU &&
 	   dev_button_of_code(&p->input, EVC_KEY_VOLUMEUP) == IN_VOLUP &&
 	   dev_button_of_code(&p->input, EVC_KEY_VOLUMEDOWN) == IN_VOLDN &&

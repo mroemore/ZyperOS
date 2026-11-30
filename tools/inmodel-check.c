@@ -36,6 +36,7 @@
 #include "../src/inmodel.h"
 #include "../src/menukeys.h"
 #include "../src/tour.h"
+#include "../src/device/evcode.h"
 #include "../tools/pkkeys.h"
 
 static int fails, checks;
@@ -389,6 +390,26 @@ static void table(const device_profile *p)
 	if (p->chords.stick_dpad)
 		ck(p->input.stick[DEV_STICK_L].present && p->input.stick[DEV_STICK_L].first == IN_LEFT &&
 		   printed(p, IN_L3), "%s: the pages' left stick is its d-pad, by L3", p->id);
+}
+
+/* ---- the caps the codes are under ------------------------------------------ */
+
+/* The face caps by the code under each, which the walk above cannot see: a
+ * table that gives the cap printed X the code its tree labels Y is as
+ * self-consistent as any other. The SP's two are the codes this unit sends
+ * from under its caps - its tree labels those pads the other way round
+ * (src/device/rg35xxsp_input.h says how, and why the cap decides) - so
+ * putting the two rows back the labels' way makes the tutorial answer the
+ * cap printed X as Y, and fails here. */
+static void face_caps(const device_profile *p)
+{
+	const in_button x = ie_code(p, EVC_BTN_WEST);
+	const in_button y = ie_code(p, EVC_BTN_NORTH);
+
+	ck(x == IN_X, "%s: the cap printed X (0x134, BTN_WEST) is X, not %s", p->id,
+	   in_info_of(x) ? in_info_of(x)->name : "nothing");
+	ck(y == IN_Y, "%s: the cap printed Y (0x133, BTN_NORTH) is Y, not %s", p->id,
+	   in_info_of(y) ? in_info_of(y)->name : "nothing");
 }
 
 /* ---- every code through the engine ------------------------------------------ */
@@ -898,6 +919,7 @@ int main(void)
 
 		printf("%s:\n", p->id);
 		table(p);
+		if (p == &device_profile_rg35xxsp) face_caps(p);
 		codes(p);
 		chords(p);
 		capture(p);
