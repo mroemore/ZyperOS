@@ -96,6 +96,14 @@ CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
 # CONFIG_INPUT_MATRIXKMAP is not set
 # CONFIG_INPUT_PWM_VIBRA is not set
 
+# No PCI. The H616's device tree has no PCIe controller, no host bridge and no
+# node for one, so everything the PCI core and its users bring - the bus
+# itself, the port driver and AER, ASPM, IOV, endpoint mode, the generic ECAM
+# host, and the PCI front ends of EHCI, OHCI and ALSA - is code for a bus that
+# cannot be on this board. The USB the SP does use is the OTG port's musb, a
+# platform device, and the two MMC controllers; both stay.
+# CONFIG_PCI is not set
+
 # No console on the panel, and no virtual terminals under it: ZyperOS draws
 # from its first frame on, and a console that took the display first is a
 # flash of text on every start. VT is the whole of that stack - drivers/video/
