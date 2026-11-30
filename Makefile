@@ -2411,7 +2411,7 @@ build-native/devices-check: tools/devices-check.c src/profile.c src/canvas.c src
 # job "devices", .github/workflows/check.yml): the launcher's device files
 # (the Smart Pro's are the Brick's platform layer with its own folder),
 # src/profile.c with each device's profile and model, the Smart Pro's pads
-# reader, Diatom's two ports, and portkeys whole (check-portkeys-flow
+# reader, Diatom's three ports, and portkeys whole (check-portkeys-flow
 # compiles its reader and loop alone). Syntax
 # only, so it needs the headers and no device. Elsewhere it says it skipped,
 # so it is not in CHECKS (the macOS job would only ever skip it).
@@ -2442,6 +2442,8 @@ check-device-compile:
 		diatom/port/pixel2.c diatom/port/rumble_evdev.c diatom/port/panelgamma.c; \
 	echo "  diatom: port/r36s.c (port/pixel2.c with the R36S's keys)"; \
 	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/r36s.c; \
+	echo "  diatom: port/rg35xxsp.c (port/pixel2.c with the RG35XX SP's keys)"; \
+	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/rg35xxsp.c; \
 	echo "  portkeys: tools/portkeys.c, the Pixel 2's keys, bar and motor over a port, whole"; \
 	$(CC) $$F -Isrc -Idiatom/src -Idiatom/include tools/portkeys.c tools/pkkeys.c tools/pkfeel.c src/menukeys.c src/hotkeys.c \
 		tools/pkshutter.c src/pcm_out.c; \

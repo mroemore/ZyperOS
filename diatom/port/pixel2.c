@@ -276,12 +276,36 @@ static int  g_level = -1;           /* the position last read or written; -1 non
  * rungs under it, 9 and 13, keep the backlight at the floor, and the
  * display's gamma table takes the light to 9/17 and 13/17 of it
  * (port/panelgamma.h; display_gamma sets it). The rungs are equal ratios from
- * 9 to 255, since brightness is perceived in ratios (spike 2026-08-26). */
+ * 9 to 255, since brightness is perceived in ratios (spike 2026-08-26).
+ *
+ * A handheld whose backlight is not this 0..255 gives its own twelve rungs as
+ * RK_BRIGHT_LADDER before this file, in the same geometric shape: the RG35XX
+ * SP's pwm-backlight, 0..2499 (ZyperOS's src/device/rg35xxsp_levels.h), whose
+ * floor is well over PANELGAMMA_FLOOR, so no gamma table dims it. Change one,
+ * change the launcher's. */
 #define BACKLIGHT "/sys/class/backlight/backlight/brightness"
+#ifdef RK_BRIGHT_LADDER
+static const unsigned short bright_ladder[] = RK_BRIGHT_LADDER;
+#else
 static const unsigned char bright_ladder[] = {
 	9, 13, 17, 23, 31, 42, 57, 77, 103, 140, 189, 255
 };
+#endif
 #define BRIGHT_LEVELS ((int)(sizeof bright_ladder / sizeof bright_ladder[0]) - 1)
+
+/* The rung nearest `raw`, so a level the launcher left between two reads as
+ * the closer one. Walked here rather than by port/ladder.h's ladder_nearest,
+ * whose rungs are bytes: a pwm-backlight's rungs (RK_BRIGHT_LADDER) need more
+ * than one. */
+static int bright_nearest(int raw)
+{
+	int best = 0, i;
+
+	for (i = 1; i <= BRIGHT_LEVELS; i++)
+		if (abs((int)bright_ladder[i] - raw) < abs((int)bright_ladder[best] - raw))
+			best = i;
+	return best;
+}
 
 /* ---------- input ----------------------------------------------------------- */
 
@@ -1487,7 +1511,7 @@ int diatom_port_level_read(diatom_level_kind kind)
 		/* Nearest rung, so a level the launcher left between two reads as the
 		 * closer one. */
 		if ((raw = backlight_read()) < 0) return -1;
-		return ladder_nearest(bright_ladder, BRIGHT_LEVELS + 1, raw);
+		return bright_nearest(raw);
 	default:
 		return -1;
 	}
