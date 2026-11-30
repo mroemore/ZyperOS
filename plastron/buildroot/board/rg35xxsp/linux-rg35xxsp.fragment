@@ -82,6 +82,20 @@ CONFIG_RTW88_8821CS=y
 # SP's copy of it, board/rg35xxsp/patches/linux/5-rocknix-joypad.patch).
 CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
 
+# The controls this board has are the joypad above, the lid's gpio-keys and
+# POWER's axp20x-pek in its tree, and evdev under them. What goes is the
+# drivers for what it has not: no PS/2 controller (the H700 has no i8042), so
+# the AT keyboard goes and the PS/2 mice with the mouse class, and SERIO -
+# which carries the two - goes with them; no ADC keypad (the SP's buttons are
+# GPIOs the joypad driver polls); no keypad matrix map; and no PWM vibrator
+# (the rumble is the joypad's own, on PWM channel 2).
+# CONFIG_KEYBOARD_ATKBD is not set
+# CONFIG_SERIO is not set
+# CONFIG_INPUT_MOUSE is not set
+# CONFIG_KEYBOARD_ADC is not set
+# CONFIG_INPUT_MATRIXKMAP is not set
+# CONFIG_INPUT_PWM_VIBRA is not set
+
 # No console on the panel, and no virtual terminals under it: ZyperOS draws
 # from its first frame on, and a console that took the display first is a
 # flash of text on every start. VT is the whole of that stack - drivers/video/
