@@ -15,6 +15,7 @@
 
 #include "../src/canvas.h"
 #include "../src/device/profile.h"
+#include "../src/device/evcode.h"
 #include "../src/ds/button.h"
 #include "../src/thermal.h"
 #include "device/build.h"
@@ -28,6 +29,8 @@ static void ck(int cond, const char *what)
 }
 
 static bool near(float a, float b) { return a - b < 0.01f && b - a < 0.01f; }
+
+static bool zones_are(const char *const *z, const char *a, const char *b);
 
 static void whole(const device_profile *p)
 {
@@ -219,6 +222,67 @@ static void r36s(void)
 	   "the MENU key's word: FN on the R36S, MENU on the others and with no profile");
 }
 
+static void rg35xxsp(void)
+{
+	const device_profile *p = &device_profile_rg35xxsp;
+	const dev_button *menu = dev_button_of(p, IN_MENU);
+
+	ck(!strcmp(p->id, "rg35xxsp") && !strcmp(p->name, "Anbernic RG35XX SP") &&
+	   !strcmp(p->userdata, "rg35xxsp") && !strcmp(p->boot_label, "RG35XXSP"),
+	   "rg35xxsp: its id, its name, its folder and boot label");
+	ck(p->screen.panel_w == 640 && p->screen.panel_h == 480 && p->screen.turn == 0 &&
+	   p->screen.aspect_w == 4 && p->screen.aspect_h == 3,
+	   "rg35xxsp: a 640x480 4:3 panel, not turned");
+	ck(near(p->screen.active_w_mm, 71.1f) && near(p->screen.active_h_mm, 53.3f),
+	   "rg35xxsp: 71.1 x 53.3 mm of glass");
+	ck(p->chords.bright == DEV_BRIGHT_MENU_VOL && !p->chords.menu_on_release &&
+	   !p->chords.lr2_taps && p->chords.home_chord && !p->chords.battery_chord &&
+	   !p->chords.stick_dpad,
+	   "rg35xxsp: brightness on MENU+VOL, MENU on press, Home, no taps or battery lights, no stick");
+	ck(p->model == NULL && !p->model_borrowed && !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
+	   p->speaker_mono && !p->rumble && !p->player2 && p->wifi == DEV_WIFI_BUILTIN,
+	   "rg35xxsp: no model yet, no Bluetooth, GPU shaders and frames, one speaker, the joypad's motor not run "
+	   "by the launcher yet, no Player 2, built-in Wi-Fi");
+	ck(!p->mute_switch && !p->screen_colors && p->batt_empty_mv == 0,
+	   "rg35xxsp: no mute switch or Screen Colors, and no empty voltage until its cutoff is measured");
+	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_NONE,
+	   "rg35xxsp: MENU is the word on a round key");
+	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN) &&
+	   !dev_button_of(p, IN_L3) && !dev_button_of(p, IN_R3),
+	   "rg35xxsp: no brightness keys and no stick, so no L3 or R3");
+	ck(label_is(p, IN_ACCEPT, "A") && label_is(p, IN_BACK, "B") && label_is(p, IN_X, "X") &&
+	   label_is(p, IN_Y, "Y") && label_is(p, IN_VOLDN, "VOL-"),
+	   "rg35xxsp: A, B, X, Y and VOL- as printed");
+	/* Its table: the A cap sends BTN_EAST (the unit's label/code swap) and
+	 * the B cap BTN_SOUTH, as on the R36S; no stick and no L3 */
+	ck(dev_button_of_code(&p->input, EVC_BTN_EAST) == IN_ACCEPT &&
+	   dev_button_of_code(&p->input, EVC_BTN_SOUTH) == IN_BACK &&
+	   dev_button_of_code(&p->input, EVC_BTN_NORTH) == IN_X &&
+	   dev_button_of_code(&p->input, EVC_BTN_WEST) == IN_Y,
+	   "rg35xxsp: A on BTN_EAST and B on BTN_SOUTH, the unit's labels and codes");
+	ck(dev_button_of_code(&p->input, EVC_BTN_MODE) == IN_MENU &&
+	   dev_button_of_code(&p->input, EVC_KEY_VOLUMEUP) == IN_VOLUP &&
+	   dev_button_of_code(&p->input, EVC_KEY_VOLUMEDOWN) == IN_VOLDN &&
+	   dev_button_of_code(&p->input, EVC_KEY_POWER) == IN_POWER,
+	   "rg35xxsp: MENU on BTN_MODE, the volume keys and POWER");
+	ck(dev_button_of_code(&p->input, EVC_BTN_THUMBL) == IN_NONE &&
+	   dev_button_of_code(&p->input, EVC_BTN_THUMBR) == IN_NONE &&
+	   !p->input.stick[DEV_STICK_L].present && !p->input.stick[DEV_STICK_R].present,
+	   "rg35xxsp: the pad's BTN_THUMBL and BTN_THUMBR unmapped, no stick");
+	{
+		const dev_default *d = p->coreopts;
+		bool any = false, rumble = false;
+
+		for (; d && d->key; d++) {
+			any = true;
+			if (strstr(d->key, "pak1") || strstr(d->key, "rumble")) rumble = true;
+		}
+		ck(any && !rumble, "rg35xxsp: the Pixel 2's core options, no rumble until the motor is run");
+	}
+	ck(zones_are(p->thermal_zones, "cpu-thermal", "gpu-thermal"),
+	   "rg35xxsp: its chip's zones, its device tree's cpu-thermal and gpu-thermal");
+}
+
 static void desktop(void)
 {
 	const device_profile *p = &device_profile_desktop, *b = &device_profile_brick;
@@ -236,7 +300,7 @@ static void desktop(void)
  * profile in force */
 static void answers(void)
 {
-	static const char *const ids[] = { "pixel2", "brick", "smartpro", "r36s", "desktop" };
+	static const char *const ids[] = { "pixel2", "brick", "smartpro", "r36s", "rg35xxsp", "desktop" };
 	char what[96];
 	size_t i;
 
@@ -467,7 +531,8 @@ static void builds(void)
 	 * .userdata folder by it (ZYPEROS_DEVICE_ID) for a platform layer two
 	 * devices share */
 	ck(!strcmp(device_profile_pixel2.userdata, px->id) && !strcmp(device_profile_brick.userdata, br->id) &&
-	   !strcmp(device_profile_smartpro.userdata, sp->id) && !strcmp(device_profile_r36s.userdata, "r36s"),
+	   !strcmp(device_profile_smartpro.userdata, sp->id) && !strcmp(device_profile_r36s.userdata, "r36s") &&
+	   !strcmp(device_profile_rg35xxsp.userdata, "rg35xxsp"),
 	   "each device's .userdata folder is its id");
 	{
 		const dev_build *r = &device_build_r36s;
@@ -480,6 +545,18 @@ static void builds(void)
 		   r->part_root_b == px->part_root_b && r->part_games == px->part_games, "r36s: the Pixel 2's card");
 		ck(r->helpers == (DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE),
 		   "r36s: a first test card's helpers, Home and System Update");
+	}
+	{
+		const dev_build *r = &device_build_rg35xxsp;
+
+		ck(!strcmp(r->id, device_profile_rg35xxsp.id) && !strcmp(r->arch, "aarch64") &&
+		   !strcmp(r->mcpu, "cortex-a53") && !strcmp(r->cpu, "cortex-a53") && !strcmp(r->backend, "rg35xxsp") &&
+		   !strcmp(r->diatom_port, "rg35xxsp"),
+		   "rg35xxsp: the H700's four A53s, its own platform layer and Diatom port");
+		ck(!strcmp(r->table, px->table) && r->part_boot == px->part_boot && r->part_root_a == px->part_root_a &&
+		   r->part_root_b == px->part_root_b && r->part_games == px->part_games, "rg35xxsp: the Pixel 2's card");
+		ck(r->helpers == (DEV_HELPER_ZYHOME | DEV_HELPER_UPDATE),
+		   "rg35xxsp: a first test card's helpers, Home and System Update");
 	}
 }
 
@@ -587,6 +664,8 @@ static void choosing(void)
 	   "--device brick takes the Brick's");
 	ck(plat_profile_select("smartpro") && plat_profile() == &device_profile_smartpro,
 	   "--device smartpro takes the Smart Pro's");
+	ck(plat_profile_select("rg35xxsp") && plat_profile() == &device_profile_rg35xxsp,
+	   "--device rg35xxsp takes the RG35XX SP's");
 	ck(plat_profile_select("desktop") && plat_profile() == &device_profile_desktop, "and back");
 	ck(!dev_button_of(plat_profile(), IN_NONE), "no button for IN_NONE");
 	ck(!plat_system_has("teleporter") && !plat_system_has(NULL),
@@ -595,7 +674,8 @@ static void choosing(void)
 		char ids[64];
 
 		plat_profile_ids(ids, sizeof ids);
-		ck(!strcmp(ids, "pixel2, brick, smartpro, r36s, desktop"), "the linked ids, for --device's error");
+		ck(!strcmp(ids, "pixel2, brick, smartpro, r36s, rg35xxsp, desktop"),
+		   "the linked ids, for --device's error");
 		plat_profile_ids(ids, 9);
 		ck(!strcmp(ids, "pixel2, "), "and cut to the room there is");
 	}
@@ -637,11 +717,13 @@ int main(void)
 	whole(&device_profile_brick);
 	whole(&device_profile_smartpro);
 	whole(&device_profile_r36s);
+	whole(&device_profile_rg35xxsp);
 	whole(&device_profile_desktop);
 	pixel2();
 	brick();
 	smartpro();
 	r36s();
+	rg35xxsp();
 	desktop();
 	answers();
 	tutorial();

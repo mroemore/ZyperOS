@@ -2058,8 +2058,15 @@ void plat_brightness_set(int level)
 
 /* No radio on the board. Wi-Fi is a USB adapter, there while one is plugged
  * in: plastron loads its driver then (usbrole), and wlan0 is the sign. Asked
- * as menus are built, and one access() is all it costs. No Bluetooth. */
-bool plat_has_wifi(void)      { return access("/sys/class/net/wlan0", F_OK) == 0; }
+ * as menus are built, and one access() is all it costs. No Bluetooth.
+ *
+ * A handheld with the radio on its board says so instead (RK_WIFI_PRESENT,
+ * the RG35XX SP's RTL8821CS): its wlan0 away is the radio off, not a
+ * missing adapter, and the menus must still offer Wi-Fi to turn it on. */
+#ifndef RK_WIFI_PRESENT
+#define RK_WIFI_PRESENT (access("/sys/class/net/wlan0", F_OK) == 0)
+#endif
+bool plat_has_wifi(void)      { return RK_WIFI_PRESENT; }
 /* Bluetooth, the GPU's shaders, one speaker, brightness on FUNCTION with a
  * volume key (key_event), the side lights and Player 2: its profile's
  * (src/device/pixel2_profile.c). */

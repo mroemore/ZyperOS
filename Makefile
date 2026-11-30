@@ -1901,10 +1901,11 @@ strings:
 # The device profiles' data (src/device/profile.h), for checks that pose a
 # device; src/profile.c is linked only where one is chosen (check-devices)
 DEVICE_PROFILES := src/device/pixel2_profile.c src/device/brick_profile.c src/device/smartpro_profile.c \
-                   src/device/r36s_profile.c src/device/desktop_profile.c \
+                   src/device/r36s_profile.c src/device/rg35xxsp_profile.c src/device/desktop_profile.c \
                    src/device/td_model.c src/device/pixel2_model.c src/device/brick_model.c src/device/smartpro_model.c \
                    src/device/r36s_model.c \
-                   src/device/pixel2_coreopts.c src/device/brick_coreopts.c src/device/r36s_coreopts.c
+                   src/device/pixel2_coreopts.c src/device/brick_coreopts.c src/device/r36s_coreopts.c \
+                   src/device/rg35xxsp_coreopts.c
 # Each device's build and card (src/device/build.h): the generator and the
 # checks link them; the launcher never does
 DEVICE_BUILDS := src/device/pixel2_build.c src/device/brick_build.c src/device/smartpro_build.c \
@@ -2397,7 +2398,7 @@ check-device-compile:
 	@if [ "$$(uname -s)" != Linux ]; then echo "skipped: device files compile on Linux (CI job devices)"; exit 0; fi; \
 	set -e; F="-std=gnu11 -D_GNU_SOURCE -fsyntax-only -Wall -Wextra -Wno-unused-parameter"; \
 	S="$$(pkg-config --cflags sdl2)"; \
-	for d in pixel2 brick smartpro r36s; do \
+	for d in pixel2 brick smartpro r36s rg35xxsp; do \
 		b=$$(sed -n 's/^ZYDEV_BACKEND = //p' config/device/$$d.mk); \
 		echo "  launcher: src/device/$$b.c and its hardware report, for $$d"; \
 		$(CC) $$F -Isrc $$S -DZYPEROS_DEVICE_ID=\"$$d\" src/device/$$b.c $$(ls src/device/$${b}_hw.c 2>/dev/null); \

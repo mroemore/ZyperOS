@@ -144,6 +144,7 @@ extern const device_profile device_profile_pixel2;
 extern const device_profile device_profile_brick;
 extern const device_profile device_profile_smartpro;
 extern const device_profile device_profile_r36s;
+extern const device_profile device_profile_rg35xxsp;
 extern const device_profile device_profile_desktop;
 
 /* The Pixel 2's core options (src/device/pixel2_coreopts.c), linked on every

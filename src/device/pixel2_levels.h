@@ -96,9 +96,17 @@
  * Diatom's port holds the same rungs; change one, change the other. */
 #define BACKLIGHT       "/sys/class/backlight/backlight/brightness"
 #define BACKLIGHT_POWER "/sys/class/backlight/backlight/bl_power"
+/* A device whose backlight is not the Pixel 2's 0..255 gives its own twelve
+ * rungs as RK_BRIGHT_LADDER before the file that includes this (the RG35XX
+ * SP's pwm-backlight, 0..2499: src/device/rg35xxsp.c), in the same geometric
+ * shape. The type is the ladder's own, so a value over 255 fits. */
+#ifdef RK_BRIGHT_LADDER
+static const unsigned short bright_ladder[] __attribute__((unused)) = RK_BRIGHT_LADDER;
+#else
 static const unsigned char bright_ladder[] __attribute__((unused)) = {
 	9, 13, 17, 23, 31, 42, 57, 77, 103, 140, 189, 255
 };
+#endif
 /* The rungs up to 1.0.5, 17 at the bottom: the positions kept on the card
  * before 1.0.6 are on these (px2_bright_from_105) */
 static const unsigned char bright_ladder_105[] __attribute__((unused)) = {
