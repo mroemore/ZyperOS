@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * ZyperOS's device tree for the Anbernic RG35XX SP.
+ *
+ * It includes upstream's sun50i-h700-anbernic-rg35xx-sp.dts, and through it
+ * the Plus and 2024 trees and sun50i-h616.dtsi, which already carry this
+ * unit's panel on its bit-banged SPI bus, the PWM backlight, the lid switch,
+ * the volume keys and the DE33 display pipeline. This file adds the one node
+ * they do not: the joypad. ROCKNIX adds it with
+ * 0140-rg35xx-2024-use-rocknix-joypad-driver.patch, replacing the 2024
+ * tree's gpio-keys-gamepad; that patch is not in board/rg35xxsp/patches/linux
+ * (patches/linux/README), so the node and the deletion are written here.
+ *
+ * Every value is from the running unit's own tree, decompiled: the property
+ * names, the GPIO cells, the key codes and the PWM channel are what the unit
+ * boots with, not guesswork. board/rg35xxsp/dts/README says where each node
+ * in the result comes from.
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/linux-event-codes.h>
+
+#include "sun50i-h700-anbernic-rg35xx-sp.dts"
+
+/ {
+	/*
+	 * The 2024 tree's 15 GPIO buttons, which the unit does not have: its
+	 * joypad below claims the same pads (PA0-PA12, PE0, PE3), and two
+	 * drivers cannot hold one GPIO. 0140 deleted this node; so do we.
+	 */
+	/delete-node/ gpio-keys-gamepad;
+
+	/*
+	 * ROCKNIX's single-ADC joypad: 17 GPIO keys, no analog axes
+	 * (amux-count = 0 - the SP has no sticks), and the rumble motor on
+	 * PWM channel 2. The unit's tree carries it from 0140; the rumble
+	 * properties came from 0150-add-forcefeedback.patch, also absent, so
+	 * they are written here. The driver reads "enable" from pwm-names for
+	 * the motor and gives no force feedback without it.
+	 */
+	joypad: rocknix-singleadc-joypad {
+		compatible = "rocknix-singleadc-joypad";
+		status = "okay";
+
+		hw_info = <1>;
+		joypad-name = "H700 Gamepad";
+		joypad-vendor = <0x484b>;
+		joypad-product = <0x14df>;
+		joypad-revision = <0x0100>;
+
+		pwms = <&pwm 2 1000000 0>;
+		pwm-names = "enable";
+		rumble-boost-weak = <0>;
+		rumble-boost-strong = <0>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&joy_mux_pin>, <&pwm2_pin>;
+
+		io-channel-names = "amux_adc";
+		io-channels = <&gpadc 0>;
+		amux-count = <0>;
+		amux-channel-mapping = <0 2 1 3>;
+		amux-a-gpios = <&pio 8 1 GPIO_ACTIVE_LOW>; /* PI1 */
+		amux-b-gpios = <&pio 8 2 GPIO_ACTIVE_LOW>; /* PI2 */
+
+		button-adc-scale = <2>;
+		button-adc-deadzone = <128>;
+		button-adc-fuzz = <32>;
+		button-adc-flat = <32>;
+
+		abs_x-p-tuning = <70>;
+		abs_x-n-tuning = <70>;
+		invert-absx;
+		abs_y-p-tuning = <70>;
+		abs_y-n-tuning = <70>;
+		invert-absy;
+		abs_rx-p-tuning = <70>;
+		abs_rx-n-tuning = <70>;
+		abs_ry-p-tuning = <70>;
+		abs_ry-n-tuning = <70>;
+
+		/*
+		 * The driver polls on input_setup_polling(); it reads this and
+		 * hands it to input_set_poll_interval(), and 0 there is a
+		 * poller that never sleeps. The unit's value, and the Pixel 2's.
+		 */
+		poll-interval = <10>;
+
+		sw1 {
+			gpios = <&pio 0 6 GPIO_ACTIVE_LOW>; /* PA6 */
+			label = "GPIO DPAD-UP";
+			linux,code = <BTN_DPAD_UP>;
+		};
+
+		sw2 {
+			gpios = <&pio 4 0 GPIO_ACTIVE_LOW>; /* PE0 */
+			label = "GPIO DPAD-DOWN";
+			linux,code = <BTN_DPAD_DOWN>;
+		};
+
+		sw3 {
+			gpios = <&pio 0 8 GPIO_ACTIVE_LOW>; /* PA8 */
+			label = "GPIO DPAD-LEFT";
+			linux,code = <BTN_DPAD_LEFT>;
+		};
+
+		sw4 {
+			gpios = <&pio 0 9 GPIO_ACTIVE_LOW>; /* PA9 */
+			label = "GPIO DPAD-RIGHT";
+			linux,code = <BTN_DPAD_RIGHT>;
+		};
+
+		/*
+		 * The unit's labels and codes disagree on A and B: the pad
+		 * wired to PA0 says "GPIO BTN-A" and reports BTN_B. The codes
+		 * are what the launcher sees, so they are kept as they are.
+		 */
+		sw5 {
+			gpios = <&pio 0 0 GPIO_ACTIVE_LOW>; /* PA0 */
+			label = "GPIO BTN-A";
+			linux,code = <BTN_B>;
+		};
+
+		sw6 {
+			gpios = <&pio 0 1 GPIO_ACTIVE_LOW>; /* PA1 */
+			label = "GPIO BTN-B";
+			linux,code = <BTN_A>;
+		};
+
+		sw7 {
+			gpios = <&pio 0 3 GPIO_ACTIVE_LOW>; /* PA3 */
+			label = "GPIO BTN-X";
+			linux,code = <BTN_X>;
+		};
+
+		sw8 {
+			gpios = <&pio 0 2 GPIO_ACTIVE_LOW>; /* PA2 */
+			label = "GPIO BTN-Y";
+			linux,code = <BTN_Y>;
+		};
+
+		sw9 {
+			gpios = <&pio 0 5 GPIO_ACTIVE_LOW>; /* PA5 */
+			label = "BTN_SELECT";
+			linux,code = <BTN_SELECT>;
+		};
+
+		sw10 {
+			gpios = <&pio 0 4 GPIO_ACTIVE_LOW>; /* PA4 */
+			label = "BTN_START";
+			linux,code = <BTN_START>;
+		};
+
+		sw11 {
+			gpios = <&pio 4 3 GPIO_ACTIVE_LOW>; /* PE3 */
+			label = "GPIO BTN_F";
+			linux,code = <BTN_MODE>;
+		};
+
+		sw12 {
+			gpios = <&pio 4 8 GPIO_ACTIVE_LOW>; /* PE8 */
+			label = "BTN_THUMBL";
+			linux,code = <BTN_THUMBL>;
+		};
+
+		sw13 {
+			gpios = <&pio 4 9 GPIO_ACTIVE_LOW>; /* PE9 */
+			label = "BTN_THUMBR";
+			linux,code = <BTN_THUMBR>;
+		};
+
+		sw14 {
+			gpios = <&pio 0 12 GPIO_ACTIVE_LOW>; /* PA12 */
+			label = "GPIO BTN_TR";
+			linux,code = <BTN_TR>;
+		};
+
+		sw15 {
+			gpios = <&pio 0 7 GPIO_ACTIVE_LOW>; /* PA7 */
+			label = "GPIO BTN_TR2";
+			linux,code = <BTN_TR2>;
+		};
+
+		sw16 {
+			gpios = <&pio 0 10 GPIO_ACTIVE_LOW>; /* PA10 */
+			label = "GPIO BTN_TL";
+			linux,code = <BTN_TL>;
+		};
+
+		sw17 {
+			gpios = <&pio 0 11 GPIO_ACTIVE_LOW>; /* PA11 */
+			label = "GPIO BTN_TL2";
+			linux,code = <BTN_TL2>;
+		};
+	};
+};
+
+/*
+ * The 2024 tree's backlight, stated with the range ZyperOS drives: eight
+ * anchor levels ending at 2499, interpolated to the 0..2499 the launcher's
+ * brightness writes (one rung per value; sysfs max_brightness is 2499). The
+ * kernel's own table would be CIE1931 and the same 2499 wide; this one is
+ * linear, so a rung is a duty cycle fraction the launcher can predict. Level
+ * 0: the panel comes up dark until ZyperOS sets the saved brightness.
+ */
+&backlight {
+	pwms = <&pwm 0 40000 0>;
+	brightness-levels = <0 357 714 1071 1428 1785 2142 2499>;
+	num-interpolated-steps = <357>;
+	default-brightness-level = <0>;
+};
+
+/*
+ * The DE33 display pipeline that drives the RGB half of the panel. 2024.dts
+ * enables &de and &tcon_lcd0; &mixer0 and &tcon_top are enabled in
+ * sun50i-h616.dtsi. Named here together: any one of them disabled is a black
+ * screen, and the tree should say which four have to be on.
+ */
+&de {
+	status = "okay";
+};
+
+&mixer0 {
+	status = "okay";
+};
+
+&tcon_top {
+	status = "okay";
+};
+
+&tcon_lcd0 {
+	status = "okay";
+};
+
+/*
+ * The joypad's io-channels point at the GPADC's channel 0. With amux-count 0
+ * the driver never reads it, but the unit's tree enables the ADC and lists
+ * the channel, and a tree that names a disabled device is the kind of thing
+ * that reads as a mistake later.
+ */
+&gpadc {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+	};
+};
+
+&pio {
+	/* PI0, the analog mux's enable line, driven as a plain output. */
+	joy_mux_pin: joy-mux-pin {
+		pins = "PI0";
+		function = "gpio_out";
+	};
+};
