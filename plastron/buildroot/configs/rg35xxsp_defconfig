@@ -1,0 +1,143 @@
+# Anbernic RG35XX SP (Allwinner H700), a test card (docs/superpowers/specs/
+# 2026-11-30-rg35xxsp-port-design.md): the GKD Pixel 2's system (configs/
+# px2_defconfig, whose comments say why each line is there) with the SP's
+# kernel config, device trees, card and launcher. ZyperOS goes on top:
+# board/zyperos/zyperos.config and board/rg35xxsp/rg35xxsp.config, merged in
+# by scripts/build.sh (FLAVOR=rg35xxsp, make rg35xxsp).
+BR2_PLASTRON_DEVICE="rg35xxsp"
+
+# CPU and toolchain. glibc, so prebuilt libretro cores and Diatom run as built.
+BR2_aarch64=y
+BR2_cortex_a53=y
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+BR2_GCC_VERSION_15_X=y
+# The same headers as the Pixel 2's and the R36S's: glibc needs headers no
+# newer than the kernel it runs on, and 6.19 is behind this board's 7.2.
+BR2_KERNEL_HEADERS_6_19=y
+
+# System: busybox init, devtmpfs, no udev
+BR2_TARGET_GENERIC_HOSTNAME="rg35xxsp"
+BR2_TARGET_GENERIC_ISSUE="rg35xxsp"
+BR2_INIT_BUSYBOX=y
+# No logger, kernel logger or cron: see the fragment
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/busybox.fragment"
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
+# No getty: see board/px2/rootfs-overlay/etc/inittab (ZyperOS's, in
+# board/zyperos/rootfs-overlay, is the one on the card)
+# BR2_TARGET_GENERIC_GETTY is not set
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_PX2_PATH)/board/px2/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/px2/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/post-image.sh"
+
+# Kernel: kernel.org 7.2.0 with ROCKNIX's H700 patches (board/rg35xxsp/
+# patches/linux), the unit's own config with board/rg35xxsp/
+# linux-rg35xxsp.fragment merged in, and the port's device tree and embedded
+# firmware, which external.mk copies into the tree before the build. The
+# version Buildroot fetches is 7.2, kernel.org's name for the 7.2.0 tarball
+# (linux-7.2.tar.xz; there is no linux-7.2.0.tar.xz).
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.2"
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/patches/linux"
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/linux-rg35xxsp.config"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/linux-rg35xxsp.fragment"
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_INTREE_DTS_NAME="allwinner/sun50i-h700-anbernic-rg35xxsp-zyperos"
+BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
+BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF=y
+
+# Access over the USB cable
+BR2_PACKAGE_DROPBEAR=y
+
+# Images: a 64 MB FAT boot partition at 4 MiB and the card image (see
+# genimage.cfg); the root is the squashfs below. No ext4 root: nothing has
+# read rootfs.ext4 since the root went to squashfs on every board.
+# BR2_TARGET_ROOTFS_EXT2 is not set
+# BR2_TARGET_ROOTFS_TAR is not set
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+# mkfs.ext4 on the build host, for the card image's empty 16 MB state
+# partition (board/rg35xxsp/post-image.sh)
+BR2_PACKAGE_HOST_E2FSPROGS=y
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_MTOOLS=y
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y
+
+# The display, from userspace: the splash and diatom drive it through libdrm
+BR2_PACKAGE_LIBDRM=y
+
+# Graphics: Mesa's Panfrost for the Mali-G31 (our package, see its Config.in)
+# and SDL2 drawing straight to the display with OpenGL ES, as ZyperOS does
+BR2_PACKAGE_MESA3D_PX2=y
+BR2_PACKAGE_SDL2=y
+BR2_PACKAGE_SDL2_KMSDRM=y
+BR2_PACKAGE_SDL2_OPENGLES=y
+
+# A press of the power button shuts down cleanly
+BR2_PACKAGE_POWERKEY=y
+BR2_PACKAGE_JACKSWITCH=y
+# ZyperOS's equalizer for ports: a LADSPA plugin alsa-lib's ladspa PCM runs
+# (launch.sh, while the equalizer is on)
+BR2_PACKAGE_ZYPEROS_EQ=y
+# The USB-C port a host for a USB-C DAC, a device for a computer, by the ID pin
+BR2_PACKAGE_USBROLE=y
+BR2_PACKAGE_USBDRIVE=y
+# No battery lights on the SP: no gauge
+# The SoC's watchdog (CONFIG_SUNXI_WATCHDOG in linux-rg35xxsp.config), petted
+# from init's first step (package/hwdog): a kernel that stops, or a start that
+# hangs, is reset rather than left to a flat battery
+BR2_PACKAGE_HWDOG=y
+
+# Sound: ZyperOS, diatom (through SDL2) and jackswitch talk to ALSA directly
+BR2_PACKAGE_ALSA_LIB=y
+
+# Time zones, so local time can be any of them: ZyperOS's Date & Time chooses
+# one and sets TZ itself. The hardware clock keeps UTC, which is also the
+# system's own zone.
+BR2_TARGET_TZ_INFO=y
+
+# The data partition for games and saves (rootfs-overlay/etc/init.d/
+# datapart): sfdisk and partx add it on the first boot, mkfs.exfat formats
+# it and fsck.exfat repairs it
+BR2_PACKAGE_UTIL_LINUX=y
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y
+BR2_PACKAGE_UTIL_LINUX_PARTX=y
+BR2_PACKAGE_EXFATPROGS=y
+
+# Wi-Fi: the SP's own RTL8821CS on SDIO (kernel 7.2 drives it through rtw88,
+# and linux-rg35xxsp.config builds its firmware into Image), plus what an
+# adapter on the OTG port needs (the Pixel 2's rtl8xxxu and rtw88), and
+# wpa_supplicant and wpa_cli, which ZyperOS drives (src/wifi.c), over
+# nl80211, as on every board
+BR2_PACKAGE_LINUX_FIRMWARE=y
+BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX=y
+BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y
+BR2_PACKAGE_WPA_SUPPLICANT=y
+BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
+BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
+# And the wireless regulatory database, so the 8821CS follows the country's
+# rules rather than the kernel's conservative world ones (the kernel takes it
+# unsigned; linux-rg35xxsp.config embeds it, and this copies it to the root
+# too: cfg80211 asks the firmware loader, which reads either)
+BR2_PACKAGE_WIRELESS_REGDB=y
+# curl, which ZyperOS's online features run (src/net.c: scraping,
+# RetroAchievements), over OpenSSL, as on the Brick; ZyperOS brings its own CA
+# bundle
+BR2_PACKAGE_LIBCURL=y
+BR2_PACKAGE_LIBCURL_CURL=y
+BR2_PACKAGE_LIBCURL_OPENSSL=y
+
+# The root read-only, squashfs with LZ4 (genimage.cfg and boot.scr); Buildroot
+# points /etc/dropbear into RAM, so dropbear makes its host key at each boot
+# rather than writing one to the root. And no random seed script
+# (urandom-scripts), which keeps its seed on the root: datapart keeps it on
+# the card instead, and uses it before ZyperOS starts
+BR2_TARGET_ROOTFS_SQUASHFS=y
+BR2_TARGET_ROOTFS_SQUASHFS4_LZ4=y
+# 256 KB blocks rather than 128: Mesa's library comes off the card in fewer,
+# larger reads, as on the Pixel 2 (2026-10-23)
+BR2_TARGET_ROOTFS_SQUASHFS_BS_256K=y
+# BR2_TARGET_GENERIC_REMOUNT_ROOTFS_RW is not set
+# BR2_PACKAGE_URANDOM_SCRIPTS is not set

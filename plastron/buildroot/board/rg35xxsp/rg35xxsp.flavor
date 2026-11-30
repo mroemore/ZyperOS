@@ -1,0 +1,16 @@
+# FLAVOR=rg35xxsp (make rg35xxsp): ZyperOS on the Anbernic RG35XX SP
+# (Allwinner H700), its own defconfig, kernel (7.2.0) and device tree
+# (docs/devices/rg35xxsp.md). No ports' part (zyperos/ports.config): the
+# image carries no bash and the payload no portkeys, so the card script runs
+# no port (sd/rg35xxsp/device.sh). scripts/flavor.sh says what each line is.
+DEVICE=rg35xxsp
+NAME=Anbernic RG35XX SP
+SOC=h616
+DEFCONFIG=rg35xxsp_defconfig
+FRAGMENTS=zyperos/zyperos.config rg35xxsp/rg35xxsp.config
+OUTPUT=/work/output-rg35xxsp
+# Its boot.scr boots the LZ4 kernel and its initramfs, rootswitch
+# (boot-slot.cmd, plastron's rg35xxsp-rootswitch)
+SYSTEM_BOOT=Image.lz4 initramfs.cpio.gz
+# Developer Mode's SSH over the cable starts dropbear with the screen's key
+IMAGE_NEEDS=usr/sbin/dropbear

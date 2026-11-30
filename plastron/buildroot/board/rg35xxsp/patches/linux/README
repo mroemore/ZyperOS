@@ -7,10 +7,15 @@ scripts/build-rg35xxsp-kernel.sh applies them, in filename order, to
 kernel.org's linux-7.2.tar.xz with git apply -p1 -C1. A patch that does not
 apply stops the build.
 
-Why four of ROCKNIX's thirty-two files are absent
+Why five of ROCKNIX's thirty-two files are absent
   0140-rg35xx-2024-use-rocknix-joypad-driver.patch  the board's device tree
       writes the joypad node itself (board/rg35xxsp/dts), so the 2024 tree's
       node and ROCKNIX's patch for it are not ours.
+  0144-Update-sun50i-h700-anbernic-rg35xx-h.dts.patch  sets amux-count under
+      the RG35XX H's &joypad, which is 0140's label: with 0140 out, the -h
+      tree does not parse, and `make dtbs` stops on it for every Anbernic
+      H700 board, not only the H. The H is not this port's device, and the
+      two trees in board/rg35xxsp/dts build in that run without it.
   0150-add-forcefeedback.patch  adds rumble properties to the node 0140
       creates. Without 0140 there is nothing for it to apply to.
   0154-rocknix-dt-id.patch  names ROCKNIX's own bootloader id; the SP's tree

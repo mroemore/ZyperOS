@@ -46,7 +46,7 @@ STAMP := -e PLASTRON_COMMIT=$(PLASTRON_COMMIT) -e "PLASTRON_WHO=$(USER) with pla
 STAMP += -e PLASTRON_CLEAN=$(CLEAN) -e PLASTRON_DEV=$(filter 0 1,$(DEV))
 DOCKER_RUN := docker run --rm -t $(STAMP) -v $(CURDIR):/src:ro $(SOURCES) -v $(VOLUME):/work $(IMAGE)
 
-.PHONY: gauge-check charge-limit-check start-soc-check push all builder volume cores image base qemu sdk brick brick-fetch brick-inputs brick-kernel smartpro smartpro-kernel brick-bootloader smartpro-bootloader brick-probe r36s r36s-kernel bootloader shell linux-rebuild copy-out clean-output release release-pixel2 release-brick release-qemu third-party
+.PHONY: gauge-check charge-limit-check start-soc-check push all builder volume cores image base qemu sdk brick brick-fetch brick-inputs brick-kernel smartpro smartpro-kernel brick-bootloader smartpro-bootloader brick-probe r36s r36s-kernel rg35xxsp rg35xxsp-kernel rg35xxsp-bootloader bootloader shell linux-rebuild copy-out clean-output release release-pixel2 release-brick release-qemu third-party
 
 all: image
 
@@ -198,6 +198,48 @@ smartpro-bootloader: volume
 		--user root $(BRICK_BOOT_IMAGE) sh -c 'cp /work/smartpro-boot/u-boot-sunxi-with-spl.bin /out/ && \
 		chown $(shell id -u):$(shell id -g) /out/u-boot-sunxi-with-spl.bin'
 	@ls -l buildroot/board/smartpro/bootloader/u-boot-sunxi-with-spl.bin
+
+# The RG35XX SP (Allwinner H700), a test card (docs/superpowers/specs/
+# 2026-11-30-rg35xxsp-port-design.md): ZyperOS on the Pixel 2's system with
+# the SP's kernel, device tree, card and launcher (FLAVOR=rg35xxsp, configs/
+# rg35xxsp_defconfig), in output-rg35xxsp, out/rg35xxsp-sdcard.img. Its boot
+# loader comes from make rg35xxsp-bootloader; the kernel is built with the
+# card, as every defconfig's, and make rg35xxsp-kernel checks it alone. On
+# four CPUs (RG35XXSP_CPUS, docker's --cpuset-cpus), as the R36S is.
+RG35XXSP_CPUS ?= 0-3
+rg35xxsp: builder volume cores
+	@[ -f buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin ] || \
+		{ echo "no RG35XX SP boot loader yet: make rg35xxsp-bootloader first" >&2; exit 1; }
+	docker run --rm -t --cpuset-cpus=$(RG35XXSP_CPUS) $(STAMP) -v $(CURDIR):/src:ro $(SOURCES) \
+		-v $(VOLUME):/work $(IMAGE) env FLAVOR=rg35xxsp sh /src/scripts/build.sh $(RG35XXSP_TARGET)
+	$(if $(RG35XXSP_TARGET),,$(MAKE) copy-out OUTPUT=output-rg35xxsp CARD=rg35xxsp-sdcard.img)
+
+# The SP's kernel alone (scripts/build-rg35xxsp-kernel.sh): kernel.org 7.2.0
+# with board/rg35xxsp/patches/linux and the port's config, fragment, dts and
+# firmware, built into the volume's rg35xxsp-kernel and copied to
+# out/rg35xxsp-kernel. A quick check: make rg35xxsp builds the whole card,
+# with the same kernel in it. Four jobs at most: JOBS=N for more.
+rg35xxsp-kernel: builder volume
+	docker run --rm -t --cpus=$(or $(JOBS),4) -e JOBS=$(or $(JOBS),4) $(STAMP) -v $(CURDIR):/src:ro \
+		-v $(VOLUME):/work $(IMAGE) sh /src/scripts/build-rg35xxsp-kernel.sh
+	rm -rf out/rg35xxsp-kernel && mkdir -p out/rg35xxsp-kernel
+	docker run --rm -v $(VOLUME):/work:ro $(IMAGE) \
+		sh -c 'cd /work/rg35xxsp-kernel && tar -cf - Image *.dtb linux.config' | \
+		tar -C out/rg35xxsp-kernel -xf -
+
+# The SP's boot loader: TF-A's BL31 and U-Boot, built by scripts/
+# build-rg35xxsp-bootloader.sh in docker/brick-boot (the GCC 14 it was tested
+# with) into buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin,
+# which goes 8 KiB into the card. Rarely needed: the result is committed.
+rg35xxsp-bootloader: volume
+	docker build -q -t $(BRICK_BOOT_IMAGE) docker/brick-boot
+	docker run --rm -v $(CURDIR):/src:ro -v $(VOLUME):/work $(BRICK_BOOT_IMAGE) \
+		sh /src/scripts/build-rg35xxsp-bootloader.sh
+	mkdir -p buildroot/board/rg35xxsp/bootloader
+	docker run --rm -v $(VOLUME):/work -v $(CURDIR)/buildroot/board/rg35xxsp/bootloader:/out \
+		--user root $(BRICK_BOOT_IMAGE) sh -c 'cp /work/rg35xxsp-boot/u-boot-sunxi-with-spl.bin /out/ && \
+		chown $(shell id -u):$(shell id -g) /out/u-boot-sunxi-with-spl.bin'
+	@ls -l buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin
 
 # The Brick panel probe (board/brick/probe): a card that shows and saves which
 # panel a Brick has, to hand to other Brick owners. Kernel and boot loader only,

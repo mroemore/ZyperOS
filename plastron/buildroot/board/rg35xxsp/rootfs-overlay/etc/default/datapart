@@ -1,0 +1,11 @@
+# The RG35XX SP's card, for board/px2/rootfs-overlay/etc/init.d/datapart: the
+# games partition ZyperOS keeps its folder on, labeled as every device's, and
+# the card check's report beside ZyperOS's own logs.
+DATA_LABEL=ZYPEROS
+CHECK_LOG=.userdata/rg35xxsp/logs/card-check.txt
+# Its boot partition's label (genimage.cfg): setuplog writes the first start's
+# record there (zyperos-setup.txt) and crashlog its reports, both found by
+# label, and both looked for the Pixel 2's PX2BOOT alone until the R36S
+# (Tarik's R36S-V21, 2026-11-28) showed a first start on another board left
+# nothing a computer could read.
+BOOT_LABEL=RG35XXSP
