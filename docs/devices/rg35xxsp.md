@@ -1,0 +1,148 @@
+# The RG35XX SP: the start
+
+The Anbernic RG35XX SP is the Anbernic H700 (four Cortex-A53, Mali-G31) with a
+640x480 panel on an RGB+SPI interface, one SD slot, a USB-C port that follows
+its ID pin, and no HDMI port, no camera, no PCIe and no second radio. ZyperOS's
+port is `plastron/buildroot/board/rg35xxsp/`; the port's design, the card and
+the decisions are `docs/superpowers/specs/2026-11-30-rg35xxsp-port-design.md`.
+
+This page is about one thing: the time between the power press and ZyperOS's
+first frame, the 2.2 s gate the design sets for it, how each segment is read,
+and what this port's kernel and bootloader leave out to get there.
+
+## The budget
+
+The three segments, in the design's own split:
+
+| Segment | ROCKNIX's chain, measured on the unit | This port | Read from |
+| --- | --- | --- | --- |
+| BROM, boot0 and U-Boot | 1.66 s | **pending the unit run** | the stopwatch's press-to-frame minus the probe's `init start` |
+| Kernel to `/init` | 1.143 s | **pending the unit run**; the trim's expectation is 0.62 s (below) | the probe's `init start`, and dmesg's `Run /init` |
+| `/init` to first frame | 0.10 s | **pending the unit run** | the probe's `first frame` minus `init start` |
+| **Press to first frame** | about 2.9 s | target at or under **2.2 s**, 2.0 s the aim | three cold starts, a stopwatch, the median |
+
+"ROCKNIX's chain" is the column the design records from the unit while it ran
+ROCKNIX's kernel and U-Boot; it is what the port started from, not this build.
+The three "pending" cells are the measurement of section "The measurement"
+below and belong to the unit; nothing on a build host can stand in for them.
+
+## How the segments are read
+
+A stopwatch gives the total and nothing inside it, so the first userspace
+instruction of a probe card is a program that stamps the kernel's clock:
+
+- `board/rg35xxsp/probe/firstframe.c` is the initramfs's `/rdinit` on a probe
+  card. It logs `zyper: init start t=...` as its first instruction, draws
+  colour bars through card1 (the display engine), logs `zyper: first frame
+  t=...` when `SETCRTC` returns, and then execs rootswitch, so the card boots
+  as a normal one does.
+- CLOCK_MONOTONIC starts with the kernel, so those stamps sit in the same
+  clock as dmesg's `[    0.xxx]` prefixes: the kernel's share is `init start`
+  itself, and the bootloader's is the stopwatch's press-to-frame minus
+  `init start`.
+- It is off in every normal image and not in `configs/rg35xxsp_defconfig`: one
+  line, `BR2_PACKAGE_RG35XXSP_ROOTSWITCH_PROBE=y`, makes a probe card.
+  `board/rg35xxsp/probe/README` has the three commands, the lines to expect
+  and how to hold the bars for a stopwatch.
+
+The launcher's own end of the segment is in its log (`boot: first frame`),
+which `docs/device-test-ab.md` already uses.
+
+## What the kernel leaves out
+
+The kernel is ROCKNIX's H700 config, merged with
+`board/rg35xxsp/linux-rg35xxsp.fragment`; every line of that fragment is held
+against the built config by `plastron/scripts/build-rg35xxsp-kernel.sh`, so a
+trim that did not take is a build that stops. The steps, each its own commit,
+with what it was expected to save and why (the expectation is arithmetic from
+the unit's log of ROCKNIX's kernel, which shares this config; the measurement
+is the unit run):
+
+| What is not built | Why it is dead weight here | Expected |
+| --- | --- | --- |
+| `VT`, `LOGO` | no console and no tty: inittab starts no getty, the kernel's line passes `console=ttyS0` and no `tty0`; `FRAMEBUFFER_CONSOLE` and `VT_CONSOLE` cannot exist once `VT` is off | 2 ms or less, and the console drivers' code |
+| `BTRFS_FS`, `F2FS_FS`, `ISO9660_FS`/`ZISOFS`, `UDF_FS`, `NTFS3_FS`, `MSDOS_FS`, `EXT2_FS`, `NFS_FS`/`NFSD`, `9P_FS` | the card carries FAT (boot), squashfs (root A and B) and exFAT (the games partition datapart makes); nothing else is ever mounted | **509 ms**: `fs/btrfs/Kconfig` selects `RAID6_PQ`, whose boot benchmark picks a parity function by timing eight of them (`raid6: int64x1 816 MB/s` to `neonx8 1874 MB/s`, 0.049 s to 0.558 s in the unit's log). It is the only selector in this config — `MD_RAID456`, the other, is off — so the benchmark goes with btrfs. The filesystems' own init calls are another 25 ms |
+| `MD` (RAID and device-mapper) | one card slot, no RAID, no LVM, no dm-crypt; the image has no mdadm, lvm2 or cryptsetup | 1 ms or so, and the drivers' code |
+| `SND_SEQUENCER`, `SND_SPI`, `SND_SUN4I_SPDIF` | no MIDI, no SPI codec, and the SP does not bring SPDIF out; the H700's codec over sun4i-i2s is what ZyperOS's `asound.conf` opens and it stays | 2 ms or so |
+| `SERIO` (AT keyboard and PS/2 mice with it), `INPUT_MOUSE`, `KEYBOARD_ADC`, `INPUT_MATRIXKMAP`, `INPUT_PWM_VIBRA` | the H700 has no i8042 or PS/2 port; the buttons are GPIOs on the joypad driver, which carries its own rumble on PWM 2; the lid's gpio-keys and axp20x-pek stay | 1 ms or less |
+| `PCI` | the H616's tree has no PCIe controller and no node for one; the bus, its port driver, AER, ASPM, endpoint mode, and the PCI front ends of EHCI/OHCI and ALSA are for a bus that cannot be there | 2 ms or so |
+| `DRM_SUN6I_DSI`, `DRM_ITE_IT6263` | the panel is DPI (RGB from tcon-lcd0, mode and init from the SPI panel driver); no DSI node exists in this tree, and the IT6263 is an LVDS-to-HDMI bridge for other boards | no measurable time; 60 KB or so of code |
+
+Sum: about 0.54 s off the kernel-to-`/init` segment, which is 1.143 s today -
+hence the expected 0.62 s. The 509 ms is 45% of that segment on its own.
+
+The trims also shorten what the bootloader reads: the Image these lines build
+measures 25,102,344 bytes against the 29,054,984 the same tree built with
+ROCKNIX's filesystem and RAID lines (13.6% less), and the LZ4 the card boots,
+13,018,031 against 15,343,305 (15.2% less). At the card's 17 MB/s that is
+0.14 s of read, so the bootloader's segment gets shorter with the kernel's
+trim as well as its own.
+
+### What the kernel keeps, and why
+
+- **The HDMI controller.** The SP has no HDMI port, but the unit's tree
+  enables `6000000.hdmi` and 0204's HDMI sound machine names it, and
+  sun4i-drm's component walk follows tcon-top's HDMI ports to that node: a
+  tree with the node enabled and no driver leaves the display engine waiting
+  for a component that never registers - no card1, no display, no frame. It
+  is a device tree change (disable the node, drop 0204), not a config line,
+  and it is worth 2 to 4 ms when someone does it.
+- **exFAT**, because it is what the games partition is (`mkfs.exfat` in
+  `board/px2/rootfs-overlay/etc/init.d/datapart`).
+- **USB audio and USB HID**, because the USB-C port follows its ID pin and can
+  be a host; the kernel keeps what that port can hold.
+- **The fbdev client under DRM** (`DRM_FBDEV_EMULATION`), as the Pixel 2 and
+  the R36S have it: a `/dev/fb0` nothing on this board opens, not a console,
+  and it is one buffer at the display engine's probe.
+
+## What the bootloader has left
+
+Step 3 of the boot job asked for `bootdelay=0`, no USB or network
+initialisation, `Image.lz4`, and an environment small enough to load in one
+read. What the SP's U-Boot (U-Boot v2026.04's `anbernic_rg35xx_h700_defconfig`
+plus `board/rg35xxsp/u-boot/u-boot-rg35xxsp.fragment`) already was, and what
+is left:
+
+| Item | State | Evidence |
+| --- | --- | --- |
+| Boot delay | 0, and the prelude sets it again for an env saved on the card | `CONFIG_BOOTDELAY=0` in the fragment, `setenv bootdelay 0` in `boot-prelude.cmd` |
+| EFI | not built | `CONFIG_EFI_LOADER=n` in the fragment |
+| The kernel | `Image.lz4`, unpacked straight to `kernel_addr_r` | `boot-slot.cmd`; U-Boot reads the card at about 17 MB/s (`post-image.sh`), so the smaller file is the shorter read |
+| USB | not enumerated: no `CONFIG_CMD_USB` and no `CONFIG_USB_STORAGE`, so the distro script's usb target is not built at all | U-Boot's `.config` |
+| Network | compiled in (`NET`, `CMD_NET`, `CMD_DHCP`, `CMD_PXE`) but only reached after *both* slots fail to boot: the distro script scans mmc0 first and `boot.scr` transfers control | `boot.scr`'s `zy_slot_boot` and the two fallbacks in `boot-slot.cmd` |
+| Environment | `ENV_IS_IN_FAT`, 64 KiB, and no `uboot.env` on the card: the read is a FAT lookup that misses | `genimage.cfg`'s boot partition |
+
+Nothing here is worth removing: the network code costs binary size and no boot
+time (it runs only where there is no card to boot), the environment read
+misses before it reads anything, and branch (USB, `CMD_USB`) is off. What the
+remaining 1.66 s of that segment is made of - the DDR4 initialisation, U-Boot's
+own init, and the kernel's read - is not a config line: the kernel's
+`Image.lz4` on the card is 13.0 MB, about 0.76 s of it at the card's 17 MB/s,
+and the place to look for it is the read's speed and the file's size, not the
+bootloader's options.
+
+## The measurement
+
+To be run on the unit, all the way off, three times:
+
+1. A probe card (section "How the segments are read") in the slot, the unit
+   on a table, a stopwatch in hand.
+2. Power all the way off (POWER held, the menu's power off, or the battery
+   switch), then press POWER and start the stopwatch on the press. Stop it on
+   the first ZyperOS frame.
+3. Repeat three times; record the median, not the best.
+4. From the booted card, `dmesg | grep -E 'zyper:.*(init start|first frame)|Run /init'`
+   for the two inner edges of each of the three starts.
+
+Then this table's "This port" column and the stopwatch's median go above, with
+the date and the card's build in the sentence under it.
+
+## Where the pieces are
+
+| Part | Where |
+| --- | --- |
+| The kernel's config and its trims | `board/rg35xxsp/linux-rg35xxsp.config`, `board/rg35xxsp/linux-rg35xxsp.fragment` |
+| The kernel build and its fragment guard | `plastron/scripts/build-rg35xxsp-kernel.sh` |
+| The bootloader's config | `board/rg35xxsp/u-boot/`, `board/rg35xxsp/boot-prelude.cmd`, `board/rg35xxsp/boot-slot.cmd`, `board/rg35xxsp/bootloader/` |
+| The probe | `board/rg35xxsp/probe/` (README, `firstframe.c`), `package/rg35xxsp-rootswitch` (the option) |
+| The card's own check | `make -C plastron rg35xxsp`, and `board/rg35xxsp/post-image.sh` |
