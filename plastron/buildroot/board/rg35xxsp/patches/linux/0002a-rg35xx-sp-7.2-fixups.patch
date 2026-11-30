@@ -1,0 +1,32 @@
+From: ROCKNIX <https://github.com/ROCKNIX/distribution>
+Subject: [PATCH] drm/panel: Kconfig for the generic MIPI-DSI/DPI(+SPI) panel
+
+The DRM_PANEL_MIPI entry travels in kikuchan98's panel-mipi patch (0110),
+which 7.2.0 no longer takes: the hunk anchors on the MANTIX block and
+inserts before the NEC one, and 7.2.0 has DRM_PANEL_MOTOROLA_MOT between
+them. 0110 keeps the driver and its Makefile line; the symbol's Kconfig
+entry comes from here, at the place the file declares it in 7.2.0.
+
+The help text is this port's wording; the entry's symbol and its
+dependencies are the driver's own.
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index 3eac4d0f8..4ed245728 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -543,6 +543,16 @@ config DRM_PANEL_MOTOROLA_MOT
+ 	  unknown. The panel has a 540x960 resolution and uses 24 bit RGB per
+ 	  pixel.
+ 
++config DRM_PANEL_MIPI
++	tristate "Generic MIPI-DSI/DPI(+SPI) panel"
++	depends on OF
++	depends on SPI || DRM_MIPI_DSI
++	select DRM_MIPI_DBI if SPI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  Say Y here to enable support for generic MIPI-DSI /
++	  MIPI-DPI(+SPI) panels.
++
+ config DRM_PANEL_NEC_NL8048HL11
+ 	tristate "NEC NL8048HL11 RGB panel"
+ 	depends on GPIOLIB && OF && SPI

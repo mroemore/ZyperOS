@@ -1,0 +1,42 @@
+# The RG35XX SP's kernel config: the unit's own, ROCKNIX's H700 config
+# (board/rg35xxsp/linux-rg35xxsp.config), with what the H700 patches add and
+# what a handheld without a console needs. scripts/build-rg35xxsp-kernel.sh
+# merges it in (the kernel's merge_config.sh) and reports every line here that
+# did not hold.
+
+# The panel: panel-mipi-dpi-spi drives the RGB+SPI panel the device tree names
+# ("anbernic,rg35xx-plus-panel"), reading its mode and init sequence from the
+# firmware blob the kernel embeds (CONFIG_EXTRA_FIRMWARE, board/rg35xxsp/
+# firmware). The Kconfig entry is 0002a's; the driver is 0110's.
+CONFIG_DRM_PANEL_MIPI=y
+
+# The H700's display engine: sun4i-drm, with 0002's DE33 mixer and
+# sun50i_planes' layer support for it.
+CONFIG_DRM_SUN4I=y
+CONFIG_DRM_SUN50I_PLANES=y
+
+# The H700's GPU, Mali-G31.
+CONFIG_DRM_PANFROST=y
+
+# The backlight: PWM0 on PD28, 2499 steps, the launcher's brightness control.
+CONFIG_BACKLIGHT_PWM=y
+CONFIG_PWM_SUN4I=y
+
+# The card's root, read-only.
+CONFIG_SQUASHFS=y
+
+# The built-in Wi-Fi: an RTL8821CS on SDIO. Its firmware is in the config's
+# CONFIG_EXTRA_FIRMWARE list (rtw88/, rtl_bt/).
+CONFIG_RTW88=y
+CONFIG_RTW88_SDIO=y
+CONFIG_RTW88_8821CS=y
+
+# The controls, on the H700's ADC and GPIOs, through ROCKNIX's driver (the
+# SP's copy of it, board/rg35xxsp/patches/linux/5-rocknix-joypad.patch).
+CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
+
+# No console on the panel, and no virtual terminals under it: ZyperOS draws
+# from its first frame on, and a console that took the display first is a
+# flash of text on every start.
+# CONFIG_FRAMEBUFFER_CONSOLE is not set
+# CONFIG_VT_CONSOLE is not set
