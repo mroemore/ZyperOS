@@ -1,8 +1,9 @@
 # The RG35XX SP's kernel config: the unit's own, ROCKNIX's H700 config
 # (board/rg35xxsp/linux-rg35xxsp.config), with what the H700 patches add and
 # what a handheld without a console needs. scripts/build-rg35xxsp-kernel.sh
-# merges it in (the kernel's merge_config.sh) and reports every line here that
-# did not hold.
+# merges it in (the kernel's merge_config.sh) and checks every line here
+# against the config that comes out of olddefconfig: one that did not hold
+# stops the build, unless it is on the script's FRAGMENT_MAYBE list.
 
 # The panel: panel-mipi-dpi-spi drives the RGB+SPI panel the device tree names
 # ("anbernic,rg35xx-plus-panel"), reading its mode and init sequence from the
