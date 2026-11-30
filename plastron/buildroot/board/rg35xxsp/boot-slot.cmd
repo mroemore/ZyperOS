@@ -18,14 +18,33 @@
 # shorter card read saves is more than the unpacking costs (the Brick measured
 # 194 ms saved for 33 ms, board/brick/boot-slot.cmd). Image stays beside it,
 # for U-Boot's own `booti` at the prompt. The initramfs is rootswitch (/rdinit,
-# package/rg35xxsp-rootswitch), which mounts ${zy_part} as the root.
-if load ${devtype} ${devnum}:${distro_bootpart} ${kernel_comp_addr_r} /${slot}/Image.lz4 &&
+# package/rg35xxsp-rootswitch), which mounts ${zy_part} as the root. cma=64M as
+# the Brick's, for the display's buffers; the serial port is the only console
+# (linux-rg35xxsp.config has no framebuffer console), and loglevel=1 keeps a
+# normal start quiet on it.
+#
+# One slot's load and boot, in a variable so the other slot can follow it: a
+# boot command that returns has failed, and one that works transfers control
+# and never comes back. The Brick's U-Boot patch 0011 gives its own boot
+# command this second chance; this U-Boot has no such patch, so without it a
+# card whose chosen slot has no Image.lz4 (an update cut short, a file put
+# there by hand) stops at the distro-boot prompt with a working system intact
+# in the other slot. Nothing here changes bootstate.txt: its trial counter is
+# the one that flips a slot on trial after three starts, and a confirmed
+# slot's missing file is the card's to fix.
+setenv zy_slot_boot 'if load ${devtype} ${devnum}:${distro_bootpart} ${kernel_comp_addr_r} /${slot}/Image.lz4 &&
    unlz4 ${kernel_comp_addr_r} ${kernel_addr_r} 0x2000000 &&
    load ${devtype} ${devnum}:${distro_bootpart} ${ramdisk_addr_r} /${slot}/initramfs.cpio.gz && setenv rdsize ${filesize} &&
    load ${devtype} ${devnum}:${distro_bootpart} ${fdt_addr_r} /${slot}/rg35xxsp.dtb; then
-	# cma=64M as the Brick's, for the display's buffers; the serial port is
-	# the only console (linux-rg35xxsp.config has no framebuffer console),
-	# and loglevel=1 keeps a normal start quiet on it.
 	setenv bootargs "console=ttyS0,115200 loglevel=1 rdinit=/rdinit cma=64M zyperos.root=/dev/mmcblk0p${zy_part} zyperos.slot=${slot} zyperos.trial=${trial} ${zy_theme}"
 	booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
-fi
+fi'
+# bootstate.cmd's slot first, then the other: ${slot} and ${zy_part} move
+# together, so the kernel's line names the slot that actually booted, not the
+# one bootstate chose, and userspace records the system that ran.
+run zy_slot_boot
+echo "boot: slot ${slot} did not boot"
+if test "${slot}" = "a"; then setenv slot b; setenv zy_part 4; else setenv slot a; setenv zy_part 2; fi
+run zy_slot_boot
+echo "boot: slot ${slot} did not boot"
+echo "boot: neither slot booted"
