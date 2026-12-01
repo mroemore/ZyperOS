@@ -68,8 +68,7 @@ board. The file says only what the chain does not.
                                 deleted it before adding the joypad).
 
 Two corrections to the port plan's text, from the unit's own decompiled tree
-(~/.tmp/opencode/rg35xxsp/sp-rocknix.dts, made from the dtb.img the unit
-boots):
+(the dtb.img the unit boots, decompiled):
 
   - The panel is not on &spi0. It is on "spi_lcd: spi", a spi-gpio bus on
     PI8 (CS), PI9 (SCK), PI10 (MOSI); the panel's path on the unit is

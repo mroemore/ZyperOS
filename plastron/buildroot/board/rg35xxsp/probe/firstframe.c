@@ -11,8 +11,7 @@
 // dmesg's [    0.xxx] prefixes, so the bootloader's end is the kernel's first
 // line and the panel's first frame is a line in the same log.
 //
-// Lifted from the probe the port's bring-up used,
-// ~/.tmp/opencode/rg35xxsp/firstframe.c: the DRM calls are that file's,
+// Lifted from the probe the port's bring-up used: the DRM calls are its,
 // unchanged, with its stderr line also written to /dev/kmsg (a probe card is
 // read over the serial console or out of dmesg, and an initramfs has no shell
 // to redirect it with), and with its stderr line's clock as the first stamp.

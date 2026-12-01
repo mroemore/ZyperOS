@@ -67,8 +67,8 @@ static inline bool rg35xxsp_screen_colors_at(const char *disp)
  * DAC's mixer switch open, the line out muted or the speaker pin
  * disconnected, and the volume keys would move a level nothing hears.
  *
- * The unit's mixer at boot, read with `amixer -c 0 contents` on
- * root@192.168.68.107 (2026-11-30, kernel 7.2.0): DAC Playback Switch
+ * The unit's mixer at boot, read with `amixer -c 0 contents` on the unit
+ * itself (2026-11-30, kernel 7.2.0): DAC Playback Switch
  * on,on; DAC Reversed Playback Switch off,off; DAC Playback Volume 63 (0
  * dB); Line Out Playback Volume 18 (-19.5 dB); Line Out Playback Switch
  * on,on; Speaker Switch on; Headphone Jack off; Line Out Source Stereo.

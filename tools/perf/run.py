@@ -45,7 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEVICE_FILES = ("device.py", "parse.py", "passcheck.py")
 DEVICE_DIR = "/storage/.perf/harness"
 PERF_PREFIX = "PERF_JSON "
-DEFAULT_DEVICE = "root@192.168.68.107"
+DEFAULT_DEVICE = os.environ.get("ZYPEROS_DEVICE", "")
 
 SCHEMA = 1
 HARNESS_VERSION = "1.0"
@@ -1043,7 +1043,7 @@ def main(argv=None):
     )
     ap.add_argument("--list", help="TSV of system, core, rom[, args]")
     ap.add_argument("--out", help="results directory")
-    ap.add_argument("--device", default=DEFAULT_DEVICE, help="ssh target (default %(default)s)")
+    ap.add_argument("--device", default=DEFAULT_DEVICE, help="ssh target, root@<ip> (or set ZYPEROS_DEVICE)")
     ap.add_argument("--window", type=int, default=450, help="frames measured by each of the two counterbalanced pairs (default %(default)s)")
     ap.add_argument("--prime", type=int, default=60, help="discarded warm-up frames (default %(default)s)")
     ap.add_argument("--timeout", type=int, default=120, help="seconds allowed for the prime and each short pass; a long pass gets twice this (default %(default)s)")
@@ -1064,6 +1064,11 @@ def main(argv=None):
                     help="leave the run's scratch directory on the device")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
+
+    # No device is baked in: the harness runs against whatever unit is on the
+    # bench, so the address is the caller's (--device, or ZYPEROS_DEVICE).
+    if not args.compare and not args.dry_run and not args.device:
+        ap.error("--device is required (or set ZYPEROS_DEVICE)")
 
     if args.compare:
         return compare(args.compare[0], args.compare[1], strict=args.strict)

@@ -262,7 +262,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="build a perf list from the test-games page")
     ap.add_argument("--doc", default=DOC)
     ap.add_argument("--out", default="-", help="write TSV here ('-' for stdout)")
-    ap.add_argument("--device", default="root@192.168.68.107")
+    ap.add_argument("--device", default=os.environ.get("ZYPEROS_DEVICE", ""))
     ap.add_argument("--offline-roms", help="match against this local tree instead of a device")
     ap.add_argument("--offline", action="store_true", help="parse only; no ROM matching")
     ap.add_argument("--doc-cores", action="store_true", help="write the document's cores")
