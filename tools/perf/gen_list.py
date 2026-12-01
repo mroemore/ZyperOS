@@ -28,13 +28,6 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-DOC = os.path.join(
-    os.path.dirname(os.path.dirname(HERE)),
-    "docs",
-    "devices",
-    "rg35xxsp-testgames.md",
-)
-
 # The document's section names and the EmulationStation systems each may be.
 SYSTEMS = {
     "NES / Famicom": ["nes", "famicom"],
