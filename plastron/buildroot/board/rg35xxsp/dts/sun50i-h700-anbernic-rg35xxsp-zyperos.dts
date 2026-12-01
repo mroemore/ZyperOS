@@ -127,16 +127,35 @@
 			linux,code = <BTN_A>;
 		};
 
+		/*
+		 * The caps printed X and Y, and the codes they send. The pads
+		 * are the vendor tree's, and its labels are the two caps the
+		 * other way round: the cap printed X is the pad wired to PA2,
+		 * which it calls "GPIO BTN-Y", and the cap printed Y is PA3,
+		 * its "GPIO BTN-X" (upstream's
+		 * sun50i-h700-anbernic-rg35xx-2024.dts, inherited by the SP's
+		 * tree, has the same pair the same way round; ROCKNIX, whose
+		 * joypad node this is, keeps them). Its codes followed those
+		 * labels, so anything reading the kernel's codes straight - a
+		 * game, not only the launcher - had X and Y exchanged. The
+		 * code is what a game sees, so here it follows the cap:
+		 * BTN_NORTH (BTN_X, 0x133) from the cap printed X on PA2, and
+		 * BTN_WEST (BTN_Y, 0x134) from the cap printed Y on PA3. The
+		 * labels stay, as the pads' names from the vendor tree, and
+		 * they are the property that was wrong: ROCKNIX reads the same
+		 * two codes and its own front end calls the 0x134 button X
+		 * (docs/devices/rg35xxsp.md, "The face buttons' codes").
+		 */
 		sw7 {
 			gpios = <&pio 0 3 GPIO_ACTIVE_LOW>; /* PA3 */
 			label = "GPIO BTN-X";
-			linux,code = <BTN_X>;
+			linux,code = <BTN_WEST>;
 		};
 
 		sw8 {
 			gpios = <&pio 0 2 GPIO_ACTIVE_LOW>; /* PA2 */
 			label = "GPIO BTN-Y";
-			linux,code = <BTN_Y>;
+			linux,code = <BTN_NORTH>;
 		};
 
 		sw9 {

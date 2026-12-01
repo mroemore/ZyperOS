@@ -395,20 +395,21 @@ static void table(const device_profile *p)
 /* ---- the caps the codes are under ------------------------------------------ */
 
 /* The face caps by the code under each, which the walk above cannot see: a
- * table that gives the cap printed X the code its tree labels Y is as
- * self-consistent as any other. The SP's two are the codes this unit sends
- * from under its caps - its tree labels those pads the other way round
- * (src/device/rg35xxsp_input.h says how, and why the cap decides) - so
- * putting the two rows back the labels' way makes the tutorial answer the
- * cap printed X as Y, and fails here. */
+ * table that gives the cap printed X the code of the cap printed Y is as
+ * self-consistent as any other. On every profile the caps are the Linux
+ * positions, X on BTN_NORTH and Y on BTN_WEST; the SP's tree is the one
+ * place where the pads' labels say otherwise (its "GPIO BTN-X" is the pad
+ * under the cap printed Y, src/device/rg35xxsp_input.h says why), so a
+ * table that followed those labels would answer the cap printed X as Y,
+ * and fails here. */
 static void face_caps(const device_profile *p)
 {
-	const in_button x = ie_code(p, EVC_BTN_WEST);
-	const in_button y = ie_code(p, EVC_BTN_NORTH);
+	const in_button x = ie_code(p, EVC_BTN_NORTH);
+	const in_button y = ie_code(p, EVC_BTN_WEST);
 
-	ck(x == IN_X, "%s: the cap printed X (0x134, BTN_WEST) is X, not %s", p->id,
+	ck(x == IN_X, "%s: the cap printed X (0x133, BTN_NORTH) is X, not %s", p->id,
 	   in_info_of(x) ? in_info_of(x)->name : "nothing");
-	ck(y == IN_Y, "%s: the cap printed Y (0x133, BTN_NORTH) is Y, not %s", p->id,
+	ck(y == IN_Y, "%s: the cap printed Y (0x134, BTN_WEST) is Y, not %s", p->id,
 	   in_info_of(y) ? in_info_of(y)->name : "nothing");
 }
 

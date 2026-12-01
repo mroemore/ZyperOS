@@ -4,7 +4,8 @@
 
 /* The Anbernic RG35XX SP's controls as the unit sends them
  * (plastron/buildroot/board/rg35xxsp/dts, the 17 children of its
- * rocknix-singleadc-joypad, copied from the unit's own decompiled tree):
+ * rocknix-singleadc-joypad, the unit's own decompiled tree except for the
+ * two face codes the caps decide, below):
  *
  * - the d-pad as BTN_DPAD_*, not KEY_*;
  * - the cap printed A on BTN_EAST and the one printed B on BTN_SOUTH. The
@@ -14,17 +15,19 @@
  *   BTN_EAST, and "Action-Pad B" on PA1, BTN_SOUTH). The code is what the
  *   launcher sees, so BTN_EAST is A here, as on the R36S
  *   (src/device/r36s_input.h);
- * - the cap printed X on BTN_WEST and the one printed Y on BTN_NORTH, which
- *   is the labels' order the other way round. The tree gives "GPIO BTN-X"
- *   ("Action-Pad X", PA3) BTN_NORTH (0x133) and "GPIO BTN-Y" ("Action Pad
- *   Y", PA2) BTN_WEST (0x134), but the cap printed X is the pad that sends
- *   0x134 and the one printed Y the 0x133 pad: following the labels, the
- *   tutorial's X lesson answered a press of the cap printed X as Y. The cap
- *   decides, as it does for A and B, so BTN_WEST is X here and BTN_NORTH is
- *   Y. The two rows are the codes this unit sends from under its caps; a
- *   unit whose X and Y caps sit on the labelled pads would take them the
- *   other way, and tools/inmodel-check.c holds these to the caps it was
- *   written on;
+ * - the cap printed X on BTN_NORTH and the one printed Y on BTN_WEST, the
+ *   standard pairing, as on the R36S. The board's tree labels those two pads
+ *   the other way round - "GPIO BTN-X" is PA3, the pad under the cap printed
+ *   Y, and "GPIO BTN-Y" is PA2, the one under the cap printed X - and its
+ *   linux,code values follow the caps, not the labels, so the cap printed X
+ *   sends BTN_NORTH (0x133) and the one printed Y BTN_WEST (0x134)
+ *   (plastron/buildroot/board/rg35xxsp/dts, and why there). The labels are
+ *   the vendor tree's pad names and are what was wrong: ROCKNIX, whose tree
+ *   this joypad comes from, reads the same two codes and its es_input.cfg
+ *   and RetroArch "H700 Gamepad" profile both call the 0x134 button X
+ *   (docs/devices/rg35xxsp.md, "The face buttons' codes"). The cap decides,
+ *   as it does for A and B, and tools/inmodel-check.c holds these two rows
+ *   to it;
  * - L1, L2, R1 and R2 as BTN_TL, BTN_TL2, BTN_TR and BTN_TR2, plain keys:
  *   the SP has no battery lights for L2 and R2 to ask for;
  * - SELECT, START and MENU as BTN_SELECT, BTN_START and BTN_MODE (the
@@ -46,7 +49,7 @@ static const dev_code RG35XXSP_KEYS[] = {
 	{ EVC_BTN_DPAD_UP,    IN_UP },     { EVC_BTN_DPAD_DOWN,  IN_DOWN },
 	{ EVC_BTN_DPAD_LEFT,  IN_LEFT },   { EVC_BTN_DPAD_RIGHT, IN_RIGHT },
 	{ EVC_BTN_EAST,       IN_ACCEPT }, { EVC_BTN_SOUTH,      IN_BACK },
-	{ EVC_BTN_WEST,       IN_X },      { EVC_BTN_NORTH,      IN_Y },
+	{ EVC_BTN_NORTH,      IN_X },      { EVC_BTN_WEST,       IN_Y },
 	{ EVC_BTN_TL,         IN_L1 },     { EVC_BTN_TR,         IN_R1 },
 	{ EVC_BTN_TL2,        IN_L2 },     { EVC_BTN_TR2,        IN_R2 },
 	{ EVC_BTN_SELECT,     IN_SELECT }, { EVC_BTN_START,      IN_START },

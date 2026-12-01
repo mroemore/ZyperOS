@@ -6,9 +6,10 @@ its ID pin, and no HDMI port, no camera, no PCIe and no second radio. ZyperOS's
 port is `plastron/buildroot/board/rg35xxsp/`; the port's design, the card and
 the decisions are `docs/superpowers/specs/2026-11-30-rg35xxsp-port-design.md`.
 
-This page is about one thing: the time between the power press and ZyperOS's
-first frame, the 2.2 s gate the design sets for it, how each segment is read,
-and what this port's kernel and bootloader leave out to get there.
+This page is about the port's own facts: the time between the power press and
+ZyperOS's first frame, the 2.2 s gate the design sets for it, how each segment
+is read, what this port's kernel and bootloader leave out to get there, and -
+in "The face buttons' codes" - the one board mapping the port corrects.
 
 ## The budget
 
@@ -146,6 +147,32 @@ the date and the card's build in the sentence under it.
 | The bootloader's config | `board/rg35xxsp/u-boot/`, `board/rg35xxsp/boot-prelude.cmd`, `board/rg35xxsp/boot-slot.cmd`, `board/rg35xxsp/bootloader/` |
 | The probe | `board/rg35xxsp/probe/` (README, `firstframe.c`), `package/rg35xxsp-rootswitch` (the option) |
 | The card's own check | `make -C plastron rg35xxsp`, and `board/rg35xxsp/post-image.sh` |
+
+## The face buttons' codes
+
+The caps decide what a button is, not the pads' names in the device tree. The
+SP's tree inherits the vendor tree's names for two face pads, and those two
+are the caps the other way round: the pad called "GPIO BTN-X" (PA3) sits under
+the cap printed **Y**, and "GPIO BTN-Y" (PA2) under the cap printed **X**. The
+tree's `linux,code` values used to follow those names, so the cap printed X
+sent BTN_WEST (0x134) and anything reading the kernel's codes straight - Diatom
+and every game behind it, not only the launcher - had X and Y exchanged. The
+launcher answered the caps only because its table carried the swap instead
+(commit f370d324), which left the codes wrong for everything else.
+`board/rg35xxsp/dts` now gives the cap printed X BTN_NORTH (0x133) and the one
+printed Y BTN_WEST (0x134) - the Linux positions, the pairing the R36S's table
+has - and the launcher's table (`src/device/rg35xxsp_input.h`) follows the
+codes again. The pad names stay as the vendor tree has them, since they name
+the pad and not the cap.
+
+That the names, not the caps, were the wrong ones is what the unit's presses
+and ROCKNIX's own front end say. ROCKNIX's tree is where this joypad node came
+from, and both its `es_input.cfg` and its RetroArch `H700 Gamepad` profile
+(vendor 0x484b, product 0x14df: this joypad's ids) call the pad's BTN_WEST
+button, the fourth of its keys in code order, **X**, and BTN_NORTH, the third,
+**Y** - the same two answers as the launcher's table after f370d324. Anbernic's
+A and B names disagree with their codes the same way, and there the caps are
+what the launcher follows too.
 
 ## The card's cores
 
