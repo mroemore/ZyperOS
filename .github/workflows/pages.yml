@@ -14,7 +14,18 @@
 # list, and the installers, packs, sources and SHA256SUMS add the rest - so
 # it said 873 the day only 150 cards had been written. The installer
 # downloads the same images, so this counts every card written either way.
-# Read again every hour and at each release.
+# A test card's image (tools/test-card.sh, a release tagged test/v<version>)
+# is left out: it is no release, and its few testers download each card of a
+# series again. Read again every hour, from main.
+#
+# Not at each release: a release event runs this file as the release's
+# tagged commit has it, on the tag, and the github-pages environment deploys
+# from main alone ("Tag ... is not allowed to deploy to github-pages due to
+# environment protection rules"). Every run a release started failed so
+# (brick-kit-1, cores-2026-11-16, test/v1.1.1-memtest.2), and a ZyperOS
+# release starts none: the Release workflow publishes it with the job's
+# token, whose events start no workflow. The hourly run is the one that
+# works.
 name: Pages
 
 on:
@@ -23,8 +34,6 @@ on:
     paths:
       - .github/workflows/pages.yml
       - config/devices
-  release:
-    types: [published]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -76,8 +85,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Every release but a test card's (tagged test/v<version>)
           gh api --paginate "repos/${{ github.repository }}/releases" \
-            --jq '.[].assets[] | "\(.name) \(.download_count)"' > "$RUNNER_TEMP/assets"
+            --jq '.[] | select(.tag_name | startswith("test/") | not) | .assets[] | "\(.name) \(.download_count)"' > "$RUNNER_TEMP/assets"
           # Each released device's images, every version
           n=$(for d in $(sh tools/release-devices.sh list); do
                 awk -v d="$d" '$1 ~ ("^ZyperOS-v.*-" d "\\.img\\.xz$") { print $2 }' "$RUNNER_TEMP/assets"

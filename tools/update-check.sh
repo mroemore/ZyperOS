@@ -11,7 +11,12 @@
 #   changed pack are all refused; the switch keeps the launcher's state; the
 #   step back and forward; a version that does not start goes back by itself;
 #   a switch cut between its renames is finished; a release that needs a
-#   newer system image says so.
+#   newer system image says so; the update channel: Test picks the newest
+#   release candidate from a GitHub release list (never a test card, a draft
+#   or a kit), Stable the latest release, and back on Stable nothing steps
+#   back and a staged candidate goes; on Stable a candidate is never
+#   installed, also with a restart before the next look or a switch during
+#   its download.
 #
 # Needs OpenSSL 3 or newer (Ed25519 signing) and the libcrypto, libcurl and
 # zlib the program links; skips without them.
@@ -515,6 +520,200 @@ head -c 3000000 /dev/zero > "$SL/zero4"
 cmp -s "$SL/card4" "$SL/zero4" && ok "parts: no root B named, no slots: partition 4 untouched" ||
 	bad "parts: no root B named, and partition 4 was written"
 unset ZYPEROS_UPDATE_CMDLINE ZYPEROS_UPDATE_BOOT ZYPEROS_UPDATE_CARD
+
+# --- the update channel (docs/updates.md, "Channels") --------------------------
+# A GitHub-shaped tree: releases/latest/download/ is the latest stable
+# release (0.2.0), releases/download/<tag>/ each release's own files, and a
+# release list as GitHub's API answers it. 0.3.0-rc.10 is the newest release
+# candidate; rc.9 comes first in the list, so only the version says which is
+# newer (by bytes, "rc.10" sorts before "rc.9"). The test card, the draft,
+# the kit and the candidate without this device's list all name a newer
+# version and are passed by.
+printf 'version 0.1.0\nupdate 1\n' > "$T/system"
+GH=$T/gh/releases
+mkdir -p "$GH/latest/download" "$GH/download/v0.2.0" "$GH/download/v0.3.0-rc.10"
+# Only the folder's list and pack: rel2's system list was made a folder's above
+for d in "$GH/latest/download" "$GH/download/v0.2.0"; do
+	cp "$T/rel2/ZyperOS-pixel2-update.txt" "$PACK2" "$d/"
+done
+mkrel "$T/r3" 0.3.0-rc.10
+noise 310000 "$T/r3/ZyperOS/zyperos.elf"
+words 2500 "$T/r3/ZyperOS/cores/c_libretro.so"
+pack "$T/r3" 0.3.0-rc.10 "$GH/download/v0.3.0-rc.10" || bad "packing the release candidate"
+asset() { printf '{"name": "%s", "size": 1, "uploader": {"login": "x", "id": 1}}' "$1"; }
+rel() { # rel TAG DRAFT PRERELEASE ASSET...
+	tag=$1 draft=$2 pre=$3
+	shift 3
+	printf '{"url": "https://api.github.com/x", "id": 1, "author": {"login": "x", "site_admin": false},\n'
+	printf ' "tag_name": "%s", "name": "ZyperOS \\"%s\\"", "draft": %s, "prerelease": %s,\n' "$tag" "$tag" "$draft" "$pre"
+	printf ' "body": "Line one\\nwith \\"quotes\\", a \\\\ and \\u00e9", "reactions": null, "assets": ['
+	first=1
+	for a in "$@"; do [ $first = 1 ] || printf ', '; first=0; asset "$a"; done
+	printf ']}'
+}
+U=ZyperOS-pixel2-update.txt
+{
+	printf '[\n'
+	rel test/v0.9.0-memtest.1 false true "$U"; printf ',\n'
+	rel v0.9.0-rc.1 true true "$U"; printf ',\n'
+	rel v0.9.0-kit.1 false true "$U"; printf ',\n'
+	rel v0.3.1-rc.1 false true ZyperOS-brick-update.txt SHA256SUMS; printf ',\n'
+	rel v0.3.0-rc.9 false true "$U"; printf ',\n'
+	rel v0.3.0-rc.10 false true "$U" SHA256SUMS; printf ',\n'
+	rel cores-2026-11-16 false true "$U"; printf ',\n'
+	rel v0.2.0 false false "$U"; printf ',\n'
+	rel v0.1.0 false false "$U"
+	printf '\n]\n'
+} > "$T/releases.json"
+GHSRC="file://$GH/latest/download/"
+test_run() { run "$@" --source "$GHSRC" --releases "file://$T/releases.json"; }
+log_has() { grep -q "$1" "$CARD/.userdata/pixel2/update/log"; }
+
+newcard
+test_run check --channel test
+expect "test channel: the newest release candidate over an older stable release" "$?:$(state):$(field version):$(field channel)" "0:available:0.3.0-rc.10:test"
+log_has 'test channel: v0.3.0-rc.10 (the newest stable release: v0.2.0)' && ok "  ...said in the log, by its tag" || bad "  ...not in the log"
+expect "  ...the channel kept for the next look" "$(cat "$CARD/.userdata/pixel2/update/channel")" "test"
+log_has 'memtest\|v0.9.0' && bad "  ...a test card, a draft or a kit was named" || ok "  ...no test card, draft or kit taken"
+test_run check
+expect "stable channel: the latest release, as before" "$?:$(state):$(field version):$(field channel)" "0:available:0.2.0:"
+test_run download --channel test
+expect "test channel: Download looks again on Test, then stages the candidate" "$?:$(state):$(field version)" "0:ready:0.3.0-rc.10"
+same_tree "$CARD/ZyperOS.next" "$T/r3/ZyperOS" && ok "  ...from its own release's pack" || bad "  ...the staged folder is not the candidate"
+test_run check --channel stable
+expect "back to Stable: the staged test build goes" "$(state):$(field version)" "available:0.2.0"
+[ -d "$CARD/ZyperOS.next" ] && bad "  ...ZyperOS.next is left, and the next start would install it" || ok "  ...nothing staged for the next start"
+log_has 'the staged test build 0.3.0-rc.10 goes' && ok "  ...said in the log" || bad "  ...not in the log"
+
+# Back on Stable and a restart before the next look (that look waits while a
+# download runs): the launcher's copy of the setting (update/update_channel)
+# says stable at once, and the candidate never goes in
+CH=$CARD/.userdata/pixel2/update/update_channel
+setch() { mkdir -p "${CH%/*}" && echo "$1" > "$CH"; }
+newcard
+setch test
+test_run download --channel test > /dev/null
+expect "test channel: the candidate staged and ready" "$(state):$(cat "$CARD/ZyperOS.next/.ready" 2>/dev/null)" "ready:0.3.0-rc.10"
+setch stable
+apply
+expect "back to Stable, restarted before a look: the switch does not install the candidate" "$(cat "$CARD/ZyperOS/VERSION")" "0.1.0"
+[ -d "$CARD/ZyperOS.next" ] && bad "  ...ZyperOS.next is left" || ok "  ...and removes it"
+[ -e "$CARD/.userdata/pixel2/update/status" ] && bad "  ...its 'ready' status is left" || ok "  ...and its 'ready' status"
+log_has 'the staged update 0.3.0-rc.10 is a test build and Update Channel is Stable: removed' &&
+	ok "  ...said in the log" || bad "  ...not in the log"
+# A download that starts on Test after the copy says stable is refused
+newcard
+setch stable
+test_run download --channel test
+expect "back to Stable: a download on Test is refused" "$?:$(state)" "2:error"
+[ -d "$CARD/ZyperOS.next" ] && bad "  ...something is staged" || ok "  ...nothing staged"
+# Back on Stable while the candidate downloads: a server that changes the
+# copy to stable when the pack is asked for, as the launcher does when the
+# player picks Stable then. No .ready, nothing staged.
+cat > "$T/switch-serve.py" <<'PY'
+import http.server, os, sys
+root, switch, portfile = sys.argv[1:4]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = os.path.join(root, os.path.basename(self.path))
+        if not os.path.isfile(path):
+            self.send_error(404); return
+        if path.endswith('.zpk'):
+            with open(switch, 'w') as f: f.write('stable\n')
+        data = open(path, 'rb').read()
+        rng = self.headers.get('Range', '')
+        if rng.startswith('bytes='):
+            a, b = rng[6:].split('-')
+            a, b = int(a), int(b) if b else len(data) - 1
+            self.send_response(206)
+            self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, b, len(data)))
+            data = data[a:b + 1]
+        else:
+            self.send_response(200)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(('127.0.0.1', 0), H)
+open(portfile + '.tmp', 'w').write(str(s.server_address[1]))
+os.rename(portfile + '.tmp', portfile)
+s.serve_forever()
+PY
+newcard
+setch test
+rm -f "$T/port"
+python3 "$T/switch-serve.py" "$GH/download/v0.3.0-rc.10" "$CH" "$T/port" &
+srv=$!
+i=0
+while [ ! -s "$T/port" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+run download --channel test --source "http://127.0.0.1:$(cat "$T/port" 2>/dev/null)/"
+rc=$?
+kill $srv 2> /dev/null
+wait $srv 2> /dev/null
+expect "back to Stable while the candidate downloads: refused at the end" "$rc:$(state):$(cat "$CH")" "2:error:stable"
+[ -d "$CARD/ZyperOS.next" ] && bad "  ...ZyperOS.next is left" || ok "  ...no .ready, nothing staged"
+grep -q '0.3.0-rc.10 is a test build and Update Channel is Stable' "$CARD/.userdata/pixel2/update/status" &&
+	ok "  ...the status says why" || bad "  ...the status does not say why"
+
+# Installed, then back to Stable: no step back to the older stable release
+newcard
+setch test
+test_run download --channel test > /dev/null
+apply
+rm -f "$CARD/ZyperOS/.trial"
+expect "test channel: the candidate installed (the copy of the setting says test)" "$(cat "$CARD/ZyperOS/VERSION")" "0.3.0-rc.10"
+test_run check --channel test
+expect "  ...and it is the newest on Test" "$?:$(state)" "1:uptodate"
+test_run check --channel stable
+expect "back to Stable on a newer candidate: up to date, no step back to 0.2.0" "$?:$(state):$(field installed):$(field version)" "1:uptodate:0.3.0-rc.10:0.2.0"
+test_run download --channel stable
+expect "  ...and Download installs nothing" "$?:$(state)" "1:uptodate"
+[ -d "$CARD/ZyperOS.next" ] && bad "  ...0.2.0 was staged" || ok "  ...nothing staged"
+
+# A stable release newer than the newest candidate: Test offers it
+{
+	printf '['
+	rel v0.2.0-rc.3 false true "$U"; printf ','
+	rel v0.2.0 false false "$U"
+	printf ']'
+} > "$T/releases2.json"
+newcard
+run check --channel test --source "$GHSRC" --releases "file://$T/releases2.json"
+expect "test channel: a stable release newer than every candidate is offered" "$?:$(state):$(field version)" "0:available:0.2.0"
+# No list to read (GitHub's limit, no network to its API): Test still
+# offers the stable release, and the log says why
+newcard
+run check --channel test --source "$GHSRC" --releases "file://$T/no-such-list.json"
+expect "test channel: no release list, the latest stable release" "$?:$(state):$(field version)" "0:available:0.2.0"
+log_has 'cannot read the release list' && ok "  ...said in the log" || bad "  ...not in the log"
+printf '[{"tag_name": "v0.3.0-rc.10", "draft": false, "prerelease": true, "assets": [{"name": "%s"}' "$U" > "$T/cut.json"
+newcard
+run check --channel test --source "$GHSRC" --releases "file://$T/cut.json"
+expect "test channel: a list cut short is no list" "$?:$(state):$(field version)" "0:available:0.2.0"
+# Over the cable the computer's files are what there is, on either channel
+newcard
+mkdir -p "$CABLE"
+cp "$T/rel2/ZyperOS-pixel2-update.txt" "$PACK2" "$CABLE/"
+run check --channel test --source "file://$CABLE/" --releases "file://$T/releases.json"
+expect "test channel over the cable: the cable's release" "$?:$(state):$(field version)" "0:available:0.2.0"
+[ -e "$CARD/.userdata/pixel2/update/channel" ] && bad "  ...the cable's look changed the channel kept" || ok "  ...and the channel kept is not the cable's to change"
+
+# A card with slots: a candidate's system waiting in the other slot does not
+# start once the handheld is back on Stable
+slots_env
+printf 'slot=b\ntrial=1\ntry=0\nfell=-\na=0.1.0\nb=0.3.0-rc.10\n' > "$SL/boot/bootstate.txt"
+echo "root=/dev/vda2 zyperos.slot=a zyperos.trial=0" > "$SL/cmdline"
+newcard
+mkdir -p "$CARD/.userdata/pixel2/update"
+echo test > "$CARD/.userdata/pixel2/update/channel"
+test_run check --channel stable > /dev/null
+expect "back to Stable with slots: the running slot starts next, the candidate's slot holds none" \
+	"$(bootstate slot):$(bootstate trial):$(bootstate b):$(bootstate a)" "a:0:-:0.1.0"
+printf 'slot=b\ntrial=1\ntry=0\nfell=-\na=0.1.0\nb=0.2.0\n' > "$SL/boot/bootstate.txt"
+echo test > "$CARD/.userdata/pixel2/update/channel"
+test_run check --channel stable > /dev/null
+expect "  ...a stable system waiting there still starts" "$(bootstate slot):$(bootstate trial):$(bootstate b)" "b:1:0.2.0"
+unset ZYPEROS_UPDATE_CMDLINE ZYPEROS_UPDATE_BOOT ZYPEROS_UPDATE_PART2 ZYPEROS_UPDATE_PART4
 
 # --- the device, as the image names it ----------------------------------------
 # No --device: the system file's device line, and pixel2 where it has none

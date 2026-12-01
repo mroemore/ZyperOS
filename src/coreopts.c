@@ -186,6 +186,41 @@ int coreopt_nth(const coreopt *set, int n, const char *tag, int want, const char
 	return 0;
 }
 
+/* `t`'s entry for `tag`'s option `opt`, or NULL */
+static const char *find(const dev_default *t, const char *tag, const char *opt)
+{
+	size_t tl = strlen(tag);
+
+	for (; t && t->key; t++) {
+		const char *rest = t->key + strlen(PREFIX);
+
+		if (!strncmp(rest, tag, tl) && rest[tl] == '.' && !strcmp(rest + tl + 1, opt))
+			return t->value;
+	}
+	return NULL;
+}
+
+const char *coreopt_default(const dev_default *dev, const char *tag, const char *opt)
+{
+	const char *v = NULL;
+
+	if (!opt) return NULL;
+	/* What coreopt_nth sends last wins: the tag's own over every system's,
+	 * and coreopt_defaults put the device's in before every device's */
+	if (tag && tag[0]) v = find(dev, tag, opt);
+	if (!v && tag && tag[0]) v = find(SHARED, tag, opt);
+	if (!v) v = find(dev, "", opt);
+	if (!v) v = find(SHARED, "", opt);
+	return v;
+}
+
+bool coreopt_at_default(const char *zyperos, const char *core, const char *value)
+{
+	const char *d = zyperos ? zyperos : core;
+
+	return d && value && !strcmp(value, d);
+}
+
 /* `t`'s rows taken out of `lib` where they still hold the value `t` gives */
 static void take_out(db *lib, const dev_default *t)
 {

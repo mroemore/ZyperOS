@@ -13,6 +13,7 @@
  * --device pixel2, --device brick. */
 #include "profile.h"
 #include "brick_input.h"
+#include "pixel2_input.h"
 
 /* The Brick's controls (brick_buttons.h: F1 and F2 for brightness), drawn as
  * the borrowed handheld prints them, the Pixel 2's: SELECT and START round
@@ -43,6 +44,8 @@ static const dev_button desktop_buttons[] = {
 const device_profile device_profile_desktop = {
 	.id = "desktop",
 	.name = "Desktop",
+	/* As the Pixel 2 it stands in for in the shots and desk mode */
+	.short_name = "Pixel 2",
 	/* The Pixel 2's, as the host's About shots always showed */
 	.kernel = { "ROCKNIX", "Pixel 2" },
 	.userdata = "brick",
@@ -53,8 +56,14 @@ const device_profile device_profile_desktop = {
 		.aspect_w = 4, .aspect_h = 3,
 		.still = false,
 	},
-	.chords = { .bright = DEV_BRIGHT_KEYS },
+	/* The Brick's (Home too) but its LEDs' (L2+R2, Side Lights): the host
+	 * has none */
+	.chords = { .bright = DEV_BRIGHT_KEYS, .home_chord = true },
 	.input = BRICK_INPUT,
+	/* The Pixel 2's pad for your PICO-8's line, as every launcher wrote it
+	 * before a profile named its pad: the host's menus over a cart are the
+	 * Pixel 2's in the checks (check-pico8-keys) */
+	.sdl_pad = PIXEL2_SDL_PAD,
 	.buttons = desktop_buttons,
 	.n_buttons = (int)(sizeof desktop_buttons / sizeof desktop_buttons[0]),
 	.model = &td_model_pixel2,

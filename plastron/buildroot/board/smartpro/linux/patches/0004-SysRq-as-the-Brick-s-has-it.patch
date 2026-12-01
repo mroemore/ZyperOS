@@ -1,0 +1,21 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] SysRq, as the Brick's has it.
+ board/brick/linux/patches/0049 put MAGIC_SYSRQ back in brick_defconfig, for
+ the launcher's watchdog restart (/proc/sysrq-trigger), but
+ smartpro_defconfig (0001 here) is a copy made before it. The same change,
+ here
+
+---
+diff --git a/arch/arm64/configs/smartpro_defconfig b/arch/arm64/configs/smartpro_defconfig
+index ec2252c..aa66d6a 100644
+--- a/arch/arm64/configs/smartpro_defconfig
++++ b/arch/arm64/configs/smartpro_defconfig
+@@ -276,6 +276,7 @@ CONFIG_PRINTK_TIME=y
+ CONFIG_MESSAGE_LOGLEVEL_DEFAULT=7
+ CONFIG_DEBUG_INFO=y
+ CONFIG_DEBUG_FS=y
++CONFIG_MAGIC_SYSRQ=y
+ # CONFIG_SCHED_DEBUG is not set
+ # CONFIG_DEBUG_PREEMPT is not set
+ CONFIG_STACKTRACE=y

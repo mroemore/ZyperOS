@@ -925,7 +925,7 @@ ja = 振る
 it = Scuoti
 
 [controls.home]
-note = What MENU+START, held a second, does on the Pixel 2: whatever runs ends and the home screen comes back (tools/zyhome.c). Short: a Controls row's value, beside the wide MENU+START.
+note = What MENU+START, held a second, does where zyhome runs (the Pixel 2, the Brick, the R36S): whatever runs ends and the home screen comes back (tools/zyhome.c). Short: a Controls row's value, beside the wide MENU+START.
 en = Home Screen
 zh-Hans = 主屏幕
 es = Inicio

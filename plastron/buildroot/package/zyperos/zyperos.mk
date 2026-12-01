@@ -63,7 +63,8 @@ endef
 #
 # device-programs is the launcher, MP4 and the device's helpers
 # (mk/cross.mk, config/device/<id>.mk's ZYDEV_HELPERS): on the Brick btplayer
-# (tools/btplayer.c, a headset's keys and volume for MP4); on the Pixel 2
+# (tools/btplayer.c, a headset's keys and volume for MP4), zyhome
+# (MENU+START home), p2d, portkeys and p8fx.so; on the Pixel 2
 # portkeys, System Update (update/), zyhome (MENU+START home), p2d (NES
 # Player 2's server, src/p2d/; zlib, which it links, is in the dependencies
 # above) and p8fx.so (your PICO-8's Shader and Border, src/p8fx/, a library

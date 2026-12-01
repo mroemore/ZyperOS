@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 #
-# PortMaster's per-system file for ZyperOS on the GKD Pixel 2. A port script
+# PortMaster's per-system file for ZyperOS, on every handheld. A port script
 # sources mod_${CFW_NAME}.txt after control.txt, when there is one, for the
 # lines a system needs that the others do not. launch.sh copies it in beside
 # control.txt before each port, as it does that file.

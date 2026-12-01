@@ -89,14 +89,15 @@ bool wifi_forget(const char *ssid);
  *                               wpa_supplicant.conf; false if it could not
  *                               even ask. Some forks of wpa_cli, no wait.
  *   wifi_join_temp_poll(ip, n)  1 once it is joined and has an address in
- *                               `ip` (a new lease asked for as it joins),
+ *                               `ip` (the system's DHCP client asks for a
+ *                               lease as it joins: wifi.c's wifi_status),
  *                               0 not yet, -1 when no join is asked. A fork
  *                               of wpa_cli: a caller keeps its own clock.
  *   wifi_join_temp_end()        the network removed, every saved one enabled
- *                               again and joined as the supplicant picks, a
- *                               new lease for it, and the supplicant down if
- *                               it was down before. Some forks; the lease
- *                               comes after.
+ *                               again and joined as the supplicant picks
+ *                               (a lease for it as it joins), and the
+ *                               supplicant down if it was down before. Some
+ *                               forks; the lease comes after.
  *
  * No-ops returning failure on the host build. */
 bool wifi_join_temp(const char *ssid, const char *psk);

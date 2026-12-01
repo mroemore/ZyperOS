@@ -332,7 +332,7 @@ def v110(card, cache=ART_CACHE):
     # the player adds as empty stand-ins, so the shelf has it as on the card
     p8 = card / 'ZyperOS/pico8'
     p8.mkdir(parents=True, exist_ok=True)
-    shutil.copy(ROOT / 'sd/pixel2/PICO-8.sh', p8 / 'PICO-8.sh')
+    shutil.copy(ROOT / 'sd/zyperos/PICO-8.sh', p8 / 'PICO-8.sh')
     for art in ('cover-light.png', 'cover-dark.png', 'icon.png'):
         shutil.copy(ROOT / 'res/pico8' / art, p8 / art)
     bios = card / 'Bios/PICO-8'

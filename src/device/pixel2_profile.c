@@ -39,6 +39,7 @@ static const char *const pixel2_zones[] = { "soc-thermal", "gpu-thermal", NULL }
 const device_profile device_profile_pixel2 = {
 	.id = "pixel2",
 	.name = "GKD Pixel 2",
+	.short_name = "Pixel 2",
 	/* ROCKNIX's RK3326 patches, its Pixel 2 device tree */
 	.kernel = { "ROCKNIX", "Pixel 2" },
 	.userdata = "pixel2",
@@ -57,6 +58,7 @@ const device_profile device_profile_pixel2 = {
 		.battery_chord = true,
 	},
 	.input = PIXEL2_INPUT,
+	.sdl_pad = PIXEL2_SDL_PAD,
 	.buttons = pixel2_buttons,
 	.n_buttons = (int)(sizeof pixel2_buttons / sizeof pixel2_buttons[0]),
 	.model = &td_model_pixel2,
@@ -67,6 +69,8 @@ const device_profile device_profile_pixel2 = {
 	.speaker_mono = true,
 	.rumble = true,   /* PWM0, the joypad's force feedback (diatom/port/rumble_evdev.c) */
 	.player2 = true,
+	.link_wifi = true,
+	.link_cable = true,
 	.usb_shared_port = true,
 	.screen_colors = true,
 	.wifi = DEV_WIFI_ADAPTER,

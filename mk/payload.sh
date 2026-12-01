@@ -10,9 +10,9 @@
 # BTPLAYER_ELF only for a device with Bluetooth: tools/btplayer.c, which
 # plastron's /etc/init.d/bluetooth runs from the card.
 #
-# P2D_ELF for the Pixel 2, and needed there: p2d (src/p2d/), NES Player 2's
-# server, which the launcher starts from beside itself on the card. The
-# Pixel 2 offers Player 2 in an NES game's menu, and without p2d the row
+# P2D_ELF for the Pixel 2 and the Brick, and needed there: p2d (src/p2d/),
+# NES Player 2's server, which the launcher starts from beside itself on the
+# card. Both offer Player 2 in an NES game's menu, and without p2d the row
 # would start nothing but an error.
 #
 # P8FX_SO for the Pixel 2, and needed there too: p8fx.so (src/p8fx/), the
@@ -75,8 +75,8 @@ mkdir -p "$P/system-icons" "$P/cores" "$P/res/web" \
 cp "$ZYPEROS_ELF" "$P/zyperos.elf"
 cp "$MP4D_ELF" "$P/mp4d"                  # the audio player's engine; MP4 cannot play without it
 [ -n "$BTPLAYER_ELF" ] && cp "$BTPLAYER_ELF" "$P/btplayer"   # a headset's keys and volume
-[ -n "${PORTKEYS_ELF:-}" ] && cp "$PORTKEYS_ELF" "$P/portkeys" # the volume keys during a port (Pixel 2)
-[ -n "${ZYHOME_ELF:-}" ] && cp "$ZYHOME_ELF" "$P/zyhome"     # MENU+START, back to the home (Pixel 2)
+[ -n "${PORTKEYS_ELF:-}" ] && cp "$PORTKEYS_ELF" "$P/portkeys" # the volume keys during a port
+[ -n "${ZYHOME_ELF:-}" ] && cp "$ZYHOME_ELF" "$P/zyhome"     # MENU+START, back to the home (src/device/<id>_build.c)
 [ -n "${UPDATE_ELF:-}" ] && cp "$UPDATE_ELF" "$P/zyperos-update"  # System Update (update/, docs/updates.md)
 # NES Player 2's server, where the launcher looks for it: beside itself, at
 # P_ROOT/p2d (src/main.c's p2_setup). It serves the page from res/web/play,
@@ -103,6 +103,8 @@ fi
 # down reads it to create the ROM folders. Both run on the host, before any
 # database exists.
 cp "$SYSCFG" "$P/systems.cfg"
+# Which core options Core Settings shows (empty / absent = all); src/coreopt_defs.c
+cp "$ROOT/config/coreopts-show.cfg" "$P/coreopts-show.cfg"
 cp "$ROOT/res/system-icons/"*.png "$P/system-icons/" # pixel home atlases and stills
 cp "$ROOT/res/fonts/menu.ttf" "$P/"       # the UI face, and the in-game menu's
 cp "$ROOT/res/fonts/title.ttf" "$P/"      # its SemiBold, the title role's, found beside it
@@ -121,6 +123,11 @@ for v in "$ROOT"/res/sounds/*/; do
 	mkdir -p "$P/res/sounds/$v"
 	cp "$ROOT/res/sounds/$v/"*.wav "$P/res/sounds/$v/"
 done
+# Zyper's loading loop over a paused game while a resume loads (src/loadstate.h,
+# DESIGN.md 11.73): Salt & Pepper's frames, which everything over a paused
+# game is drawn in, whatever the theme. plastron's splash has its own.
+mkdir -p "$P/res/loading"
+cp "$ROOT/res/loading/"zyper-*.png "$P/res/loading/"
 # Menu music for a card with none of its own in Menu Music (src/bgm.h): ZyperOS's few
 # free tracks, credited in THIRD-PARTY-LICENSES.md, which goes to Licenses/
 # below. The OGGs only, so a .DS_Store left in the folder does not ship;
@@ -281,17 +288,22 @@ chmod +x "$P/launch.sh" "$P/zyperos.elf" "$P/diatom" "$P/mp4d"
 # before each port, and the installer the shelf runs when PortMaster is not on
 # the card (src/pminstall.h), with its entry's covers and its page's icon
 # (the system art's, res/system-art/original/utility). The devices that
-# run ports (the Pixel 2: HAS_PORTS in its device.sh).
+# run ports (the Pixel 2 and the Brick: HAS_PORTS in their device.sh), each
+# with its own facts for control.txt (sd/<device>/portmaster.txt), which
+# control.txt sources from here.
 if has_helper ports; then
+	[ -f "$ROOT/sd/$DEVICE/portmaster.txt" ] ||
+		{ echo "payload: $DEVICE runs ports and has no sd/$DEVICE/portmaster.txt for PortMaster" >&2; exit 1; }
 	mkdir -p "$P/portmaster"
 	cp "$ROOT/res/portmaster/control.txt" "$ROOT/res/portmaster/libgl_ZyperOS.txt" \
 	   "$ROOT/res/portmaster/mod_ZyperOS.txt" "$ROOT/res/portmaster/pm-install.py" \
 	   "$ROOT/res/portmaster/cover-light.png" "$ROOT/res/portmaster/cover-dark.png" \
 	   "$ROOT/res/portmaster/icon.png" "$P/portmaster/"
+	cp "$ROOT/sd/$DEVICE/portmaster.txt" "$P/portmaster/device.txt"
 	# OpenBOR, the OpenBOR shelf's program (mk/build-openbor.sh), beside the
-	# script its "run:" names (mk/card-scripts.sh put it there). The Pixel 2
-	# only, as its ports are: only its device.sh has launch.sh run a shelf's
-	# script.
+	# script its "run:" names (mk/card-scripts.sh put it there), on every
+	# device whose device.sh has launch.sh run a shelf's script. One aarch64
+	# build on SDL2 for both: it links only what both systems have.
 	[ -f "$VENDOR_DIR/openbor/OpenBOR" ] ||
 		{ echo "payload: no OpenBOR in vendor/; run mk/build-openbor.sh" >&2; exit 1; }
 	mkdir -p "$P/openbor"

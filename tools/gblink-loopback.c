@@ -28,13 +28,16 @@
  * Exit 0 when every phase holds. make check-gblink runs it once
  * tools/gblink-core.sh has built the core for the computer (the release
  * does not), and skips without it. */
+#include <arpa/inet.h>
 #include <dlfcn.h>
+#include <netinet/in.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -234,6 +237,36 @@ static int side(const char *core, bool server, long long t0, long long unload_ms
 	}
 }
 
+/* A game port free on 127.0.0.1 now, for this run's server: one of the 21
+ * Gambatte offers (56400 to 56420, its option's values), tried from a
+ * random one on. Gambatte's server listens on the port it is given and
+ * says none back, so it is found first. Two runs at once (two worktrees'
+ * gates) do not share one: with 56400 for both, one run's client met the
+ * other's server. */
+static const char *free_port(void)
+{
+	static char port[8] = "56400";
+	int first = (int)(getpid() % 21), i;
+
+	for (i = 0; i < 21; i++) {
+		struct sockaddr_in a;
+		int p = 56400 + (first + i) % 21, s = socket(AF_INET, SOCK_STREAM, 0), ok;
+
+		if (s < 0) break;
+		memset(&a, 0, sizeof a);
+		a.sin_family = AF_INET;
+		a.sin_port = htons((unsigned short)p);
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		ok = bind(s, (struct sockaddr *)&a, sizeof a) == 0;
+		close(s);
+		if (ok) {
+			snprintf(port, sizeof port, "%d", p);
+			break;
+		}
+	}
+	return port;
+}
+
 int main(int argc, char **argv)
 {
 	static const char *digits[12] = { "1", "2", "7", "0", "0", "0", "0", "0", "0", "0", "0", "1" };
@@ -247,7 +280,7 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	g_opts[g_nopts][0] = "gambatte_gb_link_network_port"; g_opts[g_nopts++][1] = "56400";
+	g_opts[g_nopts][0] = "gambatte_gb_link_network_port"; g_opts[g_nopts++][1] = free_port();
 	for (i = 0; i < 12; i++) {
 		snprintf(keys[i], sizeof keys[i], "gambatte_gb_link_network_server_ip_%d", i + 1);
 		g_opts[g_nopts][0] = keys[i];

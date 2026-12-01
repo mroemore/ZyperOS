@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] sunxi-mmc: the host's recovery after a data error, as TrimUI's
+ kernel has it (Allwinner's v3.53, 2021-05-31, where this tree has v3.48).
+ Before the stop command that follows a data error, and before the stop of
+ a request it retries, the host is reset: its registers saved, its bus
+ clock gated off and on, its registers put back and the card's clock
+ updated. Before, the stop went out on a host still in the failed
+ transfer's state. A retry that finds no card resets the host the same way
+ before it gives up. The A133's SMHC version is taken as v5.3 or later, not
+ exactly v5.3, for the DMA descriptors' address shift. Found by TrimUI's
+ kernel's strings and code (the Smart Pro's 1.1.1): its retry give-up
+ keeps the clock as it was, it has no CMD11 timeout and no recovery of a
+ card busy too long, so neither has this
+
+---
+--- a/drivers/mmc/host/sunxi-mmc.c
++++ b/drivers/mmc/host/sunxi-mmc.c
+@@ -442,7 +442,7 @@
+ 
+ 	if (!(ri & SDXC_COMMAND_DONE) || (ri & SDXC_INTERRUPT_ERROR_BIT)) {
+ 		dev_err(mmc_dev(host->mmc),
+-			"send  manual stop command failed\n");
++			"send  manual stop command failed %x\n", (unsigned int)(ri & SDXC_INTERRUPT_ERROR_BIT));
+ 		if (req->stop)
+ 			req->stop->resp[0] = -ETIMEDOUT;
+ 	} else {
+@@ -852,7 +852,26 @@
+ 
+ 	if (mrq_stop) {
+ 		dev_err(mmc_dev(mmc), "data error, sending stop command\n");
++		/***reset host***/
++		spin_lock_irqsave(&host->lock, iflags);
++		sunxi_mmc_regs_save(host);
++		spin_unlock_irqrestore(&host->lock, iflags);
++		/**if gating/reset protect itself,so no lock use host->lock**/
++		sunxi_mmc_bus_clk_en(host, 0);
++		sunxi_mmc_bus_clk_en(host, 1);
++		sunxi_mmc_regs_restore(host);
++		dev_dbg(mmc_dev(host->mmc),
++			"no device retry:host reset and reg recover ok\n");
+ 
++		/***use sunxi_mmc_oclk_en  to update clk***/
++		rval = host->sunxi_mmc_oclk_en(host, 1);
++		dev_err(mmc_dev(host->mmc),
++		"stop:recover\n");
++		if (rval) {
++			dev_err(mmc_dev(mmc), "retry:update clk failed %s %d\n",
++					__func__, __LINE__);
++		}
++
+ 		/*
+ 		 * We will never have more than one outstanding request,
+ 		 * and we do not complete the request until after
+@@ -901,16 +920,58 @@
+ 		struct mmc_data *data = mrq_retry->data;
+ 		cmd = (mrq_retry->sbc && !host->sunxi_mmc_opacmd23) ? mrq_retry->sbc : mrq_retry->cmd;
+ 
+-		dev_info(mmc_dev(host->mmc), "*****retry:start*****\n");
++		dev_info(mmc_dev(host->mmc), "retry:start\n");
+ 
+ 		/***Recover device state and stop host state machine****/
+-		if (data)
++		if (data) {
++			dev_err(mmc_dev(mmc), "retry:stop\n");
++			/***reset host***/
++			spin_lock_irqsave(&host->lock, iflags);
++			sunxi_mmc_regs_save(host);
++			spin_unlock_irqrestore(&host->lock, iflags);
++			/**if gating/reset protect itself,so no lock use host->lock**/
++			sunxi_mmc_bus_clk_en(host, 0);
++			sunxi_mmc_bus_clk_en(host, 1);
++			sunxi_mmc_regs_restore(host);
++			dev_dbg(mmc_dev(host->mmc),
++			"no device retry:host reset and reg recover ok\n");
++
++			/***use sunxi_mmc_oclk_en  to update clk***/
++			rval = host->sunxi_mmc_oclk_en(host, 1);
++			dev_err(mmc_dev(host->mmc),
++			"retry:stop recover\n");
++			if (rval) {
++				dev_err(mmc_dev(mmc), "retry:update clk failed %s %d\n",
++					__func__, __LINE__);
++			}
++
+ 			sunxi_mmc_send_manual_stop(host, mrq_retry);
++		}
+ 
+ 		/*****If device not exit,no need to retry*****/
+ 		/**to do:how to deal with data3 detect better here**/
+ 		if (!mmc_gpio_get_cd(mmc)) {
+ 			dev_err(mmc_dev(mmc), "retry:no device\n");
++			/***reset host***/
++			spin_lock_irqsave(&host->lock, iflags);
++			sunxi_mmc_regs_save(host);
++			spin_unlock_irqrestore(&host->lock, iflags);
++			/**if gating/reset protect itself,so no lock use host->lock**/
++			sunxi_mmc_bus_clk_en(host, 0);
++			sunxi_mmc_bus_clk_en(host, 1);
++			sunxi_mmc_regs_restore(host);
++			dev_dbg(mmc_dev(host->mmc),
++			"no device retry:host reset and reg recover ok\n");
++
++			/***use sunxi_mmc_oclk_en  to update clk***/
++			rval = host->sunxi_mmc_oclk_en(host, 1);
++			dev_err(mmc_dev(host->mmc),
++			"no device retry:recover ck\n");
++			if (rval) {
++				dev_err(mmc_dev(mmc), "retry:update clk failed %s %d\n",
++					__func__, __LINE__);
++			}
++
+ 			goto retry_giveup;
+ 		}
+ 
+--- a/drivers/mmc/host/sunxi-mmc.h
++++ b/drivers/mmc/host/sunxi-mmc.h
+@@ -42,7 +42,7 @@
+ #define __SUNXI_MMC_H__
+ 
+ #define DRIVER_NAME "sunxi-mmc"
+-#define DRIVER_RIVISION "v3.48 2020-9-15 16:01"
++#define DRIVER_RIVISION "v3.53 2021-05-31 11:18"
+ #define DRIVER_VERSION "SD/MMC/SDIO Host Controller Driver(" DRIVER_RIVISION ")"
+ 
+ #if defined CONFIG_FPGA_V4_PLATFORM || defined CONFIG_FPGA_V7_PLATFORM
+--- a/drivers/mmc/host/sunxi-mmc-v5p3x.c
++++ b/drivers/mmc/host/sunxi-mmc-v5p3x.c
+@@ -794,7 +794,7 @@
+ 	host->sunxi_mmc_oclk_en = sunxi_mmc_oclk_onoff;
+ 	host->sunxi_mmc_judge_retry = sunxi_mmc_judge_retry_v5p3x;
+ 	/*sunxi_of_parse_clk_dly(host); */
+-	if (mmc_readl(host, REG_SMCV) == SMHC_VERSION_V5P3) {
++	if (mmc_readl(host, REG_SMCV) >= SMHC_VERSION_V5P3) {
+ 			host->des_addr_shift = 2;
+ 	}
+ 

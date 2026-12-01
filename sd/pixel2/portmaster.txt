@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+#
+# The GKD Pixel 2 as PortMaster's control.txt says it (res/portmaster/
+# control.txt, which sources this from ZyperOS/portmaster/device.txt, where
+# mk/payload.sh puts it).
+
+# The console's terminal, where port scripts print their messages
+CUR_TTY=/dev/tty0
+
+# The pad's name for PortMaster's helpers (get_controls' param_device)
+PM_PARAM_DEVICE="gkd-pixel2"
+
+# SDL 2.32 passes over a display it can't become DRM master of, and
+# PortMaster's own window starts SDL while PortMaster's splash (a LOVE
+# program) still holds the display: "No available video device", and
+# PortMaster closed at once (found in QEMU, 2026-11-08). SDL takes master
+# itself when it makes its window, which PortMaster does once its splash has
+# gone. Nothing else holds the display while a port runs (plastron's splash
+# --still lets go of it after its one picture), so for a port it changes
+# nothing.
+export SDL_KMSDRM_REQUIRE_DRM_MASTER=0
+
+# What device_info.txt guesses, put right
+pm_device() {
+  DEVICE_NAME="GKD Pixel 2"
+  DEVICE_CPU="RK3326"
+  DEVICE_RAM=1
+  DISPLAY_WIDTH=640
+  DISPLAY_HEIGHT=480
+  ASPECT_X=4
+  ASPECT_Y=3
+  DISPLAY_ORIENTATION=0
+}

@@ -55,6 +55,7 @@ static const char *const r36s_zones[] = { "soc-thermal", "gpu-thermal", NULL };
 const device_profile device_profile_r36s = {
 	.id = "r36s",
 	.name = "R36S",
+	.short_name = "R36S",
 	/* ROCKNIX's RK3326 patches, its R36S device tree (from JELOS) */
 	.kernel = { "ROCKNIX", "R36S" },
 	.userdata = "r36s",

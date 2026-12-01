@@ -36,14 +36,18 @@ void aout_apply(bool force);
 void eq_route_changed(void);
 void eq_route_preview(eq_out o, const int8_t *db);
 void eq_route_live(bool on);
-/* The interface sounds alone, every frame of a screen that does not route */
+/* The interface sounds and the menu music alone, every frame of a screen
+ * that does not route: on a headset once it is the launcher's */
 void ui_sounds_follow(void);
 /* mp4c's hook, just before a PLAY or RESUME */
 void aout_before_mp4(void);
 /* MP4's own screens, each frame */
 void mp4_screen_poll(void);
-/* Just before a game is handed over, and while it runs */
+/* Just before a game is handed over, and while it runs; a headset is the
+ * game's from the launch until the shelf's next pass says aout_on_shelf
+ * (src/audioout.h's aout_headset_holder) */
 void aout_before_launch(void);
 void aout_retry_in_game(void);
+void aout_on_shelf(void);
 
 #endif

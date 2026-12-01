@@ -136,7 +136,7 @@ static const p2_ops FAKE = {
 	f_mdns_start, f_mdns_poll, f_mdns_stop,
 	f_spawn, f_signal, f_ended,
 	f_now, f_sleep, f_guests, f_unshare, f_notice, f_lang,
-	"/card/ZyperOS/p2d", "/card/ZyperOS/res/web",
+	"/card/ZyperOS/p2d", "/card/ZyperOS/res/web", "10.42.0.1",
 };
 
 /* A fresh start for each case: everything off, the fakes as they begin */
@@ -292,6 +292,28 @@ static void start_order_cable(void)
 	CHECK(p2_start("fceumm", P2_CABLE));
 	CHECK(log_is(0, want));
 	CHECK(!p2_starting() && p2_state_now() == P2_WAITING);
+	/* p2d on the device's own cable address: the Brick's is 10.55.0.2
+	 * (plat_cable_addr), never the Pixel 2's */
+	{
+		static const char *const brick[] = { SET_ON, "answer PLAYER2\t", "theme", "cable_up", "mdns_start",
+		                                     "spawn /card/ZyperOS/p2d --root /card/ZyperOS/res/web --share "
+		                                     "/tmp/zyperos-p2 --addr 10.55.0.2 --port 80 --lang pt-BR "
+		                                     "--theme /tmp/zyperos-webtheme.css", NULL };
+		p2_ops ops = FAKE;
+
+		ops.cable_addr = "10.55.0.2";
+		p2_use(&ops);
+		fresh();
+		CHECK(p2_start("fceumm", P2_CABLE));
+		CHECK(log_is(0, brick));
+		/* and no address at all is no p2d: a failed start, nothing bound */
+		ops.cable_addr = NULL;
+		fresh();
+		CHECK(!p2_start("fceumm", P2_CABLE) && p2_state_now() == P2_FAILED);
+		CHECK(g_nlog == 0 || strncmp(g_log[g_nlog - 1], "spawn", 5));
+		p2_stop();
+		p2_use(&FAKE);
+	}
 	/* zyperos.local that did not start yet (the link not up) is asked again
 	 * a second later, and not every tick */
 	fresh();

@@ -6,7 +6,9 @@
 #include <stdint.h>
 
 /* A stereo S16 output, for menu music (src/bgm_out.c) and the interface
- * sounds (src/uisound_out.c). On a device it is ALSA's, opened by name:
+ * sounds (src/uisound_out.c), through src/pcm_share.h, which keeps one of
+ * these for a Bluetooth headset the two share. On a device it is ALSA's,
+ * opened by name:
  * "default" is the system's dmix, so the two mix with each other, with MP4
  * and with a paused game without any of them knowing. On the desktop build
  * it is SDL's default audio device, so the host build is heard too.
@@ -23,6 +25,7 @@ typedef struct {
 	int         poll_ms;    /* ...and how often it looks again */
 	int         tail_ms;    /* SDL: a drain's wait for the device's own buffer */
 
+	unsigned long held;     /* frames the device holds ahead of what is heard, as opened */
 	void       *pcm;        /* ALSA's snd_pcm_t, NULL while closed */
 	uint32_t    dev;        /* SDL's device, 0 while closed */
 	char        said[160];  /* the last line logged, so each is said once */

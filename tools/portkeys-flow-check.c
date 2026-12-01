@@ -50,6 +50,9 @@ struct input_event { struct timeval time; uint16_t type, code; int32_t value; };
 #define NLONGS(n) (((n) + BITS_PER_LONG - 1) / BITS_PER_LONG)
 #define HAS(bits,b) ((bits[(b) / BITS_PER_LONG] >> ((b) % BITS_PER_LONG)) & 1)
 static int jack = -1;
+/* The handheld's MENU and battery's empty voltage (portkeys.c's, from its
+ * profile): the Pixel 2's */
+static int menu_code = PK_BTN_MENU, batt_empty_mv = PX2_BATT_EMPTY_MV;
 static struct { int fd, pidfd; } G = { -1, -1 };
 static int64_t wall_us, mono_ms, clocks[8], times[8];
 static int calls, limit, steps, repeats, reads[3], queries, closes, waits[8];

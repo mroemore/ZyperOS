@@ -1105,17 +1105,9 @@ static void stage_inner(SDL_Renderer *r, const tour *t, uint32_t now, const tour
 	const tour_info *st = tour_step_info(t->step);
 
 	if (t->step == TOUR_MOVE) {
-		int tl;
-		float p;
-
-		if (t->moves > 0 || t->done) {
-			shelf(r, tour_shelf_pos(t, now), NULL, hk);
-			return;
-		}
-		/* The loop: a step right and back, as the d-pad's arms press. */
-		tl = tour_loop_time(t, 2800, now);
-		p = tl < 1700 ? ek(TC_OUT, tl, 600, DS_MS_MOVE) : 1.0f - ek(TC_OUT, tl, 1700, DS_MS_MOVE);
-		shelf(r, p, NULL, hk);
+		/* The demonstration's step right and back, as the d-pad's arms
+		 * press, until the player moves or jumps it (tour_move_shelf_pos) */
+		shelf(r, tour_move_shelf_pos(t, now), NULL, hk);
 		return;
 	}
 	if (t->step == TOUR_VOL || t->step == TOUR_BRIGHT) {

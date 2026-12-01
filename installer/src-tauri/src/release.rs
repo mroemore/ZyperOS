@@ -7,7 +7,10 @@
 // The devices offered are the ones the newest release has a card image for
 // (ZyperOS's config/devices, which its tools/release.sh builds): a device with
 // none in it is not offered, so the TrimUI Brick shows up with its first
-// release, not before.
+// release, not before. The page offers the devices this installer's own
+// release carries (config/devices as it was built) from the start, without
+// waiting for GitHub: a device stays in config/devices once it is there, so
+// the newest release has them too. The answer from here adds the rest.
 //
 // The installer lives in ZyperOS's repository (installer/) and has ZyperOS's
 // version: every release, tagged v<version>, carries both the card images
@@ -343,6 +346,10 @@ mod tests {
         assert!(!release("vNext", &[]).published(), "a version, not any tag starting with v");
         assert!(!release("installer-v1.0.0", &[]).published(), "the old installer tags are not versions");
         assert!(!release("v1.0.6-kit.2", &[]).published(), "a kit, even without the pre-release flag");
+        // A test card (tools/test-card.sh): a pre-release of its own, tagged
+        // test/v<version>, which no installer takes as a release, flag or not
+        let card = release("test/v1.1.1-r36s-test.7", &["ZyperOS-v1.1.1-r36s-test.7-r36s.img.xz"]);
+        assert!(!card.published() && !Release { prerelease: true, ..card }.published(), "a test card");
         assert!(!release("v0.1.0", &["ZyperOS-v0.1.0-pixel2.img.xz"]).has_installer());
     }
 
@@ -412,6 +419,9 @@ mod tests {
     fn a_kits_installer_reads_its_own_kit() {
         assert_eq!(kit_tag("1.0.6-kit.2").as_deref(), Some("v1.0.6-kit.2"));
         assert_eq!(kit_tag("1.0.5"), None);
+        // A release candidate's installer reads its own tag, never a test
+        // card's beside it (test/v1.1.1-r36s-test.7): the tag is its version's
+        assert_eq!(kit_tag("1.1.1-rc.7").as_deref(), Some("v1.1.1-rc.7"));
     }
 
     #[test]
@@ -463,10 +473,12 @@ mod tests {
                         break;
                     }
                 }
-                // Newest first, as GitHub lists them: a draft and a beta
-                // before the published one
+                // Newest first, as GitHub lists them: a test card (with an
+                // image), a draft and a beta before the published one
                 let json = format!(
-                    r#"[{{"tag_name":"v0.3.0","draft":true,"html_url":"","assets":[]}},
+                    r#"[{{"tag_name":"test/v0.2.0-r36s-test.7","prerelease":true,"html_url":"",
+                        "assets":[{{"name":"ZyperOS-v0.2.0-r36s-test.7-pixel2.img.xz","size":1,"browser_download_url":"{api}/dl/img"}}]}},
+                        {{"tag_name":"v0.3.0","draft":true,"html_url":"","assets":[]}},
                         {{"tag_name":"v0.2.0","prerelease":true,"html_url":"","assets":[]}},
                         {{"tag_name":"v0.1.0","html_url":"https://github.com/tarikbc/ZyperOS/releases/tag/v0.1.0",
                         "assets":[{{"name":"SHA256SUMS","size":{},"browser_download_url":"{api}/dl/SHA256SUMS"}},
@@ -544,7 +556,7 @@ mod tests {
         let image = b"a kit's card image".to_vec();
         let good = hex(&Sha256::digest(&image));
         let dir = std::env::temp_dir().join(format!("zyperos-installer-kit-{}", std::process::id()));
-        let base = fake_github(image.clone(), format!("{good}  ZyperOS-v0.2.0-kit.1-brick.img.xz\n"), 5);
+        let base = fake_github(image.clone(), format!("{good}  ZyperOS-v0.2.0-kit.1-brick.img.xz\n"), 6);
         let r = release_for(&base, "0.2.0-kit.1").unwrap();
         assert_eq!(r.version(), "0.2.0-kit.1");
         assert!(!r.published(), "a kit is never a published release");
@@ -553,6 +565,9 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), image);
         assert_eq!(release_for(&base, "0.2.0-kit.2").unwrap_err(), NO_RELEASE, "a draft");
         assert_eq!(release_for(&base, "0.2.0-kit.3").unwrap_err(), NO_RELEASE, "not out");
+        // A release candidate's installer, with a test card out that its own
+        // candidate isn't: the card is not its release
+        assert_eq!(release_for(&base, "0.2.0-rc.1").unwrap_err(), NO_RELEASE, "a test card is no candidate's");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

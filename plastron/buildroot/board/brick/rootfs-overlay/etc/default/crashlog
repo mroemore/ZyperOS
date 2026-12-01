@@ -1,0 +1,46 @@
+# plastron's /usr/sbin/crashlog on the TrimUI Brick (and the Smart Pro, which
+# runs the Brick's system: its device line in /etc/zyperos/system, as
+# ZyperOS's device.sh reads it). Sourced by the script.
+#
+# The reports into the launcher's logs folder, which Download logs packs, and
+# onto the boot partition, which a computer shows as a drive of its own
+case $(sed -n 's/^device //p' /etc/zyperos/system 2> /dev/null) in
+smartpro)
+	CRASH_DIR=/mnt/SDCARD/.userdata/smartpro/logs
+	BOOT_LABEL=SMARTBOOT
+	;;
+*)
+	CRASH_DIR=/mnt/SDCARD/.userdata/brick/logs
+	BOOT_LABEL=BRICKBOOT
+	;;
+esac
+
+# No pstore here: the A133's RAM does not keep a log across a reset (on the
+# Smart Pro, the same chip and the same DRAM setup in U-Boot's SPL, bytes 2
+# and 3 of nearly every 32-bit word came back 0xff after a watchdog reset,
+# and up to 4.8% of the bits in bytes 0 and 1 flipped, 2026-11-28), and the
+# kernel's pstore/blk panic writer is for the eMMC the Brick leaves alone. So
+# a session that reached the home is told from one that ended cleanly by a
+# marker of its own on the card, made with the start's and let go by
+# ZyperOS's init at every clean stop
+SESSION=/mnt/SDCARD/.plastron/session.txt
+
+# And how it ended, from the AXP2202, through its driver's register file
+# (drivers/mfd/axp2101.c: a register's number written, its value read back).
+# REG 0x20, the power-on status: bit 0 POWER, bit 2 a charger plugged in, 0
+# after a warm restart (U-Boot patch 0009 reads it the same way). REG 0x21,
+# the power-off status, its bits as the AXP2101's, whose register map the
+# AXP2202 shares (no AXP2202 table on this computer, so to be confirmed on a
+# Brick): bit 0 POWER held until the PMIC turned it off, bit 1 a power-off
+# asked for, bit 3 the system's supply too low (the battery), bit 7 the heat
+PMIC_REG=/sys/class/axp/axp_reg
+PMIC_ON_REG=20
+PMIC_OFF_REG=21
+PMIC_OFF_KEY=0x01
+PMIC_OFF_LOW=0x08
+PMIC_OFF_HEAT=0x80
+
+# The RCU stall panic left as the Brick's kernel has it: with no log to keep,
+# a panic is no better a report than the watchdog's, and a stall the kernel
+# comes back from would become a restart
+RCU_PANIC=

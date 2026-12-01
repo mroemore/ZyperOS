@@ -1,6 +1,6 @@
 #!/bin/sh
-# The last of a power-off ZyperOS asked for, on the Pixel 2, in place of
-# init's own end: so that a charger plugged in during it is not lost.
+# The last of a power-off ZyperOS asked for, in place of init's own end: so
+# that a charger plugged in during it is not lost.
 #
 # The RK817 starts an off Pixel 2 when a cable comes, and only then. A cable
 # that comes while the power-off is still going (ZyperOS stopped, the
@@ -14,10 +14,16 @@
 # make room for a cable to be lost again.
 #
 # Anything else (a restart, a power-off from plastron's powerkey with no
-# ZyperOS, a device with no rk817-charger) goes on to init's own end as
+# ZyperOS, a device with no charger file) goes on to init's own end as
 # before. Run by inittab after datapart stop, in place of its umount -a -r.
+#
+# The charger's online file is the RK817's (the Pixel 2's and the R36S's)
+# unless the board's /etc/default/lastoff names its own as ONLINE= (the
+# TrimUI Brick's AXP2202, whose PMIC starts it for a cable that comes while
+# it is off, as the RK817 does).
 
 ONLINE=/sys/class/power_supply/rk817-charger/online
+[ -r /etc/default/lastoff ] && . /etc/default/lastoff
 
 off=
 [ -e /tmp/zyperos_poweroff ] && [ ! -e /tmp/zyperos_reboot ] && [ -e "$ONLINE" ] && off=1

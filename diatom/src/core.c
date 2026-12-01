@@ -24,6 +24,7 @@
 #include "cheevos.h"
 #include "corefail.h"
 #include "diatom.h"
+#include "loading.h"
 #include "sgb.h"
 
 static bool bind_sym(void *h, void *slot, const char *name)
@@ -556,8 +557,15 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	 * wants to read from disk, and everything else gets the buffer. */
 	if (diatom_zip_is(rom_path) && !takes_archives(&si)) {
 		char inner[512];
+		bool unzipped;
 
-		if (!diatom_zip_load(rom_path, &data, &len, inner, sizeof inner)) {
+		/* The loading picture's words and its bar's fill (loading.h) */
+		diatom_loading_stage(LOADPIC_UNPACK);
+		diatom_zip_on_progress(diatom_loading_progress);
+		unzipped = diatom_zip_load(rom_path, &data, &len, inner, sizeof inner);
+		diatom_zip_on_progress(NULL);
+		diatom_loading_stage(LOADPIC_LOAD);
+		if (!unzipped) {
 			fprintf(stderr, "diatom: cannot extract %s\n", rom_path);
 			return false;
 		}
@@ -613,8 +621,14 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
 	{
 		/* Timed, as dlopen and retro_init are: a core that unpacks its
 		 * own zip does it in here (DSperate, into .dsperate beside the
-		 * zip, src/dscache.h), and this line is how long it took */
+		 * zip, src/dscache.h), and this line is how long it took. Its
+		 * loading picture says so: a zip it was handed whole is unpacked
+		 * in here, the first time (later ones load fast, well inside the
+		 * hold, and show nothing) */
 		double t0 = dbg_now_ms();
+
+		diatom_loading_stage(diatom_zip_is(rom_path) && takes_archives(&si)
+		                     ? LOADPIC_UNPACK : LOADPIC_LOAD);
 
 		ok = c->load_game(&gi);
 		fprintf(stderr, "diatom: retro_load_game %-21s %6.1f ms\n",
@@ -689,6 +703,18 @@ bool diatom_core_start(diatom_core *c, const char *rom_path)
  * https://github.com/libretro/blueMSX-libretro/pull/213
  * Once merged, this core will not need to unload between games.
  *
+ * And flycast2021 (Flycast). Put down with retro_deinit and initialized
+ * again, its second game still started on the first game's render state:
+ * the frame it had dequeued, its render queue and the events between its
+ * two threads are statics that neither retro_deinit nor retro_init resets.
+ * The second start of Ikaruga in a resident Diatom never finished its warmup,
+ * two threads at 100% (a Pixel 2, rc.6, 2026-11-30); in a test frontend that
+ * calls the core as Diatom does, every second game took 1.2 s to warm up
+ * instead of 0.3 s, and one in ten spun in ta_parse_vdrc on a frame from the
+ * game before, the frame thread at 100% inside retro_run. Unloaded, every
+ * game warms up as the first one does, six in a row, as under RetroArch,
+ * which unloads a core between games.
+ *
  * By name, because nothing a core declares says so.
  *
  * And every core ZyperOS did not ship, which is the case nobody can name
@@ -712,7 +738,8 @@ static bool one_game_per_load(diatom_core *c)
 	                           !strcmp(si.library_name, "ParaLLEl N64") ||
 	                           !strcmp(si.library_name, "Mupen64Plus-Next") ||
 	                           !strcmp(si.library_name, "PrBoom") ||
-	                           !strcmp(si.library_name, "blueMSX"));
+	                           !strcmp(si.library_name, "blueMSX") ||
+	                           !strcmp(si.library_name, "Flycast"));
 }
 
 /* Stops the GAME, not the core. The core stays initialized and stays mapped -
@@ -733,7 +760,8 @@ void diatom_core_stop(diatom_core *c)
 		 * games: flycast2021 starts its emulation thread on the first
 		 * retro_run after retro_init and never again, so its second game in
 		 * a resident Diatom ran no emulation at all (2026-11-04). Its
-		 * retro_init takes 0.1 ms. */
+		 * retro_init takes 0.1 ms. flycast2021 is now unloaded as well
+		 * (one_game_per_load): retro_init did not reset its render state. */
 		if (gpu && c->initialized) {
 			c->deinit();
 			c->initialized = false;

@@ -13,6 +13,7 @@
 #include "clock.h"
 #include "clock_screen.h"
 #include "collect_screen.h"
+#include "coreopts_page.h"
 #include "ctltab.h"
 #include "ctltab_screen.h"
 #include "hotkeys_screen.h"
@@ -50,6 +51,7 @@
 #include "link_screen.h"
 #include "pminstall.h"
 #include "portload.h"
+#include "loadstate.h"
 #include "powerscreens.h"
 #include "rabadge.h"
 #include "remapstore.h"
@@ -117,6 +119,7 @@ int shot_tab_from = -1, shot_tab_ms;
 const char *shot_look, *shot_look_page;
 int shot_homesys = -1;     /* --homesys-page ROW: MENU > Home Systems' page */
 int shot_lights = -1;      /* --lights-page ROW: MENU > Side Lights' page */
+int shot_coreopts = -1;    /* --coreopts-page ROW: Core Settings host shot */
 int shot_look_row;
 int shot_kb, shot_kb_layer;
 static keyboard_transition shot_keyboard;
@@ -470,6 +473,8 @@ bool shot_status_parse(const char *spec)
 		else if (!strcmp(w, "phones=on")) shot_st.m.phones = true;
 		/* the mute switch down: the crossed speaker */
 		else if (!strcmp(w, "muted")) shot_st.m.muted = true;
+		/* online through a phone's USB tethering: the link mark */
+		else if (!strcmp(w, "tether=on")) shot_st.m.tether = true;
 		else if (!strncmp(w, "xfer=", 5) && w[5] >= '0' && w[5] <= '9') {
 			shot_st.m.xfer = shot_st.m.xfer_moving = true;
 			shot_st.m.xfer_pct = atoi(w + 5);
@@ -1904,6 +1909,7 @@ static void shot_compose_once(app *a)
 	if (shot_look_page) shot_draw_look(a);
 	if (shot_homesys >= 0) homesys_shot_draw(a, shot_homesys);
 	if (shot_lights >= 0) lights_shot_draw(a, shot_lights);
+	if (shot_coreopts >= 0) coreopts_shot_draw(a, shot_coreopts);
 	if (shot_slots) shot_draw_slots(a);
 	if (shot_cheats_crash) cheats_crash_shot(a);
 	if (shot_gamemenu && a->sys.count > 0 && !shot_look_over_game(a)) shot_draw_gamemenu(a);
@@ -3014,6 +3020,51 @@ void shot_portload_take(app *a)
 	SDL_FreeSurface(out);
 	fprintf(stderr, "wrote %s  [portload] %s\n", shot_path,
 	        a->view[a->sys_cursor].list.items[gi].title);
+}
+
+/* --loadstate start|continue|load|reset: a game's loading picture as Diatom
+ * shows it once it has come in (DESIGN.md 11.73, src/loadstate.h). A
+ * start's, for the game under the cursor, with --loadstate-stage's words
+ * (unpack, load, restore; load without it) and its bar filled to
+ * --loadstate-fill (0 to 1), or sweeping at --shot-at's time without it; a
+ * resume's over --backdrop's picture or a made-up frame, Zyper at
+ * --shot-at's frame. The shot fails (exit 3) when a line is short of its
+ * contrast, or the resume's Zyper is not found. */
+const char *shot_loadstate, *shot_loadstate_stage;
+float shot_loadstate_fill = -1.0f;
+
+void shot_loadstate_take(app *a)
+{
+	unsigned at = shot_at > 0 ? (unsigned)shot_at : 0;
+	SDL_Surface *out;
+	bool held;
+
+	if (!strcmp(shot_loadstate, "start")) {
+		if (a->view[a->sys_cursor].list.count <= 0) {
+			fprintf(stderr, "--loadstate: no game under the cursor\n");
+			shot_failed = 1;
+			return;
+		}
+		held = loadstate_draw_start(a, shot_loadstate_stage, shot_loadstate_fill, at);
+	} else {
+		loadstate_resume_kind kind = !strcmp(shot_loadstate, "load") ? LOADSTATE_LOAD
+		                           : !strcmp(shot_loadstate, "reset") ? LOADSTATE_RESET
+		                           : LOADSTATE_CONTINUE;
+		SDL_Texture *bg = shot_backdrop ? IMG_LoadTexture(a->r, shot_backdrop)
+		                                : fake_frame(a->r, 4.0f / 3);
+
+		held = loadstate_draw_resume(a, kind, bg, at);
+		if (bg) SDL_DestroyTexture(bg);
+	}
+	if (!held) shot_failed = 1;
+	out = SDL_CreateRGBSurfaceWithFormat(0, ZYPEROS_SCREEN_W, ZYPEROS_SCREEN_H, 32,
+	                                     SDL_PIXELFORMAT_RGBA32);
+	if (!out) return;
+	SDL_RenderReadPixels(a->r, NULL, SDL_PIXELFORMAT_RGBA32, out->pixels, out->pitch);
+	plat_present();
+	IMG_SavePNG(out, shot_path);
+	SDL_FreeSurface(out);
+	fprintf(stderr, "wrote %s  [loadstate] %s\n", shot_path, shot_loadstate);
 }
 
 /* --tour's frame, at a clock fixed for the shot, so the same arguments draw

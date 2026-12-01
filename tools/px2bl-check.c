@@ -13,7 +13,9 @@
  * backlight_enable, bl_power 0 and the brightness kept) leaves it dark. The
  * dim floor and a rung step while dark change the level it comes back at,
  * not the light. Each change is one line, with its time and who asked, and
- * on says how long it was dark and what bl_power read before.
+ * on says how long it was dark and what bl_power read before. While dark, a
+ * look every 2 s says the files once a dark spell, and writes off again what
+ * something else turned on.
  *
  * PX2BL_BEFORE=1 runs 1.1.1-rc.3's plat_backlight in its place, bl_power
  * alone and lines with no time and no caller, which fails. No SDL, no
@@ -97,7 +99,7 @@ static void step(px2bl *b, bool on, const char *why, unsigned now)
 
 int main(void)
 {
-	px2bl b = { f_bright, f_power, f_actual, -1, -1, 0 };
+	px2bl b = { f_bright, f_power, f_actual, -1, -1, 0, 0, false };
 	char said[1024];
 	int n;
 
@@ -183,12 +185,60 @@ int main(void)
 
 	/* A write that fails is said, with the caller */
 	{
-		px2bl gone = { "/nonexistent/brightness", "/nonexistent/bl_power", "/nonexistent/actual", 1, -1, 0 };
+		px2bl gone = { "/nonexistent/brightness", "/nonexistent/bl_power", "/nonexistent/actual", 1, -1, 0, 0, false };
 
 		px2bl_set(&gone, false, "power off", 9500, logf);
 		n = lines_since(said, sizeof said);
 		CHECK(n == 1 && strstr(said, "backlight: off (power off) at 9500 ms: could not write bl_power"),
 		      "a write that fails: not said with its time and caller");
+	}
+
+	/* While dark, a look at the files every PX2BL_WATCH_MS: the first of a
+	 * dark spell said once, a change behind the launcher said and written
+	 * off again, the level to come back to kept */
+	{
+		px2bl w = { f_bright, f_power, f_actual, -1, -1, 0, 0, false };
+
+		put(f_bright, 140);
+		put(f_power, 0);
+		step(&w, true, "start", 20000);
+		step(&w, false, "mp4 lock dark", 21000);
+		lines_since(said, sizeof said);
+		CHECK(!px2bl_watch(&w, 22999, logf) && lines_since(said, sizeof said) == 0,
+		      "watch: a look before 2 s dark");
+		CHECK(!px2bl_watch(&w, 23000, logf), "watch: still off, but written");
+		n = lines_since(said, sizeof said);
+		CHECK(n == 1 && strstr(said, "backlight: still off 2000 ms later: bl_power 4, brightness 0"),
+		      "watch: the first look of the dark spell not said");
+		CHECK(!px2bl_watch(&w, 25000, logf) && lines_since(said, sizeof said) == 0,
+		      "watch: still off said twice");
+		/* drm_panel_enable's backlight_enable: bl_power 0 */
+		put(f_power, 0);
+		CHECK(px2bl_watch(&w, 27000, logf), "watch: bl_power 0 behind the launcher, not written off again");
+		n = lines_since(said, sizeof said);
+		CHECK(n == 1 && strstr(said, "backlight: off 6000 ms, but bl_power 0, brightness 0: "
+		                             "changed behind the launcher, off again"),
+		      "watch: bl_power changed behind the launcher, not said");
+		CHECK(px2bl_read(f_power) == 4 && px2bl_read(f_bright) == 0 && light() == 0,
+		      "watch: not off again after bl_power 0");
+		/* A brightness written behind it: off again, the level kept */
+		put(f_bright, 90);
+		CHECK(px2bl_watch(&w, 29000, logf) && px2bl_read(f_bright) == 0,
+		      "watch: brightness 90 behind the launcher, not written 0 again");
+		CHECK(px2bl_level_now(&w) == 140, "watch: the level to come back to is not 140");
+		lines_since(said, sizeof said);
+		step(&w, true, "mp4 lock wake", 30000);
+		CHECK(light() == 140, "watch: woken, not back at 140");
+		lines_since(said, sizeof said);
+		CHECK(!px2bl_watch(&w, 40000, logf) && lines_since(said, sizeof said) == 0 && light() == 140,
+		      "watch: a look while lit did something");
+		/* A new dark spell: its first look said again */
+		step(&w, false, "charger dark", 41000);
+		lines_since(said, sizeof said);
+		px2bl_watch(&w, 43500, logf);
+		n = lines_since(said, sizeof said);
+		CHECK(n == 1 && strstr(said, "backlight: still off 2500 ms later"),
+		      "watch: a new dark spell's first look not said");
 	}
 
 	fclose(logf);

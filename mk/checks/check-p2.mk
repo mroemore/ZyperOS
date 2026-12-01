@@ -5,7 +5,8 @@ CHECKS += check-p2
 #| when an adapter is in; the page's address on each link; Diatom's PLAYER2 answer read by its
 #| pairs; on the hotspot `SETPLAYER2 on=1 buttons=0x01FD players=2`, the theme file and the
 #| hotspot, and p2d (with `--dns`) only once the hotspot is up; on the cable the link,
-#| zyperos.local (asked again while it would not start) and p2d at once; a refusal starts nothing
+#| zyperos.local (asked again while it would not start) and p2d at once, on the device's own cable
+#| address (the Brick's 10.55.0.2 as well as the Pixel 2's 10.42.0.1; none is no p2d); a refusal starts nothing
 #| and leaves no link to close, and no answer in time is told `on=0` too; the stop in the reverse
 #| order after any end of a game (p2d's SIGTERM, SIGKILL a second later if it stays, `on=0`, the
 #| share's file, then the hotspot or zyperos.local and the cable's link), a second stop doing

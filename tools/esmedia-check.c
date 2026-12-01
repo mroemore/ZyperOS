@@ -35,6 +35,7 @@
 #include "../src/library.h"
 #include "../src/snaps.h"
 
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,6 +132,15 @@ static const char LIST[] =
 	"\t</game>\n"
 	"\t<game><path>../../etc/passwd</path><name>Out</name><image>../../etc/x.png</image></game>\n"
 	"</gameList>\n";
+
+/* es_import's keeps_name for the check: the .zip sets are arcade sets */
+static bool keeps_zip(const game_entry *g, void *ctx)
+{
+	size_t n = strlen(g->file);
+
+	(void)ctx;
+	return n > 4 && !strcmp(g->file + n - 4, ".zip");
+}
 
 int main(void)
 {
@@ -334,7 +344,7 @@ int main(void)
 		CHECK(l.skipped == 0);                    /* not images/, videos/ or gamelist.xml */
 		snprintf(have.title, sizeof have.title, "%s", "Scraped Name");
 		CHECK(db_game_set(db_lib(), "nds", "Disc Set/Disc Set.cue", &have));
-		CHECK(es_import(roms, "nds", &l, &got) == 1);
+		CHECK(es_import(roms, "nds", &l, &got, NULL, NULL) == 1);
 		CHECK(got.n == 1 && !strcmp(got.got[0].file, "Mario Kart DS (USA).nds") &&
 		      !strcmp(got.got[0].title, "Mario Kart DS") && got.got[0].favorite);
 		CHECK(db_game_title(db_lib(), "nds", "Mario Kart DS (USA).nds", t, sizeof t) &&
@@ -344,7 +354,7 @@ int main(void)
 		      !strcmp(t, "Scraped Name"));         /* a scrape's row stays */
 		CHECK(!db_game_get(db_lib(), "nds", "Tetris DS (Europe).nds", &have));
 		es_import_free(&got);
-		CHECK(es_import(roms, "nds", &l, &got) == 0);   /* once */
+		CHECK(es_import(roms, "nds", &l, &got, NULL, NULL) == 0);   /* once */
 		es_import_free(&got);
 		CHECK(db_game_move(db_lib(), "nds", "Mario Kart DS (USA).nds", "MKDS.nds"));
 		CHECK(!db_game_title(db_lib(), "nds", "MKDS.nds", t, sizeof t));
@@ -444,6 +454,108 @@ int main(void)
 		CHECK(es_details(roms, "cdata", "Real.nds", "Real", &m, NULL) && !strcmp(m.title, "Real Name"));
 		CHECK(!strcmp(m.synopsis, "<path>./Fake.nds</path>"));
 		CHECK(!es_details(roms, "cdata", "Fake.nds", "Fake", &m, NULL));
+	}
+	{
+		/* An arcade set's <name> that is its set name in other letters is a
+		 * name (2026-11-30, moroboshi69 on the Discord): "Airwolf" of
+		 * airwolf.zip, "Ajax" of ajax.zip. Only the stem as it is, letter for
+		 * letter, is ES's own name for an unscraped file. */
+		game_list l = { 0 };
+		char t[256];
+
+		put("Roms/arc/airwolf.zip", "rom");
+		put("Roms/arc/ajax.zip", "rom");
+		put("Roms/arc/dkong.zip", "rom");
+		put("Roms/arc/gamelist.xml",
+		    "<gameList><game><path>./airwolf.zip</path><name>Airwolf</name><desc>A helicopter.</desc></game>"
+		    "<game><path>./ajax.zip</path><name>AJAX</name></game>"
+		    "<game><path>./dkong.zip</path><name>dkong</name><desc>A gorilla.</desc></game></gameList>\n");
+		CHECK(es_details(roms, "arc", "airwolf.zip", "airwolf", &m, NULL) && !strcmp(m.title, "Airwolf"));
+		CHECK(!strcmp(m.synopsis, "A helicopter."));
+		CHECK(es_details(roms, "arc", "ajax.zip", "ajax", &m, NULL) && !strcmp(m.title, "AJAX"));
+		CHECK(es_details(roms, "arc", "dkong.zip", "dkong", &m, NULL) && !m.title[0]);
+		CHECK(lib_scan_listing(roms, "arc", "zip", &l) && l.count == 3);
+		CHECK(es_import(roms, "arc", &l, NULL, NULL, NULL) == 3);
+		lib_scan_finish("arc", &l);
+		for (int i = 0; i < l.count; i++) {
+			const char *want = !strcmp(l.items[i].file, "airwolf.zip") ? "Airwolf"
+			                 : !strcmp(l.items[i].file, "ajax.zip") ? "AJAX" : "dkong";
+			CHECK(!strcmp(l.items[i].title, want));
+		}
+		CHECK(db_game_title(db_lib(), "arc", "airwolf.zip", t, sizeof t) && !strcmp(t, "Airwolf"));
+		lib_free(&l);
+	}
+	{
+		/* The same names on a card an earlier import read: its rows without
+		 * a title get the name now, and no row a Rename emptied does */
+		game_list l = { 0 };
+		es_import_list got = { 0 };
+		game_meta row = { 0 };
+		sqlite3 *raw = NULL;
+		char t[256];
+		static const char *const FILES[] = {
+			"airwolf.zip", "bublbobl.zip", "dkong.zip", "galaga.zip", "KANGAROO.zip", "tetris.gb", NULL
+		};
+
+		for (int i = 0; FILES[i]; i++) {
+			char rel[64];
+
+			snprintf(rel, sizeof rel, "Roms/old/%s", FILES[i]);
+			put(rel, "rom");
+		}
+		put("Roms/old/gamelist.xml",
+		    "<gameList><game><path>./airwolf.zip</path><name>Airwolf</name><desc>A helicopter.</desc></game>"
+		    "<game><path>./bublbobl.zip</path><name>BublBobl</name><desc>Bubbles.</desc></game>"
+		    "<game><path>./dkong.zip</path><name>dkong</name><desc>A gorilla.</desc></game>"
+		    "<game><path>./galaga.zip</path><name>Galaga</name><desc>Bugs.</desc></game>"
+		    "<game><path>./KANGAROO.zip</path><name>Kangaroo</name><desc>A boxer.</desc></game>"
+		    "<game><path>./tetris.gb</path><name>Tetris</name><desc>Blocks.</desc></game></gameList>\n");
+		/* What the import before this one wrote: every row with its prose
+		 * and no title */
+		snprintf(row.synopsis, sizeof row.synopsis, "%s", "Old import");
+		for (int i = 0; FILES[i]; i++)
+			if (strcmp(FILES[i], "KANGAROO.zip")) CHECK(db_game_set(db_lib(), "old", FILES[i], &row));
+		/* Rename, on a card that has the mark: kangaroo.zip to KANGAROO */
+		CHECK(db_game_set(db_lib(), "old", "kangaroo.zip", &row));
+		CHECK(db_game_move(db_lib(), "old", "kangaroo.zip", "KANGAROO.zip"));
+		/* A scrape with no name over it later: still the player's name */
+		CHECK(db_game_set(db_lib(), "old", "KANGAROO.zip", &row));
+		/* Rows from before the mark, all but galaga's (a scrape's prose,
+		 * written since) */
+		CHECK(sqlite3_open(lib, &raw) == SQLITE_OK);
+		CHECK(sqlite3_exec(raw, "UPDATE games SET renamed=NULL WHERE folder='old'"
+		                   " AND file NOT IN ('galaga.zip','KANGAROO.zip');", NULL, NULL, NULL) == SQLITE_OK);
+		sqlite3_close(raw);
+		CHECK(db_user_title_set(db_lib(), "old", "bublbobl.zip", "My Bobble"));
+		CHECK(lib_scan_listing(roms, "old", "zip,gb", &l) && l.count == 6);
+		/* tetris.gb is a game Rename could have moved, the .zip sets not */
+		CHECK(es_import(roms, "old", &l, &got, keeps_zip, NULL) == 3);
+		/* the shelf takes airwolf's and galaga's at once; bublbobl shows
+		 * the player's name, so its new title is not put on the shelf */
+		CHECK(got.n == 2);
+		for (int i = 0; i < got.n; i++)
+			CHECK((!strcmp(got.got[i].file, "airwolf.zip") && !strcmp(got.got[i].title, "Airwolf")) ||
+			      (!strcmp(got.got[i].file, "galaga.zip") && !strcmp(got.got[i].title, "Galaga")));
+		CHECK(!got.got[0].favorite && !got.got[1].favorite);
+		es_import_free(&got);
+		CHECK(db_game_title(db_lib(), "old", "airwolf.zip", t, sizeof t) && !strcmp(t, "Airwolf"));
+		CHECK(db_game_get(db_lib(), "old", "airwolf.zip", &row) && !strcmp(row.synopsis, "Old import"));
+		CHECK(db_game_title(db_lib(), "old", "bublbobl.zip", t, sizeof t) && !strcmp(t, "BublBobl"));
+		CHECK(db_game_title(db_lib(), "old", "galaga.zip", t, sizeof t) && !strcmp(t, "Galaga"));
+		CHECK(!db_game_title(db_lib(), "old", "dkong.zip", t, sizeof t));        /* the stem as it is */
+		CHECK(!db_game_title(db_lib(), "old", "KANGAROO.zip", t, sizeof t));     /* renamed */
+		CHECK(!db_game_title(db_lib(), "old", "tetris.gb", t, sizeof t));        /* may be */
+		lib_scan_finish("old", &l);
+		for (int i = 0; i < l.count; i++) {
+			const char *f = l.items[i].file;
+			const char *want = !strcmp(f, "airwolf.zip") ? "Airwolf" : !strcmp(f, "bublbobl.zip") ? "My Bobble"
+			                 : !strcmp(f, "dkong.zip") ? "dkong" : !strcmp(f, "galaga.zip") ? "Galaga"
+			                 : !strcmp(f, "KANGAROO.zip") ? "KANGAROO" : "tetris";
+			CHECK(!strcmp(l.items[i].title, want));
+		}
+		CHECK(es_import(roms, "old", &l, &got, keeps_zip, NULL) == 0);   /* once */
+		es_import_free(&got);
+		lib_free(&l);
 	}
 
 	printf("the shelf's folder:\n");

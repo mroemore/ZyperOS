@@ -23,4 +23,18 @@ void port_loading_screen(app *a, const system_cfg *s);
  * file when it could not be written */
 bool port_out_write(const char *path);
 
+/* The parts a game's loading picture shares with this screen
+ * (src/loadstate.c): game `i`'s cover as this screen gets it (the shelf's
+ * card, else its art read now, else a card made for it; `*own` when the
+ * caller must destroy it), its backdrop (the cover blurred under the
+ * ground's scrim, read once and drawn over the whole target with its scrim
+ * at `floor` and up; NULL draws the plain ground; free() it), the scrim's
+ * opacity `y` units down, and the lowest contrast color `c` has over any
+ * pixel of `q` in the target now (0 when it cannot be read) */
+SDL_Texture *loading_cover(app *a, int i, int *tw, int *th, float *cb, bool *own);
+void *loading_backdrop_read(app *a, SDL_Texture *cover, int tw, int th);
+void loading_backdrop_draw(app *a, void *grid, float floor);
+float loading_scrim_at(float y, float floor);
+float loading_worst(app *a, const SDL_Rect *q, SDL_Color c);
+
 #endif

@@ -9,7 +9,7 @@
  * Pixels and up to 3 otherwise); each frame SDL_UpdateTexture with the
  * whole picture, SDL_RenderClear (black), SDL_RenderCopy of the texture to
  * where its display mode puts it, its own FPS line when on, and
- * SDL_RenderPresent. sd/pixel2/PICO-8.sh loads this library first
+ * SDL_RenderPresent. sd/zyperos/PICO-8.sh loads this library first
  * (LD_PRELOAD), so those calls come here, and each goes on to SDL's:
  *
  *   SDL_CreateRenderer   kept when it is SDL's OpenGL ES 2 renderer

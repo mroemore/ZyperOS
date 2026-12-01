@@ -637,7 +637,9 @@ static const char *said(const device_profile *p, in_button b)
 	switch (in_info_of(b)->kind) {
 	case IK_DPAD:
 		return b == IN_UP ? "Up" : b == IN_DOWN ? "Down" : b == IN_LEFT ? "Left" : "Right";
-	case IK_STICK:  return "the right stick";
+	case IK_STICK:
+		return b == IN_RS_UP ? "Up on the right stick" : b == IN_RS_DOWN ? "Down on the right stick"
+		     : b == IN_RS_LEFT ? "Left on the right stick" : "Right on the right stick";
 	case IK_LEVEL:  return b == IN_VOLUP || b == IN_VOLDN ? "volume" : "brightness";
 	case IK_KEY:    if (b == IN_MENU) return dev_menu_word(p); break;
 	case IK_FACE:

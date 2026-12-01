@@ -18,18 +18,22 @@ trap 'rm -rf "$T"' EXIT
 # Lines that are not comments or blank
 lines() { grep -v '^[[:space:]]*#' "$1" | grep -v '^[[:space:]]*$'; }
 
-# 1. Buildroot: the Brick's, with its own device, name and post-script argument
+# 1. Buildroot: the Brick's, with its own device, name, post-script argument
+# and boot pictures (its panel's 1280x720)
 lines $B/configs/brick_defconfig |
 	sed -e 's/^BR2_TARGET_GENERIC_HOSTNAME="brick"$/BR2_TARGET_GENERIC_HOSTNAME="smartpro"/' \
 	    -e 's/^BR2_TARGET_GENERIC_ISSUE="brick"$/BR2_TARGET_GENERIC_ISSUE="smartpro"/' \
 	    -e 's/^BR2_PLASTRON_DEVICE="brick"$/BR2_PLASTRON_DEVICE="smartpro"/' \
+	    -e 's#^BR2_PACKAGE_SPLASH_FRAMES="frames-brick.bin"$#BR2_PACKAGE_SPLASH_FRAMES="smartpro/frames.bin"#' \
+	    -e 's/^BR2_PACKAGE_SPLASH_FRAMES_LIGHT="frames-brick-light.bin"$/BR2_PACKAGE_SPLASH_FRAMES_LIGHT=""/' \
+	    -e 's/^BR2_PACKAGE_SPLASH_SLOW="brick"$/BR2_PACKAGE_SPLASH_PICTURES="smartpro"\nBR2_PACKAGE_SPLASH_SLOW="smartpro"/' \
 	    -e 's#^\(BR2_ROOTFS_POST_BUILD_SCRIPT=.*/board/brick/post-build.sh"\)$#\1\nBR2_ROOTFS_POST_SCRIPT_ARGS="smartpro"#' \
 	> "$T/want"
 lines $B/configs/smartpro_defconfig > "$T/have"
 if cmp -s "$T/want" "$T/have"; then
-	ok "smartpro_defconfig is brick_defconfig with its own device, name and post-script argument"
+	ok "smartpro_defconfig is brick_defconfig with its own device, name, post-script argument and boot pictures"
 else
-	bad "smartpro_defconfig is not brick_defconfig with its four lines:"; diff "$T/want" "$T/have" | sed 's/^/       /'
+	bad "smartpro_defconfig is not brick_defconfig with its own lines:"; diff "$T/want" "$T/have" | sed 's/^/       /'
 fi
 
 # 2. The card: the Brick's layout, its own boot label and device tree
@@ -74,6 +78,19 @@ awk '/device smartpro/,/^\telse$/' "$I" > "$T/sp"
 grep -q '/usr/lib/zyperos/sppad' "$T/sp" && grep -q 'gpio107' "$T/sp" && ! grep -q 'brick-pad' "$T/sp" &&
 	ok "the start script: on a Smart Pro, GPIO 107 and sppad, no brick-pad" ||
 	bad "the start script's Smart Pro branch does not start sppad alone"
+
+# 5a. That pin, PD11 (GPIO 107), stays the start script's, as TrimUI's tree
+# leaves it (its runtrimui.sh drives it high, "PD11 pull high for VCC-5v"):
+# on a Smart Pro it is the pad controllers' 5 V. The Brick's tree hands it to
+# the LED driver (led_power_gpio, kernel patch 0046), which takes it at probe
+# and holds it low while no LED is lit: copied over, sppad's export fails and
+# the pads lose power. plastron/scripts/make-smartpro-dts.py leaves it out
+DT=$B/board/smartpro/dts/sun50iw10p1-trimui-smartpro.dts
+ledc() { awk 'index($0, "ledc: ledc@0x05018000 {") { on = 1 } on { print } on && /^\t\t};/ { exit }' "$1"; }
+ledc $B/board/brick/dts/sun50iw10p1-trimui-brick.dts | grep -q 'led_power_gpio = <0x6b>;' &&
+	ledc "$DT" | grep -q 'led_count = <0x17>;' && ! grep -q '^[[:space:]]*led_power_gpio = ' "$DT" &&
+	ok "the device tree: no led_power_gpio, PD11 left to the start script as in TrimUI's" ||
+	bad "the Smart Pro's device tree gives PD11 (GPIO 107, the pads' 5 V) to the LED driver, or the Brick's ledc moved"
 
 # 6. Its part of the card script: the Brick's, which takes its folder from the
 # system's device line (tools/launch-start-check.sh runs it as the Smart Pro)

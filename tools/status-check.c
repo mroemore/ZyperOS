@@ -15,7 +15,9 @@
  * Bluetooth rune, the battery's outline, fill and the air between, low in
  * **warning**, critical with its fill gone for the blink's second off, and
  * charging, the fill and bolt in **accent-ink** and the outline cut away
- * around the bolt. And where the marks stand: 12 apart, the battery last.
+ * around the bolt; the mute switch's crossed speaker, and the two links of
+ * being online through a phone. And where the marks stand: 12 apart, the
+ * battery last.
  *
  *   status-check                checks
  *   status-check --pam DIR      also writes the marks it drew as PAM images
@@ -106,7 +108,8 @@ static void rules(void)
 
 /* ---- the marks, drawn ------------------------------------------------------ */
 
-static uint32_t px[(STATUS_PAD * 2 + 120) * (STATUS_PAD * 2 + STATUS_ROW)];
+/* room for the widest row drawn here: the fan, the link and the battery */
+static uint32_t px[(STATUS_PAD * 2 + 160) * (STATUS_PAD * 2 + STATUS_ROW)];
 static int pw, ph;
 
 static void draw(const status_marks *m, int theme, const char *name)
@@ -266,6 +269,29 @@ static void marks(int theme)
 	CK(is(at(26 + 12, 1.5, 12.5), th->text_soft), "the battery 12 after it");
 	m.muted = false;
 	CK(status_marks_width(&m) == 44, "not muted: no mark and no room");
+
+	/* online through a phone (#481): two links of a chain and the bar
+	 * through them, 30 wide, in text-soft, the battery 12 after; right of
+	 * the fan when both are there */
+	m = (status_marks){ .wifi = STATUS_WIFI_NONE, .batt = 82, .tether = true };
+	draw(&m, theme, theme ? "dark-tether" : "light-tether");
+	CK(status_marks_width(&m) == 30 + 12 + 44, "the link and the battery are 86 wide");
+	CK(is(at(0, 4, 12), th->text_soft), "the left link's curve in text-soft");
+	CK(is(at(0, 11, 7.5f), th->text_soft) && is(at(0, 11, 16.5f), th->text_soft), "and its two arms");
+	CK(is(at(0, 26, 12), th->text_soft), "the right link's curve");
+	CK(is(at(0, 19, 7.5f), th->text_soft) && is(at(0, 19, 16.5f), th->text_soft), "and its arms");
+	CK(is(at(0, 15, 12), th->text_soft), "the bar through the middle");
+	CK(clear(at(0, 6.5f, 12)) && clear(at(0, 23.5f, 12)), "air inside each link");
+	CK(clear(at(0, 15, 7.5f)) && clear(at(0, 15, 16.5f)), "air between the arms");
+	CK(clear(at(0, 15, 2.5f)) && clear(at(0, 15, 21.5f)), "nothing over or under it");
+	CK(clear(at(0, 36, 12.5f)), "nothing in the gap");
+	CK(is(at(30 + 12, 1.5, 12.5), th->text_soft), "the battery 12 after it");
+	m.wifi = 3;
+	CK(status_marks_width(&m) == 36 + 12 + 30 + 12 + 44, "the fan, the link and the battery");
+	draw(&m, theme, "scratch");
+	CK(is(at(36 + 12, 4, 12), th->text_soft), "the link 12 after the fan");
+	m = (status_marks){ .wifi = STATUS_WIFI_NONE, .batt = 82 };
+	CK(status_marks_width(&m) == 44, "not online through a phone: no mark and no room");
 }
 
 static void layout(void)

@@ -16,7 +16,11 @@
  *   3. otherwise the launcher: TERM, which ends a game the way POWER's save
  *      does (the resident is told to stop, the state is written); if it is
  *      still up after LAUNCHER_GRACE_MS, KILL to it and to Diatom.
- * launch.sh then starts Diatom and the launcher again, as after any exit. */
+ * launch.sh then starts Diatom and the launcher again, as after any exit.
+ *
+ * MENU and START are the codes the device's input table maps to them
+ * (src/device/<id>_input.h, which mk/cross.mk names for the build), so a
+ * handheld that runs it needs no line here. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -31,14 +35,14 @@
 #include <unistd.h>
 #include "../src/ctl.h"
 #include "zychord.h"
+/* The device's table: ZYHOME_INPUT_H its header, ZYHOME_INPUT its value */
+#include ZYHOME_INPUT_H
+
+static const dev_input g_input = ZYHOME_INPUT;
 
 #define MAX_PADS          8
 #define PORT_GRACE_MS     8000
 #define LAUNCHER_GRACE_MS 6000
-#define CODE_MENU         BTN_TRIGGER_HAPPY1      /* src/device/pixel2.c */
-/* The R36S's FN, its MENU (src/device/r36s.c); the Pixel 2's pad sends none */
-#define CODE_MENU_FN      BTN_MODE
-#define IS_MENU(code)     ((code) == CODE_MENU || (code) == CODE_MENU_FN)
 #define NLONGS(n)         (((n) + 8 * sizeof(long) - 1) / (8 * sizeof(long)))
 #define HAS(b, c)         (((b)[(c) / (8 * sizeof(long))] >> ((c) % (8 * sizeof(long)))) & 1)
 
@@ -163,18 +167,24 @@ int main(void)
 	DIR *d = opendir("/dev/input");
 	struct dirent *e;
 	zychord c;
+	int i;
 
 	signal(SIGPIPE, SIG_IGN);
 	while (d && (e = readdir(d)) && n < MAX_PADS) {
 		char path[300];
 		unsigned long keys[NLONGS(KEY_MAX)] = { 0 };
+		bool ours = false;
 		int fd;
 
 		if (strncmp(e->d_name, "event", 5)) continue;
 		snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
 		if ((fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0) continue;
 		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
-		if (HAS(keys, CODE_MENU) || HAS(keys, CODE_MENU_FN) || HAS(keys, BTN_START)) {
+		/* A node that sends the table's MENU or START */
+		for (i = 0; i < g_input.n_keys && !ours; i++)
+			ours = zychord_btn_of(&g_input, g_input.keys[i].code) != ZC_NONE &&
+			       g_input.keys[i].code <= KEY_MAX && HAS(keys, g_input.keys[i].code);
+		if (ours) {
 			fds[n].fd = fd;
 			fds[n++].events = POLLIN;
 		} else {
@@ -193,15 +203,17 @@ int main(void)
 		int wait = zychord_wait(&c, now_ms());
 
 		if (poll(fds, n, wait) < 0 && errno != EINTR) return 1;
-		for (int i = 0; i < n; i++) {
+		for (i = 0; i < n; i++) {
 			ssize_t r;
 
 			if (!(fds[i].revents & POLLIN)) continue;
 			while ((r = read(fds[i].fd, ev, sizeof ev)) > 0)
 				for (size_t k = 0; k < (size_t)r / sizeof ev[0]; k++) {
+					zychord_btn b;
+
 					if (ev[k].type != EV_KEY || ev[k].value == 2) continue;
-					if (!IS_MENU(ev[k].code) && ev[k].code != BTN_START) continue;
-					zychord_key(&c, IS_MENU(ev[k].code), ev[k].value != 0, now_ms());
+					if ((b = zychord_btn_of(&g_input, ev[k].code)) == ZC_NONE) continue;
+					zychord_key(&c, b == ZC_MENU, ev[k].value != 0, now_ms());
 				}
 		}
 		if (zychord_due(&c, now_ms())) go_home();

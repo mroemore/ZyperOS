@@ -95,7 +95,7 @@ static void *present_thread(void *arg)
 
 	while (!g_thread_stop) {
 		int frame;
-		bool ov_live, osd_live, lowbat, hud_live, hud_repaint, bd_live;
+		bool ov_live, osd_live, lowbat, hud_live, hud_repaint, bd_live, plain;
 		int osd_theme;
 		osdbar_look osd_look;
 		float osd_alpha = 0, osd_rise = 0;
@@ -141,6 +141,11 @@ static void *present_thread(void *arg)
 		frame = g_pending;
 		g_pending  = -1;
 		g_inflight = frame;
+		/* A loading picture is drawn alone: the Border, the notices, the
+		 * level bar, the disc and On-Screen Stats are a game's, and none is
+		 * yet (diatom_port_loading). What they hold waits for the next
+		 * frame of the game's. */
+		plain = g_frames[frame].plain;
 
 		/* The overlay is read here, under the lock the host's next
 		 * diatom_port_overlay takes, so the borrowed pointer is never read
@@ -148,7 +153,7 @@ static void *present_thread(void *arg)
 		now = diatom_port_now_us();
 		/* The Border, uploaded here when it moved, on this thread, whose
 		 * context the texture is */
-		bd_live = g_bd_on;
+		bd_live = g_bd_on && !plain;
 		if (bd_live && g_bd_dirty) {
 			glBindTexture(GL_TEXTURE_2D, g_border_tex);
 			glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -158,7 +163,7 @@ static void *present_thread(void *arg)
 			g_bd_tex_h = g_bd_h;
 			g_bd_dirty = false;
 		}
-		ov_live = g_ov && now < g_ov_until;
+		ov_live = g_ov && now < g_ov_until && !plain;
 		if (ov_live && g_ov_dirty) {
 			glBindTexture(GL_TEXTURE_2D, g_overlay_tex);
 			glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
@@ -172,6 +177,7 @@ static void *present_thread(void *arg)
 		                            (uint32_t)((now - g_osd_changed) / 1000),
 		                            &osd_alpha, &osd_rise);
 		if (!osd_live) g_osd_on = false;
+		osd_live = osd_live && !plain;
 		/* A copy, so the host's next look can land while this one draws */
 		osd_look_now(&osd_look);
 		osd_theme = g_osd_theme;
@@ -182,10 +188,10 @@ static void *present_thread(void *arg)
 			g_osd_colors_seen = g_osd_colors_gen;
 		}
 		/* Blinking: the even seconds, the launcher's rhythm. */
-		lowbat    = g_lowbat && (!g_lowbat_blink || (now / 1000000u) % 2 == 0);
+		lowbat    = g_lowbat && (!g_lowbat_blink || (now / 1000000u) % 2 == 0) && !plain;
 		/* On-Screen Stats' line, style and colors, copied when they
 		 * moved, for draw_hud to paint again outside the lock */
-		hud_live = g_hud_on;
+		hud_live = g_hud_on && !plain;
 		hud_repaint = hud_live && g_hud_dirty;
 		if (hud_repaint) {
 			memcpy(hud_text_now, g_hud_text, sizeof hud_text_now);
@@ -364,6 +370,60 @@ void PORT_FN(present)(const void *src, int w, int h, size_t pitch,
 	f->strength = g_strength;
 	f->nplanes = g_nplanes;
 	if (g_nplanes) memcpy(f->planes, g_planes, sizeof g_planes[0] * (size_t)g_nplanes);
+	f->plain = false;
+
+	pthread_mutex_lock(&g_mx);
+	g_presented = true;
+	g_pending = i;
+	pthread_cond_signal(&g_cv);
+	pthread_mutex_unlock(&g_mx);
+}
+
+/* A loading picture (diatom_port.h): into a free slot as a frame of the
+ * surface's size drawn 1:1 over all of it, no planes, alone. From the host's
+ * loading thread while the frame loop presents nothing, so the slot is
+ * picked under the lock as present's is, and the planes and strength (the
+ * frame loop's) are not read. */
+void PORT_FN(loading)(const void *xrgb, int w, int h)
+{
+	mailbox_frame *f;
+	size_t need = (size_t)w * (size_t)h * 4;
+	int i;
+
+	if (!xrgb || w <= 0 || h <= 0 || !g_thread_running) return;
+	pthread_mutex_lock(&g_mx);
+	for (i = 0; i < MAILBOX_FRAMES; i++)
+		if (i != g_front && i != g_inflight && i != g_pending && i != g_gpu_drawing) break;
+	if (i == MAILBOX_FRAMES) {
+		i = g_pending;
+		g_pending = -1;
+		drop_fence(i);
+	}
+	pthread_mutex_unlock(&g_mx);
+	if (i < 0) return;
+
+	f = &g_frames[i];
+	if (need > f->cap) {
+		uint8_t *p = realloc(f->pixels, need);
+
+		if (!p) {
+			diatom_port_log(DIATOM_LOG_WARN, "loading: no memory for the picture; dropped");
+			return;
+		}
+		f->pixels = p;
+		f->cap = need;
+	}
+	memcpy(f->pixels, xrgb, need);
+	f->gpu = false;
+	f->w = w;
+	f->h = h;
+	f->pitch = (size_t)w * 4;
+	f->fmt = DIATOM_PIX_XRGB8888;
+	f->dst = (diatom_rect){ 0, 0, g_surface_w, g_surface_h };
+	f->filter = DIATOM_FILTER_NEAREST;
+	f->strength = 100;
+	f->nplanes = 0;
+	f->plain = true;
 
 	pthread_mutex_lock(&g_mx);
 	g_presented = true;

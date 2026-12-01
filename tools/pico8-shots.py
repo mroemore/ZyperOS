@@ -41,7 +41,7 @@ def fixture(name, installed):
     (base / 'ZyperOS/systems.cfg').write_text('\n'.join(rows) + '\n')
     (base / 'ZyperOS/system-icons').symlink_to(ROOT / 'res/system-icons', target_is_directory=True)
     # The payload's script and Splore's art, as mk/payload.sh puts them
-    shutil.copy(ROOT / 'sd/pixel2/PICO-8.sh', base / 'ZyperOS/pico8/PICO-8.sh')
+    shutil.copy(ROOT / 'sd/zyperos/PICO-8.sh', base / 'ZyperOS/pico8/PICO-8.sh')
     for art in ('cover-light.png', 'cover-dark.png', 'icon.png'):
         if (ROOT / 'res/pico8' / art).exists():
             shutil.copy(ROOT / 'res/pico8' / art, base / 'ZyperOS/pico8' / art)

@@ -1,0 +1,10 @@
+# FLAVOR=r36s (make r36s): ZyperOS on the R36S, a test card (ZyperOS's
+# docs/devices/r36s.md): the Pixel 2's system with the R36S's kernel,
+# device tree and launcher (r36s/r36s.config). No release build yet.
+# scripts/flavor.sh says what each line is.
+DEVICE=r36s
+NAME=R36S
+SOC=rk3326
+DEFCONFIG=r36s_defconfig
+FRAGMENTS=zyperos/zyperos.config zyperos/ports.config r36s/r36s.config
+OUTPUT=/work/output-r36s

@@ -152,6 +152,13 @@ void plat_video_under(SDL_Texture *tex, const SDL_Rect *src, const SDL_Rect *dst
  * plastron's splash --still to hold while a port loads (launch_port). False
  * where there is nothing to hold it with. */
 bool plat_save_screen(const char *path);
+/* The texture the frame on the panel now was drawn in, which keeps it until
+ * the next frame is drawn: the Pixel 2's screen texture, the host's desk
+ * screen, a panel of another size's (the Smart Pro's); NULL where ZyperOS
+ * draws straight into the window (the Brick's own panel) and nothing keeps
+ * the frame. For a picture that starts from what the panel shows
+ * (src/loadstate.h): read, never drawn into. */
+SDL_Texture *plat_shown(void);
 /* The same file, with nothing shown: the panel keeps what it had */
 bool plat_save_screen_hidden(const char *path);
 /* plat_save_screen's opposite: a picture of the panel as the panel shows it,
@@ -269,6 +276,10 @@ const char *plat_resident_socket(void);
 const char *plat_resident_pidfile(void);
 bool plat_resident_note_pid(long pid);
 bool plat_resident_ready(void);
+/* Stop the resident if it is up, then start it again with the UI language
+ * (MENU > Language): GET_LANGUAGE / intl core-option labels follow. Safe on
+ * the shelf; not while a game is in plat_resident_wait. */
+void plat_resident_restart(void);
 /* plat_resident_ready, waiting up to max_ms for a Diatom that is running but
  * not answering yet (still starting); false at once when none is running. */
 bool plat_resident_await(unsigned max_ms, unsigned *waited_ms);
@@ -364,6 +375,18 @@ const char *plat_resident_paused_for(void);
 void plat_resident_on_progress(void (*fn)(int id, const char *text, int value,
                                           int target));
 
+/* Called from inside plat_resident_wait when Diatom is still loading a start
+ * or a resume at the hold and asks for its loading picture ("LOADING path=
+ * w= h= seq= stage="): `fn` draws it at w x h and writes it to `path` for
+ * request `seq` (src/loadstate.h). Off the panel: the display is Diatom's.
+ * NULL to stop. */
+void plat_resident_on_loading(void (*fn)(const char *path, int w, int h, unsigned seq,
+                                         const char *stage));
+/* Inside that `fn`: the load it draws for has ended (its RUNNING, an ERROR
+ * or an EXIT has come and waits to be read), and what it draws will not be
+ * shown: it stops at once */
+bool plat_resident_load_over(void);
+
 /* Called from inside plat_resident_wait roughly ten times a second, which is
  * the rate its socket poll already runs at. For work the launcher wants to do
  * WHILE a game is running and cannot do anywhere else, because this process is
@@ -402,6 +425,11 @@ bool plat_resident_audio(char *out, size_t cap);
 /* Forget that report: a SETAUDIO has just gone, and until Diatom answers it -
  * its audio_set always does - what it said last describes the moment before. */
 void plat_resident_audio_asked(void);
+/* Outside a game, where nothing else reads what Diatom says: the lines
+ * waiting, read without waiting for more, its answer to a SETAUDIO noted for
+ * plat_resident_audio, and the rest dropped, as RUN drops them anyway; an
+ * EXIT is left for the wait loop. False when no Diatom is connected. */
+bool plat_resident_audio_poll(void);
 /* The volume Diatom last reported while a game runs - an index on its own
  * ladder, with the ladder's length in *count - or -1 when it has said nothing
  * since the game started. It is applied to this side only when the game ends
@@ -421,6 +449,14 @@ const char *plat_resident_last_preview(void);
  * retro_load_game and setting one afterwards does nothing until next launch. */
 int         plat_coreopt_count(const char *tag);
 const char *plat_coreopt(const char *tag, int i);
+/* The value `tag`'s games get for `option` with no row of the player's:
+ * this handheld's default, every device's, or the Nintendo DS's language
+ * (the shelf's Game Language), whichever plat_coreopt would send; NULL when
+ * ZyperOS gives none and the core's own default stands. */
+const char *plat_coreopt_default(const char *tag, const char *option);
+/* After the Core Settings page (or --set) writes a coreopt. row: drop the
+ * in-memory merge so the next plat_coreopt_* rebuilds from the library. */
+void        plat_coreopts_invalidate(void);
 /* The turbo map for this system, or NULL. */
 const char *plat_turbo_map(const char *tag);
 
@@ -484,6 +520,14 @@ bool plat_resident_sync_screens(int timeout_ms);
  * lines waiting already. Only while paused, as those: a game that is running
  * can send EXIT, and this would eat it. */
 bool plat_resident_sync_line(const char *prefix, char *out, size_t n, int timeout_ms);
+/* Ask the resident core for its option table (Diatom's OPTIONS): each
+ * OPTION line, and each OPTMORE line carrying on a long one's values, is
+ * passed to `fn` until count is met, the last option's OPTMORE lines (its
+ * more=) included, or the time runs out.
+ * Only while paused, as sync_line. False when Diatom is not there or
+ * answers with count=0. */
+bool plat_resident_options(void (*fn)(const char *line, void *ctx), void *ctx,
+                           int timeout_ms);
 
 void plat_request_poweroff(void);
 void plat_request_reboot(void);
@@ -626,6 +670,11 @@ bool plat_usb_audio_present(void);
  * browser opens (addr may be NULL); false on a device that moves files over
  * Wi-Fi. */
 bool plat_cable_link(char *addr, size_t n);
+/* The handheld's own address on that cable's network, a computer on it or
+ * not: what a server for the computer binds (NES Player 2's p2d). The Pixel
+ * 2's 10.42.0.1, the Brick's 10.55.0.2, as plastron's gadget scripts give
+ * usb0. */
+const char *plat_cable_addr(void);
 /* A fresh connection over that cable, as if it were plugged in again, when
  * the link needs one: the transfer screen asks as it opens, since a computer
  * can drop the link while the device goes on believing it is up. A link in
@@ -713,6 +762,14 @@ void plat_charge_limit_set(int pct);
  * is on. A radio that is off is the player's to turn on; a device without one
  * hides everything that needs it (src/sys_menu.h). */
 bool plat_has_wifi(void);
+/* The radio for the hotspot (src/hotspot.h), with no supplicant on it. On:
+ * wlan0 there and up for hostapd, the supplicant stopped already; true when
+ * it is. Off: the radio as Wi-Fi Off leaves it, after hostapd has gone. A
+ * USB adapter's wlan0 stays as the supplicant goes, so on the Pixel 2 on is
+ * only a look at wlan0 and off nothing; a chip whose driver Wi-Fi Off takes
+ * out (the Brick's) is powered on and off here. On blocks while the chip
+ * starts, a second or two. */
+bool plat_wifi_radio(bool on);
 /* plat_has_bluetooth, plat_gpu_shaders, plat_speaker_mono,
  * plat_brightness_on_volume, plat_battery_lights and plat_player2: facts
  * about the handheld, answered from its profile (src/device/profile.h). */
@@ -734,6 +791,15 @@ void plat_side_lights_say(const char *line);
  * before anything is drawn for it (the main loop). Called only on a change. A
  * device with no memory clock of its own to set does nothing. */
 void plat_ram_idle(bool idle);
+
+/* The launcher's own sound, MP4's music or the menu's, playing or not, with
+ * one of the launcher's screens up (src/aout_route.c): said as it starts and
+ * stops, and again about once a second while it lasts, so an output plugged
+ * in meanwhile is seen. False before a game is handed over: from there its
+ * clocks are Diatom's. A device whose clock changes are heard in its sound
+ * keeps them still meanwhile (the Pixel 2's memory clock, on a USB DAC); the
+ * others do nothing. */
+void plat_sound_clocks(bool playing);
 
 /* Date & Time (src/clock.h). Set the clock to `t`, and the hardware clock with
  * it, which keeps the time while the device is off: the Pixel 2 has nothing

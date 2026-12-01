@@ -35,6 +35,7 @@ typedef struct {
 	const char   *system_dir;
 	const char   *save_dir;
 	unsigned      controller_type;   /* retro_set_controller_port_device */
+	unsigned      language;         /* RETRO_LANGUAGE_*: GET_LANGUAGE / intl options */
 	diatom_pixfmt pixfmt;
 	bool          pixfmt_set;
 	bool          supports_no_game; /* core declared SET_SUPPORT_NO_GAME */
@@ -105,6 +106,11 @@ typedef struct {
 
 /* zip.c - launcher libraries arrive zipped, one ROM per archive */
 bool diatom_zip_is(const char *path);
+/* How far the next diatom_zip_load has got, 0 to 1, said to `fn` as it reads
+ * and inflates (a game's loading picture fills its bar by it, loading.h):
+ * the bytes read are its first half and those inflated its second. NULL for
+ * none. */
+void diatom_zip_on_progress(void (*fn)(double frac));
 bool diatom_zip_load(const char *path, void **out, size_t *out_len,
                      char *name, size_t name_n);
 
@@ -228,6 +234,15 @@ void diatom_audio_hold_waits(bool hold);
 void        diatom_options_bind(const void *owner);
 void        diatom_options_forget(const void *owner);
 void        diatom_options_define_v2(const struct retro_core_options_v2 *v2);
+/* us for keys/defaults/values; local's non-NULL desc (and only that) overlays,
+ * so Core Settings can show the UI language when the core shipped it. */
+void        diatom_options_define_v2_intl(const struct retro_core_options_v2 *us,
+                                          const struct retro_core_options_v2 *local);
+/* Core options API v1 (SET_CORE_OPTIONS / _INTL): same fields as v2 minus
+ * categories. fake08 and other cores that only check version >= 1 still use
+ * this even when GET_CORE_OPTIONS_VERSION returns 2. */
+void        diatom_options_define(const struct retro_core_option_definition *defs);
+void        diatom_options_define_intl(const struct retro_core_options_intl *in);
 void        diatom_options_define_vars(const struct retro_variable *vars);
 const char *diatom_options_get(const char *key);
 bool        diatom_options_set(const char *key, const char *value);
@@ -251,6 +266,10 @@ typedef enum {
 	DIATOM_MSG_PAUSE,      /* open the menu, as a MENU press would */
 	DIATOM_MSG_SETIDLE,    /* report idleness after `ms` without input; 0 off */
 	DIATOM_MSG_RESUME,     /* leave the menu, Diatom takes the display back */
+	/* The menu is closing toward RESUME: the display is Diatom's from here,
+	 * and what comes before RESUME (a LOAD, a RESET) is part of the resume's
+	 * load, which shows its loading picture after loadhold= (loading.h) */
+	DIATOM_MSG_RESUMING,
 	DIATOM_MSG_RESET,      /* retro_reset: the menu's Reset row, and nothing else */
 	DIATOM_MSG_SAVE,       /* write a state to `path` */
 	DIATOM_MSG_LOAD,       /* read a state from `path` */
@@ -348,6 +367,12 @@ typedef struct {
 	/* RUN: the cheat codes that are on, a file of one a line (cheats.h);
 	 * SETCHEATS takes its file as path= */
 	char cheats[1024];
+	/* RUN and RESUMING: the loading picture's file (loading.h), which the
+	 * launcher writes when LOADING asks; empty, none. loadhold= is how long
+	 * the load may take before it is asked for and loadin= how long it
+	 * takes to come in, both in ms. */
+	char loading[1024];
+	int  load_hold, load_in;
 	/* RUN: 2 when the frame holds two screens, top over bottom - a DS game.
 	 * The launcher's to say, since it knows which shelf a game is on and
 	 * Diatom has no core list. Anything else is one screen. */

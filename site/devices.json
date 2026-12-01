@@ -1,5 +1,5 @@
 {
-  "about": "The handhelds zyperos.com shows, first the default. mk/site_devices.py builds the page's device parts from this list: the hero's handheld and its row of picks, the facts, the tour's and galleries' screenshots, the marks on what a handheld doesn't have yet, the install step and its FAQ. Adding a handheld is one entry here and its files: its model (tools/build-<id>-model.py writes the .glb, the poster and its thumbnail) and its captures in res/readme/<captures>/, by the first handheld's names (tools/readme-shots.py with DEVICE set to its id). Keys: missing names what the page offers that it doesn't have yet (the data-needs marks in site/index.html; null for the plain mark, or the mark's own words); lines replaces a data-line element's words for it; swap uses another capture in a screen's place; alts gives a capture its own description. model.studio sets the 3D model's light on the page (site/pixel2.js): env, its studio reflections; tone, on its colours; softbox, the light its face mirrors; coat, its clear coat; tuned until its face is its colour's hex.",
+  "about": "The handhelds zyperos.com shows, first the default. mk/site_devices.py builds the page's device parts from this list: the hero's handheld and its row of picks, the facts, the tour's and galleries' screenshots, the marks on what a handheld doesn't have yet, the install step and its FAQ. Adding a handheld is one entry here and its files: its model (tools/build-<id>-model.py writes the .glb, the poster and its thumbnail) and its captures in res/readme/<captures>/, by the first handheld's names (tools/readme-shots.py with DEVICE set to its id). Keys: test, true for a handheld no release carries yet (its name stays out of the page's title and its install step's list, and its pick says In testing); missing names what the page offers that it doesn't have yet (the data-needs marks in site/index.html; null for the plain mark, or the mark's own words); lines replaces a data-line element's words for it; swap uses another capture in a screen's place; alts gives a capture its own description. model.music is the music section's picture, its poster's pose with its Now Playing on the screen. model.studio sets the 3D model's light on the page (site/pixel2.js): env, its studio reflections; tone, on its colours; softbox, the light its face mirrors; coat, its clear coat; tuned until its face is its colour's hex.",
   "devices": [
     {
       "id": "pixel2",
@@ -11,6 +11,7 @@
         "glb": "models/pixel2.glb",
         "poster": "models/pixel2-poster.png",
         "thumb": "models/pixel2-thumb.png",
+        "music": "models/pixel2-music.png",
         "poster_px": [800, 960],
         "frame_mm": 109,
         "label": "Green GKD Pixel 2",
@@ -25,7 +26,9 @@
       "fact_note": "*About two seconds, measured on my Pixel 2.",
       "hidden_systems": [],
       "missing": {},
-      "lines": {}
+      "lines": {
+        "guide": "The guide shows the GKD Pixel 2."
+      }
     },
     {
       "id": "brick",
@@ -37,6 +40,7 @@
         "glb": "models/brick.glb",
         "poster": "models/brick-poster.png",
         "thumb": "models/brick-thumb.png",
+        "music": "models/brick-music.png",
         "poster_px": [800, 1100],
         "frame_mm": 124.9,
         "label": "Purple TrimUI Brick",
@@ -56,18 +60,19 @@
       "fact_note": "*Dreamcast, NAOMI, Atomiswave, Nintendo 64, PSP and Saturn among them, drawn by the Brick's graphics chip from 1.1.0.",
       "hidden_systems": [],
       "missing": {
-        "ports": null,
+        "ports": "no menu over a port or PICO-8 yet",
         "usb-tethering": null,
-        "usb-ask": "no SSH on its release image",
-        "player2": null,
-        "charge-limit": null,
-        "side-lights": null
+        "usb-ask": "no SSH on its release image"
       },
       "lines": {
-        "summary-gameplay": "Save slots, hotkeys and shaders.",
-        "summary-systems": "45 systems and Nintendo DS.",
-        "summary-connections": "File Transfer and system updates, over Wi-Fi.",
-        "summary-care": "Battery, heat and sensible power use."
+        "summary-connections": "File Transfer, its own hotspot and system updates, over Wi-Fi.",
+        "p2-adapter": "Phone play uses the Brick's own Wi-Fi. A computer can use a USB cable and keyboard.",
+        "hotspot": "The Brick makes its own hotspot. Scan its QR code from your phone.",
+        "link-cable": "two Bricks over Wi-Fi, or a Brick with a Pixel 2.",
+        "headphones": "The Brick takes wired headphones. Auto plays stereo on its two speakers and on headphones.",
+        "bluetooth": "Bluetooth headphones work on the Brick.",
+        "lights": "The Brick's LEDs",
+        "wifi-faq": "No: the TrimUI Brick has Wi-Fi built in, and makes its own network for a phone when there is none around. File Transfer also works over a USB cable from your computer."
       },
       "install": "The Brick's graphics and Wi-Fi need closed files made for its chips, which ZyperOS doesn't pass on. The installer downloads them from where they are published and puts them only on your card.",
       "after_install": "Take the card out, and the Brick starts its own system, as before.",
@@ -76,10 +81,147 @@
           "id": "brick-faq",
           "q": "Does it run on the TrimUI Brick?",
           "a": [
-            "Yes, from 1.0.6: the TrimUI Brick (TG3040), from its own microSD card. It never writes to the Brick's own storage. Pick it in ZyperOS Installer, which adds the closed files its graphics and Wi-Fi need. The Dreamcast, Nintendo 64, PSP and Saturn, the old-screen shaders, Screen Colors, Night Mode and Flash Drive came to it in 1.1.0. Ports, rumble, NES Player 2, the charge limit and its lights are not there yet. Nobody has tried Bluetooth headphones on it yet. The Brick Hammer runs the same card, but nobody has tried one yet either. Not the Brick Pro yet.",
+            "Yes, from 1.0.6: the TrimUI Brick (TG3040), from its own microSD card. It never writes to the Brick's own storage. Pick it in ZyperOS Installer, which adds the closed files its graphics and Wi-Fi need. The Dreamcast, Nintendo 64, PSP and Saturn, the old-screen shaders, Screen Colors, Night Mode and Flash Drive came to it in 1.1.0. 1.1.1 brings PortMaster's ports, OpenBOR and your own PICO-8, rumble, NES Player 2, the Link Cable over Wi-Fi, its own hotspot for File Transfer, the charge limit and the charging screen while it is off, the battery and side lights on its LEDs, a boot screen in your theme, MENU + START to go home, and a crash report after a restart. MENU's menu over a port is not there yet. A tester has played through Bluetooth headphones on it. The Brick Hammer runs the same card, but nobody has tried one yet. Not the Brick Pro yet.",
             "I don't have a Brick myself: players on the ZyperOS Discord test it for me, and their logs show me what to fix."
           ],
           "link": "See the page for the Brick"
+        }
+      ]
+    },
+    {
+      "id": "smartpro",
+      "name": "TrimUI Smart Pro",
+      "short": "Smart Pro",
+      "test": true,
+      "size_mm": [188, 80],
+      "color": { "hex": "#333333", "of": "black", "source": "a seller's product photo of the black Smart Pro (Data Frog's listing, white, black and grey), its flat face" },
+      "model": {
+        "glb": "models/smartpro.glb",
+        "poster": "models/smartpro-poster.png",
+        "thumb": "models/smartpro-thumb.png",
+        "music": "models/smartpro-music.png",
+        "poster_px": [1720, 880],
+        "frame_mm": 99.92,
+        "label": "Black TrimUI Smart Pro",
+        "studio": { "env": 0.4, "tone": 0.48, "softbox": 0.35, "coat": 0.2 }
+      },
+      "captures": "smartpro",
+      "alts": {
+        "controls-tab": "The in-game Controls tab with button remapping and a TrimUI Smart Pro drawing that highlights the selected buttons."
+      },
+      "facts": [
+        { "value": "45", "label": "Systems to explore", "note": true },
+        { "value": "16:9", "label": "The launcher across its wide screen" },
+        { "value": "2", "label": "Sticks, both in your games" }
+      ],
+      "fact_note": "*On its test cards. Testers are still trying the Dreamcast, Nintendo 64, PSP and Saturn on it.",
+      "hidden_systems": [],
+      "missing": {
+        "ports": null,
+        "usb-tethering": null,
+        "player2": null,
+        "link-cable": null,
+        "rumble": null,
+        "side-lights": "its lights are not mapped yet",
+        "charge-limit": "not tried on one yet",
+        "charging-off": "not tried on one yet",
+        "hotspot": "not tried on one yet",
+        "usb-ask": "not tried on one yet"
+      },
+      "lines": {
+        "release-note": "Free and open source. On the Smart Pro, in testing: no release yet.",
+        "summary-systems": "45 systems and the Nintendo DS. Ports come later.",
+        "summary-gameplay": "Save slots, hotkeys and shaders.",
+        "summary-care": "Battery care and sensible power use.",
+        "summary-connections": "File Transfer and system updates, over its own Wi-Fi.",
+        "systems-ports": "No PortMaster ports on the Smart Pro yet.",
+        "p2-adapter": "Not on the Smart Pro yet.",
+        "hotspot": "The Smart Pro makes its own hotspot. Scan its QR code from your phone.",
+        "charging": "Turn the Smart Pro off with a charger in. Zyper rests beside the charge, charging power and time remaining.",
+        "headphones": "Nobody has tried headphones in the Smart Pro's jack yet.",
+        "bluetooth": "Bluetooth headphones work on the Smart Pro, for game sound.",
+        "wifi-faq": "No: the TrimUI Smart Pro has Wi-Fi built in.",
+        "guide": "The guide shows the GKD Pixel 2. Smart Pro test cards come from the ZyperOS Discord."
+      },
+      "install": "No release carries the Smart Pro yet. Testers on the ZyperOS Discord run test cards: ZyperOS Installer writes one only from an image file you choose. Like the Brick, it needs closed files for its graphics and Wi-Fi, which the installer downloads and puts only on your card.",
+      "faq": [
+        {
+          "id": "smartpro-faq",
+          "q": "Does it run on the TrimUI Smart Pro?",
+          "a": [
+            "Not in a release yet. The TrimUI Smart Pro (TG5040) runs ZyperOS from test cards, from its own microSD card. The launcher fills its 1280x720 screen in 16:9, both sticks reach your games, and the Dreamcast, Nintendo 64, PSP and Saturn and the old-screen shaders are on it, with some stutter in heavy Nintendo 64 games. Ports, NES Player 2, the Link Cable, rumble and its lights are not there yet. On one tester's unit it still stops a few seconds after the start, and I am finding out why.",
+            "I don't have a Smart Pro myself: players on the ZyperOS Discord test it for me, and their logs show me what to fix."
+          ],
+          "link": "See the page for the Smart Pro"
+        }
+      ]
+    },
+    {
+      "id": "r36s",
+      "name": "R36S",
+      "short": "R36S",
+      "test": true,
+      "size_mm": [80, 119],
+      "color": { "hex": "#ecece8", "of": "white", "source": "the white R36S of the maker's product photos (tools/build-r36s-model.py)" },
+      "model": {
+        "glb": "models/r36s.glb",
+        "poster": "models/r36s-poster.png",
+        "thumb": "models/r36s-thumb.png",
+        "music": "models/r36s-music.png",
+        "poster_px": [880, 1200],
+        "frame_mm": 136.25,
+        "label": "White R36S",
+        "studio": { "env": 0.4, "tone": 0.58, "softbox": 0.35, "coat": 0.2 }
+      },
+      "captures": "r36s",
+      "alts": {
+        "controls-tab": "The in-game Controls tab with button remapping and an R36S drawing that highlights the selected buttons."
+      },
+      "facts": [
+        { "value": "0", "label": "Closed files on its card" },
+        { "value": "45", "label": "Systems on its shelves", "note": true },
+        { "value": "2", "label": "Sticks in your games, L3 and R3 too" }
+      ],
+      "fact_note": "*On its test cards. Nobody has played the Dreamcast, Nintendo 64, PSP or Saturn on one yet.",
+      "hidden_systems": [],
+      "missing": {
+        "ports": null,
+        "player2": null,
+        "link-cable": null,
+        "rumble": null,
+        "shaders-old": "not tried on one yet",
+        "usb-tethering": "not working on its test cards yet",
+        "usb-ask": "no USB question; SSH while File Transfer is open",
+        "hotspot": "no Wi-Fi adapter seen on its test cards yet",
+        "charge-limit": "not tried on one yet",
+        "charging-off": "not tried on one yet",
+        "side-lights": "it has none"
+      },
+      "lines": {
+        "release-note": "Free and open source. On the R36S, in testing: no release yet.",
+        "summary-systems": "45 systems and the Nintendo DS. Ports come later.",
+        "summary-gameplay": "Save slots, hotkeys and shaders.",
+        "summary-care": "Battery care and sensible power use.",
+        "summary-connections": "File Transfer and system updates, with a USB Wi-Fi adapter.",
+        "systems-ports": "No PortMaster ports on the R36S yet.",
+        "p2-adapter": "Not on the R36S yet.",
+        "hotspot": "The R36S has no Wi-Fi of its own: a USB Wi-Fi adapter goes in its OTG port.",
+        "headphones": "ZyperOS does not read the R36S's headphone jack yet.",
+        "bluetooth": "The R36S has no Bluetooth.",
+        "wifi-faq": "Yes: the R36S has no Wi-Fi built in, and takes a USB Wi-Fi adapter in its OTG port. On my V21 board's last test card, the port saw no adapter yet.",
+        "guide": "The guide shows the GKD Pixel 2. R36S test images come from the ZyperOS Discord."
+      },
+      "install": "No release carries the R36S yet. Testers on the ZyperOS Discord run test images: ZyperOS Installer writes one only from an image file you choose, and asks which board your R36S has, for its screen. Clone boards are not supported. It needs no closed files.",
+      "after_install": "The R36S has no storage of its own: it starts from this card.",
+      "faq": [
+        {
+          "id": "r36s-faq",
+          "q": "Does it run on the R36S?",
+          "a": [
+            "Not in a release yet. The R36S (RK3326) runs ZyperOS from test images on its first card slot. Its boards and screens differ, so ZyperOS Installer asks which board you have: the V12, V21, V22, V30 and their kin. Clone boards are not supported. It runs on a tester's V12 board, and I test it on my own V21. Ports, NES Player 2, the Link Cable, Bluetooth, rumble and the headphone jack are not there yet, and USB Wi-Fi adapters do not work on it yet.",
+            "Players on the ZyperOS Discord test it with me, and their logs show me what to fix."
+          ],
+          "link": "See the page for the R36S"
         }
       ]
     }

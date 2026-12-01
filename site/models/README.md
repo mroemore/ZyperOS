@@ -93,11 +93,12 @@ sh mk/site.sh
 
 The landing page shows the handhelds in `site/devices.json`; `mk/site_devices.py`
 builds the page's parts for them, and `make check-site-devices` builds the page
-with made-up ones added. Each handheld here has its `.glb`, its poster and a
-quarter-size thumbnail for the hero's row (`<id>-thumb.png`), all written by
-its `tools/build-<id>-model.py`.
+with made-up ones added. Each handheld here has its `.glb`, its poster, a
+quarter-size thumbnail for the hero's row (`<id>-thumb.png`) and the music
+section's picture (`<id>-music.png`, the poster's pose with its own Now Playing
+on the screen), all written by its `tools/build-<id>-model.py`.
 
-Both scripts light the product the same way: Blender's own studio light
+Every script lights the product the same way: Blender's own studio light
 (`studio.exr`, Poly Haven's studio_small_01, CC0) for its reflections, the
 area lights for clean highlights, and a broad softbox behind the camera that a
 metal face mirrors back. The colours are the makers' own, sampled from their
@@ -137,12 +138,13 @@ The photos are reference only: nothing is traced from them, and no maker's
 mark is on the model. It is a visual reconstruction, not CAD: every number
 the script marks GUESS was not measured, and a caliper's number replaces it.
 It is the white R36S of the maker's product photos: a white shell, glossy
-black keys and d-pad, A B X Y's letters in their four colours, the sticks'
-black caps in light grey rings, the seam under the glass, the grille's dot
+black keys and d-pad, A B X Y's letters in their four colours, the sticks
+as Nintendo Switch-style sticks in light grey rings (a black collar, the
+cap with a raised rim and a dished top, as the Smart Pro's), the seam under the glass, the grille's dot
 and the microphone's hole, one volume rocker, the ribs down the sides' lower
 part, the panel and the ribbed grip on the back, and the shoulders as black
-paddles angled out past it. The R36S is on no page of the site yet
-(`site/devices.json` has no entry for it).
+paddles angled out past it. The site shows it as a test handheld
+(`"test": true` in `site/devices.json`).
 
 ```sh
 R36S_SCREEN=SHOT.png blender -t 4 --background --python-exit-code 1 --python tools/build-r36s-model.py -- --render
@@ -155,3 +157,35 @@ straight-on render: `blender --background build/r36s-model/r36s.blend
 --python video/device/render-device.py -- OUT_DIR 2000`, which writes
 `r36s-front.png` and its `.json` at the Pixel 2's and the Brick's 22 px a
 millimetre.
+
+## TrimUI Smart Pro
+
+`smartpro.glb`, `smartpro-poster.png`, `smartpro-thumb.png` and
+`smartpro-music.png` are the TrimUI Smart Pro, built by
+`tools/build-smartpro-model.py` from the published outline (188 x 80 x 17
+mm) and the key places measured on the line drawing in TrimUI's user manual,
+the numbers `src/device/smartpro_model.c` and `src/tourdevice.c`'s Smart Pro
+art draw the launcher's own Smart Pro with. The drawing is reference only:
+nothing is traced from it, and none of TrimUI's marks is on the model. Like
+the launcher's art, the body is one block with rounded ends, r 27: its back's
+grips are not measured, so they are not drawn. Its screen is 113.3 x 63.7 mm,
+16:9; its `Screen` mesh's UVs fill it, and `site/pixel2.js` draws a picture of
+any shape into it whole. It is the black Smart Pro, sampled from a seller's
+product photo of it (Data Frog's listing of the original Smart Pro, which
+came in white, black and grey): the shell dark grey (`#333333` on its flat
+face), the keys darker (`#1f1f1f`) with their letters raised in the same
+plastic, the caps dark grey, the sticks' light rings frosted white. The shoulders' heights and depths and
+the sticks' shape are measured on TrimUI's six-view product image (the white
+Smart Pro, 5.54 px a millimetre): L and R 1 mm proud down the corner, L2
+and R2 no taller but triggers reaching behind the back, and Switch-style
+sticks, a cap 11.6 across with a raised rim and a dished top on a collar.
+The site shows it as a test handheld.
+
+```sh
+blender --background --python-exit-code 1 --python tools/build-smartpro-model.py -- --render
+```
+
+The poster uses the Pixel 2 poster's pose, studio and scale (8.807 px a
+millimetre), 1720 x 880 for the wide Smart Pro, with
+`res/readme/smartpro/systems.png` (1368 x 768, the launcher's 16:9 canvas)
+on its screen, or `SMARTPRO_SCREEN`.

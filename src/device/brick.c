@@ -7,6 +7,8 @@
 #include "charging.h"
 #include "charging_rule.h"
 #include "atomic.h"
+#include "bootlock.h"
+#include "bootmount.h"
 #include "audioout.h"
 #include "clamp.h"
 #include "db.h"
@@ -23,16 +25,20 @@
 #include "thermal.h"
 #include "wdog.h"
 #include "keymap.h"
+#include "spawn.h"     /* plat_wifi_radio: the Wi-Fi script */
 #ifdef ZYPEROS_DESK
 #include "desk.h"
 #include "deskcable.h"
 #endif
 
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #ifdef __linux__
 #include <linux/input.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 #include "evcode_linux.h"   /* the profiles' codes, held to Linux's */
 #include <sys/ioctl.h>
 #endif
@@ -79,8 +85,115 @@ const char *P_ROMS = "/mnt/SDCARD/Roms";
 #endif
 const char *P_USERDATA = "/mnt/SDCARD/.userdata/" ZYPEROS_DEVICE_ID;
 
-/* The Brick's boot screen is drawn before anything could say a theme to it */
-int plat_boot_theme(const char *text) { (void)text; return 0; }
+/* ---- the boot screen's theme ---- */
+
+/* theme.txt on the card's boot partition (src/boottheme.h), which U-Boot's
+ * boot.scr reads (plastron's board/zyperos/bootstate.cmd) and puts on the
+ * kernel's line for the splash (splash-fb.c's theme_light). The Brick's start
+ * keeps the partition mounted read-only at /boot for good (plastron's
+ * init.d/brick: the closed files the system links to), and the same device
+ * mounted a second time with other flags is refused, so it is made writable
+ * where it is for the write, and read-only again after, as System Update does
+ * (update/slots.c). Never at the same moment as System Update's confirm,
+ * which writes bootstate.txt at the same ten seconds into a start
+ * (src/shelf_draw.c) and would make /boot read-only under this write: the
+ * two take the boot partition's lock (src/bootlock.h). Without /boot (a
+ * system that never mounted it), mounted at BOOT_RUN for the write and let go
+ * of, as the Pixel 2 does. Written whole under another name and renamed over,
+ * so a cut write leaves the old file, which boot.scr reads as it was. A step
+ * that fails says which and why. The Smart Pro's system is the Brick's, its
+ * boot partition the same partition 1 at /boot. */
+#define BOOT_DEV "/dev/mmcblk0p1"
+#define BOOT_RUN "/run/zyperos-boot-theme"
+
+#if defined(__linux__) && !defined(ZYPEROS_DESK)
+static int boot_theme_failed(const char *step, const char *what)
+{
+	fprintf(stderr, "boot theme: %s %s: %s\n", step, what, strerror(errno));
+	return 0;
+}
+
+/* Where BOOT_DEV is mounted, into dir, and whether read-only: false when it
+ * is not mounted (src/bootmount.h, the finder System Update uses too) */
+static bool boot_mounted(char *dir, size_t n, bool *ro)
+{
+	static char text[16384];
+	FILE *f = fopen("/proc/mounts", "r");
+	size_t got;
+	int r = 0;
+
+	if (!f) return false;
+	got = fread(text, 1, sizeof text - 1, f);
+	fclose(f);
+	text[got] = '\0';
+	if (!bootmount_find(text, BOOT_DEV, NULL, dir, n, &r)) return false;
+	*ro = r != 0;
+	return true;
+}
+#endif
+
+int plat_boot_theme(const char *text)
+{
+#if defined(__linux__) && !defined(ZYPEROS_DESK)
+	const unsigned long flags = MS_NOATIME | MS_NOSUID | MS_NODEV;
+	char dir[256], path[320], tmp[320];
+	size_t len = strlen(text);
+	bool ro = false, remounted = false, mounted = false;
+	int lock, fd, ok;
+
+	/* A computer, or a system with no card's boot partition */
+	if (access(BOOT_DEV, F_OK) != 0) return 0;
+	if ((lock = bootlock_take(BOOTLOCK_WAIT_MS)) < 0) {
+		boot_theme_failed("lock", BOOTLOCK_PATH);
+		return -1;
+	}
+	if (boot_mounted(dir, sizeof dir, &ro)) {
+		if (ro) {
+			if (mount(BOOT_DEV, dir, "vfat", MS_REMOUNT | flags, "")) {
+				boot_theme_failed("remount read-write", dir);
+				bootlock_drop(lock);
+				return -1;
+			}
+			remounted = true;
+		}
+	} else {
+		mkdir(BOOT_RUN, 0700);
+		if (mount(BOOT_DEV, BOOT_RUN, "vfat", flags | MS_NOEXEC, "")) {
+			boot_theme_failed("mount", BOOT_DEV);
+			bootlock_drop(lock);
+			return -1;
+		}
+		snprintf(dir, sizeof dir, "%s", BOOT_RUN);
+		mounted = true;
+	}
+	snprintf(path, sizeof path, "%s/theme.txt", dir);
+	snprintf(tmp, sizeof tmp, "%s/theme.new", dir);
+	/* O_CLOEXEC: a program another thread starts meanwhile never keeps it,
+	 * and the read-only remount busy with it */
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	ok = fd >= 0 || boot_theme_failed("open", tmp);
+	ok = ok && (write(fd, text, len) == (ssize_t)len || boot_theme_failed("write", tmp));
+	ok = ok && (fsync(fd) == 0 || boot_theme_failed("fsync", tmp));
+	if (fd >= 0 && close(fd) && ok) ok = boot_theme_failed("close", tmp);
+	ok = ok && (rename(tmp, path) == 0 || boot_theme_failed("rename", path));
+	if (!ok) unlink(tmp);
+	/* The whole card's, after a big transfer as long as it takes (wdog.h) */
+	wdog_hold("the card's sync");
+	sync();
+	wdog_release();
+	if (remounted && mount(BOOT_DEV, dir, "vfat", MS_REMOUNT | MS_RDONLY | flags, ""))
+		boot_theme_failed("remount read-only", dir);
+	if (mounted && umount(BOOT_RUN)) {
+		boot_theme_failed("umount", BOOT_RUN);
+		if (umount2(BOOT_RUN, MNT_DETACH)) boot_theme_failed("detach", BOOT_RUN);
+	}
+	bootlock_drop(lock);
+	return ok ? 1 : -1;
+#else
+	(void)text;
+	return 0;
+#endif
+}
 const char *P_SHARED = "/mnt/SDCARD/.userdata/shared";
 /* Over The Hare's page. On the card rather than in the binary so it can be
  * restyled with a text editor and a reload, which is the whole argument for
@@ -91,17 +204,15 @@ const char *P_FONT = "/mnt/SDCARD/ZyperOS/menu.ttf";
 
 SDL_Renderer *plat_renderer(void) { return ren; }
 
-/* The boot animation is plastron's splash, drawing into the framebuffer's
- * last page until ZyperOS draws. EGL's setup moves the screen to an empty page
- * before ZyperOS has drawn anything, which the splash puts back; so it is told
- * when the next move is ZyperOS's first frame, with a SIGUSR1, as on the
- * Pixel 2. By name, as nothing here knows its pid; none running (the splash
- * already gone) is nothing to tell. */
-static void signal_splash(int sig)
+/* `sig` to every process whose name is `name` ("splash", "gauge"): by name,
+ * as nothing here knows their pids; none running is nothing to tell */
+static void signal_named(const char *name, int sig)
 {
 	DIR *proc = opendir("/proc");
 	struct dirent *e;
+	char want[32];
 
+	snprintf(want, sizeof want, "%s\n", name);
 	while (proc && (e = readdir(proc))) {
 		char path[64], comm[32] = { 0 };
 		int fd;
@@ -109,12 +220,19 @@ static void signal_splash(int sig)
 		if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
 		snprintf(path, sizeof path, "/proc/%s/comm", e->d_name);
 		if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) continue;
-		if (read(fd, comm, sizeof comm - 1) > 0 && !strcmp(comm, "splash\n"))
+		if (read(fd, comm, sizeof comm - 1) > 0 && !strcmp(comm, want))
 			kill(atoi(e->d_name), sig);
 		close(fd);
 	}
 	if (proc) closedir(proc);
 }
+
+/* The boot animation is plastron's splash, drawing into the framebuffer's
+ * last page until ZyperOS draws. EGL's setup moves the screen to an empty page
+ * before ZyperOS has drawn anything, which the splash puts back; so it is told
+ * when the next move is ZyperOS's first frame, with a SIGUSR1, as on the
+ * Pixel 2. */
+static void signal_splash(int sig) { signal_named("splash", sig); }
 
 /* The screens' shader is on this frame already (plat_screen_finish) */
 static bool fx_done;
@@ -293,6 +411,11 @@ void plat_present(void)
 }
 /* The window, or screen_tex on a panel of another size, or bend_tex */
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, screen_target()); }
+
+/* The texture the window's frame is kept in where there is one: the desk's
+ * screen, screen_tex on a panel of another size (the curve's frame is
+ * drawn onto it). The Brick's own panel is drawn straight into: NULL */
+SDL_Texture *plat_shown(void) { return window_target(); }
 
 /* The Brick's screen is its panel: the picture goes straight into the frame,
  * and what is drawn after it lands on top of it. On a panel of another size
@@ -825,6 +948,17 @@ void plat_input_wait(unsigned ms)
 	poll(p, n, (int)ms);
 }
 
+/* L2 and R2 together flash the battery's level on the LEDs, where the
+ * profile says so (battery_chord: the Brick's, not the Smart Pro's); the
+ * engine says when, outside a game only, as on the Pixel 2. The LEDs are
+ * plastron's gauge's: SIGUSR1 asks it. */
+static void ask_gauge(void)
+{
+#ifndef ZYPEROS_DESK
+	signal_named("gauge", SIGUSR1);
+#endif
+}
+
 void plat_input_poll(in_state *st)
 {
 	wdog_feed();                    /* the loop came round (wdog.h) */
@@ -838,6 +972,7 @@ void plat_input_poll(in_state *st)
 	 * input owns the volume, so the launcher must not re-apply a level over
 	 * Diatom's while Diatom holds it. Diatom polls the same switch on its own
 	 * side for the same reason. */
+	plat_in_battery(ask_gauge);
 	plat_in_begin(st);
 	plat_audio_jack_poll();
 	/* And the mute switch, for the same reason and on the same frame. */
@@ -1245,6 +1380,16 @@ bool plat_cable_link(char *addr, size_t n)
 	return true;
 }
 
+const char *plat_cable_addr(void)
+{
+#ifdef ZYPEROS_DESK
+	static char desk[32];
+
+	if (deskcable_on() && deskcable_link(desk, sizeof desk)) return desk;
+#endif
+	return CABLE_ADDR;
+}
+
 /* The cable as on the Pixel 2 (src/usblink.h): charging only until asked.
  * plastron's usbgadget script makes the network gadget at boot and binds it
  * only in Developer Mode (a development image's); ZyperOS asks once a plug
@@ -1390,6 +1535,7 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 	return false;
 }
 bool plat_usb_iphone(void) { return false; }
+void plat_cable_join(bool on) { (void)on; }
 
 /* The controller lets go of the cable and takes it again, so the computer
  * sees the Brick plugged in afresh, when the link needs it (cablefresh.h):
@@ -1833,6 +1979,17 @@ bool plat_cable_link(char *addr, size_t n)
 	(void)addr; (void)n;
 	return false;
 }
+/* The Brick's address on its cable (the device's CABLE_ADDR), or desk
+ * mode's stand-in for it */
+const char *plat_cable_addr(void)
+{
+#ifdef ZYPEROS_DESK
+	static char desk[32];
+
+	if (deskcable_on() && deskcable_link(desk, sizeof desk)) return desk;
+#endif
+	return "10.55.0.2";
+}
 void plat_cable_reconnect(void)
 {
 #ifdef ZYPEROS_DESK
@@ -1878,6 +2035,7 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 	return false;
 }
 bool plat_usb_iphone(void) { return false; }
+void plat_cable_join(bool on) { (void)on; }
 static void jack_forget(void) { }
 static void mute_forget(void) { muted = -1; }
 void plat_backlight(bool on, const char *why) { (void)on; (void)why; }
@@ -1931,12 +2089,23 @@ int plat_brightness_raw(int level) { return level >= 0 && level <= BRIGHT_MAX ? 
 int plat_brightness_raw(int level) { (void)level; return -1; }
 #endif
 
+/* A press of a level key: the bar on the screen, and the level on the LEDs
+ * (MENU > Side Lights' Volume and Brightness), at an end of the scale too */
+static void say_level(bool volume, int val, int max)
+{
+	char line[48];
+
+	side_lights_level_line(line, sizeof line, volume, val, max);
+	plat_side_lights_say(line);
+}
+
 void plat_volume_nudge(int delta)
 {
 	if (mixer_fd < 0) return;
 	apply_volume(clampi((cur_vol < 0 ? 0 : cur_vol) + delta, 0, VOL_MAX));
 	levels_save();
 	plat_osd_show(2, cur_vol, VOL_MAX);
+	say_level(true, cur_vol, VOL_MAX);
 }
 
 void plat_brightness_nudge(int delta)
@@ -1945,6 +2114,7 @@ void plat_brightness_nudge(int delta)
 	apply_brightness(clampi(cur_bright + delta, 0, BRIGHT_MAX));
 	levels_save();
 	plat_osd_show(1, cur_bright, BRIGHT_MAX);
+	say_level(false, cur_bright, BRIGHT_MAX);
 }
 
 void plat_volume_set_pct(int pct)
@@ -1967,16 +2137,85 @@ void plat_brightness_set(int level)
  * wlan0 goes with it, so here no wlan0 is only the radio off - and MENU >
  * Wi-Fi, where the player turns it on, shows only where there is Wi-Fi. */
 bool plat_has_wifi(void)      { return true; }
-/* Bluetooth, CPU shaders (Off and Sharp-Shimmerless, port/brick.c), two
- * speakers, F1 and F2 for brightness, no battery lights and no Player 2:
- * its profile's (src/device/brick_profile.c), or on the host desktop's. */
 
+/* The hotspot's radio: with the supplicant stopped (wifi_down) the chip is
+ * off and wlan0 gone, so on is plastron's init.d/wpa_supplicant radio, the
+ * chip's modules and wlan0 up with no supplicant, and off its stop, the
+ * chip off again. Off after every hotspot, also when Wi-Fi comes back after
+ * it: the chip starts again from its firmware in station mode, as at a
+ * Wi-Fi On, never as hostapd left it. On the host, no chip. */
+#define WIFI_SCRIPT "/etc/init.d/wpa_supplicant"
+bool plat_wifi_radio(bool on)
+{
+#if defined(__linux__) && !defined(ZYPEROS_DESK)
+	char *argv[] = { (char *)WIFI_SCRIPT, (char *)(on ? "radio" : "stop"), NULL };
+	char out[256] = "";
+	int rc = spawn_capture(argv, out, sizeof out, 20);
+
+	if (!on) return true;
+	if (rc != 0 || access("/sys/class/net/wlan0", F_OK) != 0) {
+		fprintf(stderr, "wifi: the radio did not come on for the hotspot (%d)%s%s\n", rc,
+		        out[0] ? ": " : "", out);
+		return false;
+	}
+	fprintf(stderr, "wifi: the radio on for the hotspot, no supplicant\n");
+	return true;
+#else
+	return !on;
+#endif
+}
+/* Bluetooth, the GPU's shaders, two speakers, F1 and F2 for brightness, the
+ * battery on its LEDs (the Brick's, not the Smart Pro's), and Player 2: its
+ * profile's (src/device/brick_profile.c), or on the host desktop's. */
+
+/* MENU > Side Lights, on the Brick's LEDs: one line on the card, in the file
+ * plastron's gauge reads at its start and again on SIGHUP (its board's
+ * /etc/default/gauge names it; the line's words, src/sidelights.h), as on
+ * the Pixel 2. Replaced whole (src/atomic.h), so the gauge never reads half
+ * a line; a missing file is every part but Battery Level. On a Smart Pro no
+ * gauge drives anything and the page is not offered (its profile has no
+ * battery_chord), so the file is never written there. The host keeps the
+ * stubs: it has no gauge, and its shots no card. */
+#ifndef ZYPEROS_DESK
+#define SIDE_LIGHTS_FILE "/mnt/SDCARD/.userdata/" ZYPEROS_DEVICE_ID "/side-lights"
+
+side_lights plat_side_lights(void)
+{
+	char text[128] = "";
+	int fd = open(SIDE_LIGHTS_FILE, O_RDONLY | O_CLOEXEC);
+	ssize_t n;
+
+	if (fd < 0) return LIGHTS_DEFAULT;
+	n = read(fd, text, sizeof text - 1);
+	close(fd);
+	text[n > 0 ? n : 0] = '\0';
+	return side_lights_parse(text);
+}
+
+void plat_side_lights_set(side_lights on)
+{
+	char line[96];
+	FILE *f = atomic_open(SIDE_LIGHTS_FILE, 0644);
+
+	if (!f) return;
+	side_lights_line(on, line, sizeof line);
+	fprintf(f, "%s\n", line);
+	if (atomic_commit(f, SIDE_LIGHTS_FILE)) signal_named("gauge", SIGHUP);
+}
+
+/* The gauge's FIFO, which it makes at its start (src/sidelights.h); nothing
+ * when no gauge is there to read it */
+void plat_side_lights_say(const char *line) { side_lights_say_to(SIDE_LIGHTS_FIFO, line); }
+#else
 side_lights plat_side_lights(void) { return LIGHTS_DEFAULT; }
 void plat_side_lights_set(side_lights on) { (void)on; }
 void plat_side_lights_say(const char *line) { (void)line; }
+#endif
 
 /* The A133's DRAM clock is its kernel's, with nothing here to lower. */
 void plat_ram_idle(bool idle) { (void)idle; }
+/* No clock of its own changes under the Brick's sound */
+void plat_sound_clocks(bool playing) { (void)playing; }
 
 /* ---- the chip's temperature ---- */
 
@@ -2035,20 +2274,55 @@ static int read_avg_or_now(const char *avg, const char *now)
 }
 #endif
 
-/* No charge limit on the Brick's charger, but the fake gauge has one, for a
- * host shot of MENU > Charge Limit */
+/* MENU > Charge Limit: plastron's AXP2202 driver's end threshold, where it
+ * holds the battery, and its start threshold, CHARGE_LIMIT_GAP under it,
+ * where it charges again, as on the Pixel 2: 80% holds between 78 and 80%.
+ * The driver (kernel patch 0047) holds it by keeping the USB input to
+ * 100 mA, under what the Brick draws, and never turns the charger off, so a
+ * cable pulled at the limit changes nothing; it puts the start 2 under the
+ * end itself, and the launcher writes it too, as on the Pixel 2. plastron's
+ * `make charge-limit-check` holds the two numbers equal. A system without
+ * the patch has no such file, and the page is not offered. Or the fake
+ * gauge's file, for a host shot. */
+#define CHARGE_LIMIT      AXP_BATTERY "/charge_control_end_threshold"
+#define CHARGE_START      AXP_BATTERY "/charge_control_start_threshold"
+#define CHARGE_LIMIT_GAP  2
+#define CHARGE_LIMIT_FAKE "/tmp/zyperos_fake_charge_limit"
+
 bool plat_charge_limit_supported(void)
 {
-	return access("/tmp/zyperos_fake_charge", F_OK) == 0;
+	return access(CHARGE_LIMIT, W_OK) == 0 || access("/tmp/zyperos_fake_charge", F_OK) == 0;
+}
+
+/* A number into a sysfs file that is there already, whole in one write */
+static void write_sysfs(const char *path, const char *v)
+{
+	int fd = open(path, O_WRONLY | O_CLOEXEC);
+	size_t n = strlen(v);
+
+	if (fd < 0) return;
+	if (write(fd, v, n) != (ssize_t)n)
+		fprintf(stderr, "charge limit: %s: %s\n", path, strerror(errno));
+	close(fd);
 }
 
 void plat_charge_limit_set(int pct)
 {
+	char v[8];
 	FILE *f;
 
-	if (access("/tmp/zyperos_fake_charge", F_OK) != 0) return;
-	if ((f = fopen("/tmp/zyperos_fake_charge_limit", "w"))) {
-		fprintf(f, "%d\n", pct);
+	if (pct < 50 || pct > 100) pct = 100;
+	snprintf(v, sizeof v, "%d\n", pct);
+	if (access(CHARGE_LIMIT, W_OK) == 0) {
+		write_sysfs(CHARGE_LIMIT, v);
+		/* After the end: the driver checks the start against it, and
+		 * writing the end moves the start too. 100 is no limit. */
+		if (pct < 100) {
+			snprintf(v, sizeof v, "%d\n", pct - CHARGE_LIMIT_GAP);
+			write_sysfs(CHARGE_START, v);
+		}
+	} else if (access("/tmp/zyperos_fake_charge", F_OK) == 0 && (f = fopen(CHARGE_LIMIT_FAKE, "w"))) {
+		fputs(v, f);
 		fclose(f);
 	}
 }
@@ -2056,11 +2330,14 @@ void plat_charge_limit_set(int pct)
 /* The gauge for the charging screen and the corner's time left
  * (src/charging.h), read as the Pixel 2 reads rk817's: the charge, the
  * battery's current and voltage, its charge in mAh where the driver says,
- * the cable, and Full. A charger plugged in leaves the Brick off (its
- * U-Boot's patch 0009), so the screen comes only with POWER or Auto Off on
- * the cable (charge_instead, src/powerscreens.c). The test file comes
- * first, as on the Pixel 2, so a host shot or a check can draw the screen;
- * the host has no gauge. */
+ * the cable, and Full. The screen comes with POWER or Auto Off on the cable
+ * (charge_instead, src/powerscreens.c), and at a start a charger made: the
+ * cable plugged into a Brick that was off (plastron's U-Boot patch 0012 and
+ * boot-prelude.cmd, zycharge=1), or plugged in during a power-off
+ * (plastron's lastoff and launch.sh's off-pending), as on the Pixel 2. The
+ * Smart Pro's boot loader still turns it off again for a charger, so there
+ * only the second. The test file comes first, as on the Pixel 2, so a host
+ * shot or a check can draw the screen; the host has no gauge. */
 bool plat_charge_read(ch_reading *r)
 {
 	FILE *f = fopen("/tmp/zyperos_fake_charge", "r");
@@ -2092,9 +2369,10 @@ bool plat_charge_read(ch_reading *r)
 		r->full_mah = v > 0 ? v / 1000 : -1;
 		r->online = read_int(AXP_USB_ONLINE) == 1;
 		if (file_head(AXP_BATTERY "/status", st, sizeof st) > 0) r->full = !strncmp(st, "Full", 4);
-		/* Never held: the Brick has no charge limit, so a "Not charging"
-		 * on the cable is not one holding it */
-		r->held = false;
+		/* Held at the charge limit: the driver says "Not charging" with
+		 * the cable in only then (kernel patch 0047); a system without
+		 * the patch has no limit, and no file to say one is set */
+		r->held = r->online && !strncmp(st, "Not charging", 12) && access(CHARGE_LIMIT, F_OK) == 0;
 		/* Not told: the port's BC1.2 answer is "dedicated charger" for a
 		 * computer's USB-A port too (kernel patch 0029), so the screen
 		 * says "charger" */

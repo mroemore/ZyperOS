@@ -29,9 +29,6 @@
 
 #ifdef __linux__
 
-#include <fcntl.h>
-#include <signal.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #define WPA_CLI  "/usr/sbin/wpa_cli"
@@ -299,67 +296,15 @@ int wifi_scan(wifi_net *out, int max)
 	return wifi_scan_take(out, max);
 }
 
-/* Ask for a lease. The vendor's own invocation, from /etc/wifi/udhcpc_wlan0.
- *
- * Lifted out of wifi_connect because associating is not the only way to end up
- * associated: wpa_supplicant rejoins a saved network by itself the moment it
- * starts, and nothing was fetching an address for that.
- *
- * Fire and forget, NOT spawn_capture(), which waits, and this can take
- * `-t 5 -T 7` - thirty-five seconds - before -b gives up and backgrounds
- * itself. wifi_status is polled from the menu, so waiting there would stall
- * the shelf for half a minute on a network that is simply slow to answer.
- * Double-forked so the child is reparented to init and there is no zombie to
- * reap, because nothing here is going to come back and wait for it. */
-static bool g_dhcp_asked;   /* a lease has been requested for this join */
-
-#define DHCP_PID "/var/run/udhcpc.wlan0.pid"
-
-/* The client already running for wlan0, from its PID file, or 0. */
-static pid_t dhcp_running(void)
-{
-	char buf[16] = "";
-	int fd = open(DHCP_PID, O_RDONLY);
-	pid_t pid;
-
-	if (fd < 0) return 0;
-	if (read(fd, buf, sizeof buf - 1) < 0) buf[0] = '\0';
-	close(fd);
-	pid = (pid_t)atoi(buf);
-	return pid > 0 && kill(pid, 0) == 0 ? pid : 0;
-}
-
-static void dhcp_start(void)
-{
-	pid_t pid;
-
-	/* No -q: the client stays, and renews the lease before it runs out. With
-	 * -q it took one address and left, so a session longer than the router's
-	 * lease kept an address the router could hand to someone else. Staying
-	 * means a second call finds it running: a new join gets a new lease by
-	 * asking that one to renew now (SIGUSR1) rather than starting another.
-	 * /etc/init.d/wpa_supplicant stops it with the radio. */
-	pid = dhcp_running();
-	if (pid) { kill(pid, SIGUSR1); return; }
-
-	pid = fork();
-	if (pid < 0) return;
-	if (pid == 0) {
-		if (fork() == 0) {
-			char *argv[] = { (char *)"/sbin/udhcpc", (char *)"-i", (char *)WLAN,
-			                 (char *)"-S", (char *)"-t", (char *)"5",
-			                 (char *)"-T", (char *)"7", (char *)"-b",
-			                 (char *)"-p", (char *)DHCP_PID, NULL };
-			int null = open("/dev/null", O_RDWR);
-
-			if (null >= 0) { dup2(null, 1); dup2(null, 2); }
-			execv(argv[0], argv);
-			_exit(127);
-		}
-		_exit(0);
-	}
-	waitpid(pid, NULL, 0);          /* the middle one, which exits at once */
-}
+/* The address. ZyperOS starts no DHCP client of its own: the system's
+ * wpa_cli in action mode owns wlan0's (plastron's /usr/lib/zyperos/wifi-dhcp,
+ * which /etc/init.d/wpa_supplicant starts with the supplicant). It asks for a
+ * lease on each join, the supplicant's own CONNECTED, and lets it go on each
+ * drop, so a join here, a rejoin by the supplicant itself or the Link
+ * Cable's join all get an address with nothing asked from this file. It used
+ * to be asked from here and from launch.sh as each saw a join, and at a
+ * Smart Pro's start (2026-11-30) both saw the same one in the same
+ * millisecond: two clients on wlan0, each with a lease. */
 
 /* The supplicant's control socket for wlan0. It is there while wpa_supplicant
  * runs and goes with it: wifi_down stops the service, and the socket is
@@ -389,29 +334,18 @@ wifi_state wifi_status(char *ssid, int ssid_cap, char *ip, int ip_cap)
 	/* COMPLETED is associated, which is not the same as usable.
 	 *
 	 * wpa_supplicant rejoins a saved network on its own at startup, so the
-	 * state reaches COMPLETED with no lease, no route and no udhcpc ever
-	 * having run - and reporting that as CONNECTED put the SSID in the menu
-	 * and lit up every row that needs the network. Over The Hare then opened
-	 * and said "Wi-Fi went away", which is the one thing that had not
-	 * happened. An association with no address is still connecting.
-	 *
-	 * And it will stay that way unless something asks: the only udhcpc call
-	 * used to be inside wifi_connect, the path taken by choosing an SSID by
-	 * hand. Asking here is what makes an auto-rejoin finish by itself. */
+	 * state reaches COMPLETED before the DHCP client has a lease - and
+	 * reporting that as CONNECTED put the SSID in the menu and lit up every
+	 * row that needs the network. Over The Hare then opened and said "Wi-Fi
+	 * went away", which is the one thing that had not happened. An
+	 * association with no address is still connecting. */
 	if (!strcmp(state, "COMPLETED")) {
 		char addr[64];
 
-		if (kv(out, "ip_address", addr, sizeof addr) && addr[0]) {
-			g_dhcp_asked = false;  /* armed again for the next association */
+		if (kv(out, "ip_address", addr, sizeof addr) && addr[0])
 			return WIFI_CONNECTED;
-		}
-		/* Once per association, not once per poll: this is called from
-		 * menu_build, and a udhcpc per frame would be a fork bomb wearing a
-		 * status query's clothes. */
-		if (!g_dhcp_asked) { g_dhcp_asked = true; dhcp_start(); }
 		return WIFI_CONNECTING;
 	}
-	g_dhcp_asked = false;              /* not associated: arm for the next one */
 	if (!strcmp(state, "SCANNING") || !strcmp(state, "DISCONNECTED") ||
 	    !strcmp(state, "INACTIVE"))   return WIFI_IDLE;
 	return WIFI_CONNECTING;
@@ -502,7 +436,8 @@ bool wifi_connect(const char *ssid, const char *psk)
 
 	/* Association is not instant and a wrong passphrase looks exactly like a
 	 * slow one until the supplicant gives up, so this waits rather than
-	 * reporting a success the moment the command was accepted. */
+	 * reporting a success the moment the command was accepted. CONNECTED is
+	 * with the address the join's DHCP client got (see wifi_status). */
 	for (i = 0; i < 20; i++) {
 		sleep(1);
 		if (wifi_status(NULL, 0, NULL, 0) == WIFI_CONNECTED) break;
@@ -512,8 +447,6 @@ bool wifi_connect(const char *ssid, const char *psk)
 	/* Only now is the credential worth keeping. Saving before association
 	 * would fill the config with passwords that never worked. */
 	wpa(out, sizeof out, "save_config", NULL, NULL, NULL);
-
-	dhcp_start();
 	return true;
 
 fail:
@@ -555,20 +488,7 @@ bool wifi_forget(const char *ssid)
 /* ---- a network for a while (the Link Cable) -------------------------------- */
 
 static char g_temp_id[16];
-static bool g_temp_was_off, g_temp_leased;
-
-/* A new lease now, for the network the radio is on: the one udhcpc holds
- * is the last network's, and a renew would ask that network's server. Its
- * release and then its renew start it over (busybox udhcpc: SIGUSR2,
- * SIGUSR1); with none running, one. */
-static void dhcp_again(void)
-{
-	pid_t pid = dhcp_running();
-
-	if (!pid) { dhcp_start(); return; }
-	kill(pid, SIGUSR2);
-	kill(pid, SIGUSR1);
-}
+static bool g_temp_was_off;
 
 bool wifi_join_temp(const char *ssid, const char *psk)
 {
@@ -597,7 +517,6 @@ bool wifi_join_temp(const char *ssid, const char *psk)
 	 * supplicant (not in its file, which is never saved here):
 	 * wifi_join_temp_end enables them again */
 	if (!wpa_ok("select_network", g_temp_id, NULL, NULL)) goto fail;
-	g_temp_leased = false;
 	return true;
 
 fail:
@@ -612,14 +531,10 @@ int wifi_join_temp_poll(char *ip, int n)
 	char addr[32] = "";
 
 	if (!g_temp_id[0]) return -1;
+	/* Joined, with the address its DHCP server gave: the system's client
+	 * let the last network's go at the drop select_network made, and asked
+	 * this one's at the join (wifi_status) */
 	if (wifi_status(NULL, 0, addr, sizeof addr) != WIFI_CONNECTED) return 0;
-	/* Joined: a lease from its server, asked for once; the address the
-	 * last network gave is not one on this network */
-	if (!g_temp_leased) {
-		g_temp_leased = true;
-		dhcp_again();
-		return 0;
-	}
 	if (!addr[0] || !strncmp(addr, "169.254.", 8)) return 0;
 	if (ip && n > 0) snprintf(ip, (size_t)n, "%s", addr);
 	return 1;
@@ -637,10 +552,9 @@ void wifi_join_temp_end(void)
 		wifi_down();
 		return;
 	}
-	/* Back to a saved network, as the supplicant picks one, and a lease
-	 * from it once it is on */
+	/* Back to a saved network, as the supplicant picks one; the system's
+	 * DHCP client asks it for a lease as it joins */
 	wpa(out, sizeof out, "reassociate", NULL, NULL, NULL);
-	dhcp_again();
 }
 
 #else  /* host build: no radio, and the shelf still has to run */

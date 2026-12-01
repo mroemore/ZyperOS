@@ -10,4 +10,7 @@ config BR2_PACKAGE_GAUGE
 	  MENU > Side Lights, the row under the cursor in a loop. ZyperOS's
 	  MENU > Side Lights picks which parts show
 	  (words in .userdata/pixel2/side-lights on the card, read again on
-	  SIGHUP). Started by init, with respawn.
+	  SIGHUP). Started by init, with respawn. A board's own battery,
+	  setting and lights are in its /etc/default/gauge: the TrimUI
+	  Brick's 23 RGB LEDs as one frame, four groups of them the four
+	  lights.

@@ -551,24 +551,14 @@ static unsigned load_band_fit(app *a, const load_layout *L, unsigned mark, float
  * not assumed, and neither the words nor the cover in Zyper's frame, which
  * the layout does not let happen (LOAD_ZYPER_X). Otherwise it says on stderr
  * which fell short and by how much, and --portload fails the shot. */
-bool port_loading_draw(app *a, const system_cfg *s, int i)
+SDL_Texture *loading_cover(app *a, int i, int *tw, int *th, float *cb, bool *own)
 {
 	sysview *v = &a->view[a->sys_cursor];
 	const char *title = v->list.items[i].title;
-	int o = shelf_owner(a, a->sys_cursor, i), tw = 0, th = 0, role, k, steps = 0;
-	int moved = 0;
-	float cb = 1.0f, floor = 0.0f, top, out = 0.0f;
-	float worst[LOAD_HELD] = { 21.0f, 21.0f, 21.0f, 0.0f };
-	SDL_Texture *cover = game_get_tex(a, i, &tw, &th, &cb), *tex = NULL;
-	const unsigned mark = ui_sys_mark(s->accent);
-	const SDL_Rect zyper = { LOAD_ZYPER_X, LOAD_ZYPER_Y, LOAD_ZYPER_W, LOAD_ZYPER_H };
-	const Uint64 t0 = SDL_GetPerformanceCounter();
-	unsigned band = mark;
-	bool own = false, read = false, clear, held;
-	back_grid *g;
-	load_layout L;
-	SDL_Rect lifted, last;
+	int o = shelf_owner(a, a->sys_cursor, i);
+	SDL_Texture *cover = game_get_tex(a, i, tw, th, cb);
 
+	*own = false;
 	/* The shelf's card when it has one for this theme, and otherwise one
 	 * read or made now, as the shelf would with no worker: the shelf may not
 	 * have drawn it yet, or holds the card of the theme that was. */
@@ -579,13 +569,13 @@ bool port_loading_draw(app *a, const system_cfg *s, int i)
 		if (!own_cover_path(a, o, &v->list.items[i], theme_index(), art, sizeof art))
 			box_art_path(a->sys.systems[o].folder, v->list.items[i].name, art, sizeof art);
 		preview_path(a, o, &v->list.items[i], prev, sizeof prev);
-		cover = load_image(a->r, art, &tw, &th, &cb);
-		if (!cover) cover = load_image(a->r, prev, &tw, &th, &cb);
+		cover = load_image(a->r, art, tw, th, cb);
+		if (!cover) cover = load_image(a->r, prev, tw, th, cb);
 		if (!cover) {
-			cover = ui_make_card(a->r, title, a->sys.systems[o].accent, &tw, &th);
-			cb = 1.0f;
+			cover = ui_make_card(a->r, title, a->sys.systems[o].accent, tw, th);
+			*cb = 1.0f;
 		}
-		own = cover != NULL;
+		*own = cover != NULL;
 	}
 	/* As it is: the shelf's texture may be drawn faded elsewhere */
 	if (cover) {
@@ -593,6 +583,62 @@ bool port_loading_draw(app *a, const system_cfg *s, int i)
 		SDL_SetTextureAlphaMod(cover, 255);
 		SDL_SetTextureColorMod(cover, 255, 255, 255);
 	}
+	return cover;
+}
+
+void *loading_backdrop_read(app *a, SDL_Texture *cover, int tw, int th)
+{
+	return back_read(a, cover, tw, th);
+}
+
+void loading_backdrop_draw(app *a, void *grid, float floor)
+{
+	SDL_Texture *tex = NULL;
+
+	if (grid) {
+		tex = SDL_CreateTexture(a->r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+		                        BACK_W, BACK_H);
+		if (tex) {
+			SDL_SetTextureScaleMode(tex, SDL_ScaleModeLinear);
+			SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+		}
+	}
+	back_draw(a, grid, tex, floor);
+	if (tex) SDL_DestroyTexture(tex);
+}
+
+float loading_scrim_at(float y, float floor) { return back_scrim(y, floor); }
+
+float loading_worst(app *a, const SDL_Rect *q, SDL_Color c)
+{
+	Uint8 *px = q->w > 0 && q->h > 0 ? malloc((size_t)q->w * q->h * 4) : NULL;
+	float worst = 0.0f;
+
+	if (px && SDL_RenderReadPixels(a->r, q, SDL_PIXELFORMAT_RGBA32, px, q->w * 4) == 0)
+		worst = load_worst_in(px, q, q, luminance(c.r, c.g, c.b), 21.0f);
+	free(px);
+	return worst;
+}
+
+bool port_loading_draw(app *a, const system_cfg *s, int i)
+{
+	sysview *v = &a->view[a->sys_cursor];
+	const char *title = v->list.items[i].title;
+	int tw = 0, th = 0, role, k, steps = 0;
+	int moved = 0;
+	float cb = 1.0f, floor = 0.0f, top, out = 0.0f;
+	float worst[LOAD_HELD] = { 21.0f, 21.0f, 21.0f, 0.0f };
+	SDL_Texture *cover, *tex = NULL;
+	const unsigned mark = ui_sys_mark(s->accent);
+	const SDL_Rect zyper = { LOAD_ZYPER_X, LOAD_ZYPER_Y, LOAD_ZYPER_W, LOAD_ZYPER_H };
+	const Uint64 t0 = SDL_GetPerformanceCounter();
+	unsigned band = mark;
+	bool own = false, read = false, clear, held;
+	back_grid *g;
+	load_layout L;
+	SDL_Rect lifted, last;
+
+	cover = loading_cover(a, i, &tw, &th, &cb, &own);
 
 	load_layout_make(&L, s, title, tw, th);
 	last = load_line_rect(&L, LOAD_SAY, L.lines[LOAD_SAY] - 1);

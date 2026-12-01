@@ -130,6 +130,7 @@ static const char GAMES_SCHEMA[] =
 	"  synopsis TEXT,"
 	"  scraped INTEGER,"
 	"  title TEXT NOT NULL DEFAULT '',"
+	"  renamed INTEGER,"
 	"  PRIMARY KEY(folder, file)"
 	");";
 
@@ -165,13 +166,19 @@ static bool run(db *d, const char *sql)
 	return rc == SQLITE_OK;
 }
 
-/* Existing cards predate title. Inspect the column rather than ignoring an
- * ALTER error: an unreadable or locked schema must not look like an upgrade.
- * ALTER adds a default without replacing rows, keys, settings or timestamps. */
+/* Existing cards predate title and renamed. Inspect the columns rather than
+ * ignoring an ALTER error: an unreadable or locked schema must not look like
+ * an upgrade. ALTER adds a column without replacing rows, keys, settings or
+ * timestamps.
+ *
+ * renamed (db.h, db_game_title_fill): 1 on a row Rename moved (db_game_move),
+ * 0 on one written since it came (db_game_set), and NULL on a row from before
+ * it, which nothing on the card can tell either way: an import and a Rename
+ * left the same row. */
 static bool games_schema(db *d)
 {
 	sqlite3_stmt *st = NULL;
-	bool has_title = false;
+	bool has_title = false, has_renamed = false;
 	int rc;
 
 	if (!run(d, GAMES_SCHEMA) || !run(d, SS_MISS_SCHEMA) || !run(d, USER_TITLES_SCHEMA)) return false;
@@ -180,10 +187,12 @@ static bool games_schema(db *d)
 	while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
 		const char *name = (const char *)sqlite3_column_text(st, 1);
 		if (name && !strcmp(name, "title")) has_title = true;
+		if (name && !strcmp(name, "renamed")) has_renamed = true;
 	}
 	sqlite3_finalize(st);
-	return rc == SQLITE_DONE && (has_title || run(d,
-	       "ALTER TABLE games ADD COLUMN title TEXT NOT NULL DEFAULT '';"));
+	return rc == SQLITE_DONE &&
+	       (has_title || run(d, "ALTER TABLE games ADD COLUMN title TEXT NOT NULL DEFAULT '';")) &&
+	       (has_renamed || run(d, "ALTER TABLE games ADD COLUMN renamed INTEGER;"));
 }
 
 /* A database SQLite cannot read where it starts - not a database at all, or
@@ -750,9 +759,12 @@ bool db_game_set(db *d, const char *folder, const char *file, const game_meta *m
 	 * ships sqlite 3.12.2, which predates ON CONFLICT. */
 	if (sqlite3_prepare_v2(d->h,
 	               "INSERT OR REPLACE INTO games(folder,file,year,publisher,developer,"
-	               "players,genres,esrb,note,synopsis,scraped,title)"
+	               "players,genres,esrb,note,synopsis,scraped,title,renamed)"
 	               " VALUES(?,?,?,?,?,?,?,?,?,?,?,COALESCE(NULLIF(?,''),"
-	               " (SELECT title FROM games WHERE folder=? AND file=?),''));", -1, &st, NULL) != SQLITE_OK)
+	               " (SELECT title FROM games WHERE folder=?13 AND file=?14),''),"
+	               " CASE WHEN EXISTS(SELECT 1 FROM games WHERE folder=?13 AND file=?14)"
+	               " THEN (SELECT renamed FROM games WHERE folder=?13 AND file=?14) ELSE 0 END);",
+	               -1, &st, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(st,  1, folder,        -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(st,  2, file,          -1, SQLITE_TRANSIENT);
@@ -764,6 +776,8 @@ bool db_game_set(db *d, const char *folder, const char *file, const game_meta *m
 	sqlite3_bind_text(st,  8, m->esrb,       -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(st,  9, m->note,       -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(st, 10, m->synopsis,   -1, SQLITE_TRANSIENT);
+	/* The row's renamed mark goes with it, as its title does: a scrape over a
+	 * game Rename moved is still a game the player named. */
 	/* When, so a re-scrape can skip what it already has and a stale row can be
 	 * told from one that was never written. Not in game_meta: nothing on a
 	 * screen asks for it. */
@@ -801,7 +815,7 @@ bool db_game_move(db *d, const char *folder, const char *from, const char *to)
 	bool ok;
 
 	if (!d || !folder || !from || !to ||
-	    sqlite3_prepare_v2(d->h, "UPDATE OR REPLACE games SET file=?, title='' WHERE folder=? AND file=?;",
+	    sqlite3_prepare_v2(d->h, "UPDATE OR REPLACE games SET file=?, title='', renamed=1 WHERE folder=? AND file=?;",
 	                       -1, &st, NULL) != SQLITE_OK)
 		return false;
 	sqlite3_bind_text(st, 1, to, -1, SQLITE_TRANSIENT);
@@ -812,6 +826,28 @@ bool db_game_move(db *d, const char *folder, const char *from, const char *to)
 	/* A file renamed shows its new name: no player's name, under either */
 	user_title_drop(d, folder, from);
 	user_title_drop(d, folder, to);
+	return ok;
+}
+
+bool db_game_title_fill(db *d, const char *folder, const char *file, const char *title,
+                        bool keeps_name)
+{
+	sqlite3_stmt *st = NULL;
+	char t[GAME_TITLE_MAX];
+	bool ok;
+
+	if (!d || !folder || !file) return false;
+	title_text(title, t, sizeof t);
+	if (!t[0] || sqlite3_prepare_v2(d->h,
+	               "UPDATE games SET title=? WHERE folder=? AND file=? AND title=''"
+	               " AND (renamed=0 OR (renamed IS NULL AND ?));", -1, &st, NULL) != SQLITE_OK)
+		return false;
+	sqlite3_bind_text(st, 1, t, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(st, 2, folder, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(st, 3, file, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_int(st, 4, keeps_name);
+	ok = sqlite3_step(st) == SQLITE_DONE && sqlite3_changes(d->h) > 0;
+	sqlite3_finalize(st);
 	return ok;
 }
 

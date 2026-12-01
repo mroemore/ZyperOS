@@ -10,7 +10,10 @@
  * The output on a device is ALSA, opened by name like MP4's (src/mp4d/pcm.c)
  * and menu music's (src/pcm_out.c, which both use): "default", which is the
  * system's dmix in front of the codec, so these mix with MP4 and with a
- * paused game without either knowing, or the DAC's own mixed device. It never
+ * paused game without either knowing, or the DAC's own mixed device. On a
+ * Bluetooth headset the launcher holds, its place in the launcher's own mix
+ * beside the menu music (src/pcm_share.h): the headset is one program's at
+ * a time, so the two share one stream of it. It never
  * touches a mixer control: the volume keys, the mute switch and the DAC's
  * software volume all sit below the mix, so they set these sounds as they set
  * everything else. On the desktop build it is SDL's default audio device
@@ -18,7 +21,7 @@
 #include "uisound.h"
 
 #include "fileio.h"
-#include "pcm_out.h"
+#include "pcm_share.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -68,21 +71,21 @@ static struct {
 /* 40 ms of buffer asked for; dmix may give more, which UIS_AHEAD keeps
  * unfilled. Started on the first slice written, not once that buffer is full:
  * a tick is shorter than it, and would wait for the next sound to be heard. */
-static pcm_out g_pcm = {
+static pcm_share g_pcm = { .out = {
 	.who = "uisound", .rate = UIS_RATE, .buffer_us = 40000, .start = UIS_SLICE,
 	.samples = 512, .ahead = UIS_AHEAD, .poll_ms = 2, .tail_ms = 20,
-};
+} };
 
 static bool out_write(const int16_t *buf, int frames)
 {
-	long ahead = pcm_out_delay(&g_pcm);
+	long ahead = pcm_share_delay(&g_pcm);
 
 	/* Hold back to UIS_AHEAD of what is heard. A stream that ran dry while
 	 * nothing played cannot say, which is not a reason to wait; the write
 	 * brings it back. SDL's writes wait by g_pcm.ahead instead. */
 	if (ahead > UIS_AHEAD)
 		usleep((useconds_t)((ahead - UIS_AHEAD) * 1000000LL / UIS_RATE));
-	return pcm_out_write(&g_pcm, buf, frames);
+	return pcm_share_write(&g_pcm, buf, frames);
 }
 
 /* ---- the thread -------------------------------------------------------------- */
@@ -134,7 +137,7 @@ static void close_output(bool drain)
 {
 	g.open = false;
 	SDL_UnlockMutex(g.lock);
-	pcm_out_close(&g_pcm, drain);
+	pcm_share_close(&g_pcm, drain);
 	SDL_LockMutex(g.lock);
 }
 
@@ -174,7 +177,7 @@ static int player(void *unused)
 			if ((int)(now - retry_at) < 0) { g.nv = 0; continue; }
 			snprintf(dev, sizeof dev, "%s", g.want);
 			SDL_UnlockMutex(g.lock);
-			ok = pcm_out_open(&g_pcm, dev);
+			ok = pcm_share_open(&g_pcm, dev);
 			SDL_LockMutex(g.lock);
 			if (!ok) {
 				retry_at = SDL_GetTicks() + UIS_RETRY_MS;

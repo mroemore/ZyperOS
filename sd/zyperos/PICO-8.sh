@@ -79,15 +79,21 @@ esac
 # it, and make check-pico8 holds the two the same.
 NEG_OK=1
 
-# The window PICO-8 gets: the panel's first mode, landscape, as SDL turns a
-# portrait panel (launch.sh); 640 x 480 when the system does not say
+# The window PICO-8 gets: the panel, landscape, as SDL turns a portrait panel
+# (launch.sh). As the handheld's device.sh says it (ZYPEROS_PANEL, the
+# Brick's: its framebuffer is no DRM display), else the first mode of the DRM
+# display, else 640 x 480
 W=640 H=480
-for m in /sys/class/drm/card*-*/modes; do
-	read -r m < "$m" 2> /dev/null || continue
-	case $m in
-	[0-9]*x[0-9]*) W=${m%%x*} H=${m#*x} H=${H%%[!0-9]*}; break ;;
-	esac
-done
+case ${ZYPEROS_PANEL:-} in
+[0-9]*x[0-9]*) W=${ZYPEROS_PANEL%%x*} H=${ZYPEROS_PANEL#*x} ;;
+*)
+	for m in /sys/class/drm/card*-*/modes; do
+		read -r m < "$m" 2> /dev/null || continue
+		case $m in
+		[0-9]*x[0-9]*) W=${m%%x*} H=${m#*x} H=${H%%[!0-9]*}; break ;;
+		esac
+	done ;;
+esac
 [ "$H" -gt "$W" ] && { m=$W; W=$H; H=$m; }
 
 # The mode drawn, and its size: Diatom's arithmetic for a square 128-pixel
@@ -130,10 +136,15 @@ echo "pico8: Display ${ZYPEROS_DISPLAY:-(none)}, drawn $MODE at $DRAW_RECT on ${
 export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 # O at the bottom and X beside it, as fake08 lays PICO-8 out (src/controls.c)
 # and the Controls pages say. PICO-8 takes SDL's "a" as O, and SDL's own
-# mapping of the Pixel 2's joypad (its log.txt) has "a" on BTN_SOUTH, which
-# this pad sends from the A cap, on the right: so O was the A cap and X the B
+# mapping of the joypad (the Pixel 2's log.txt) has "a" on BTN_SOUTH, which
+# the pad sends from the A cap, on the right: so O was the A cap and X the B
 # cap (device test, 2026-11-19). The same mapping with the two swapped, for
-# this pad's id, which SDL reads before any mapping of PICO-8's own.
+# this pad's id, which SDL reads before any mapping of PICO-8's own. The pad
+# is the handheld's, as its device.sh exports it: ZYPEROS_SDL_PAD, its GUID
+# and name as SDL knows them, ZYPEROS_SDL_PAD_CRC, the name's checksum, and
+# ZYPEROS_SDL_PAD_DPAD, SDL's number for the d-pad's up, the four in a row
+# (the Brick's pad has MENU and two front keys before them). Without them,
+# no line for the joypad: SDL's own mapping, O and X as it lays them.
 #
 # And the player's buttons over that (DESIGN.md 11.45, src/p8pad.h): the
 # launcher turns the PICO-8 shelf's remap rows for this cart into the same
@@ -144,11 +155,22 @@ export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-kmsdrm}"
 # buttons SDL numbers as the joypad's. Only a line for one of these pads, of
 # the characters a mapping has, is taken; with none, the lines of nothing
 # changed
-JOY="190043d2010000000221000000010000,gkd_pixel2_joypad,"
+JOY=${ZYPEROS_SDL_PAD:-}
 VPAD="06000000595a00000900000001000000,ZyperOS pad for PICO-8,"
-BODY="a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,dpup:b10,dpdown:b11,dpleft:b12,dpright:b13,lefttrigger:b6,righttrigger:b7,"
-PAD="${JOY}${BODY}crc:d243,platform:Linux,"
-VPADLINE="${VPAD}${BODY}platform:Linux,"
+# The body for a pad whose d-pad starts at SDL's button $1
+body() {
+	echo "a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,dpup:b$1,dpdown:b$(($1 + 1)),dpleft:b$(($1 + 2)),dpright:b$(($1 + 3)),lefttrigger:b6,righttrigger:b7,"
+}
+PAD=
+case ${ZYPEROS_SDL_PAD_DPAD:-} in
+'' | *[!0-9]*) JOY= ;;
+*) [ -n "$JOY" ] && PAD="${JOY}$(body "$ZYPEROS_SDL_PAD_DPAD")crc:${ZYPEROS_SDL_PAD_CRC:-0000},platform:Linux," ;;
+esac
+[ -n "$JOY" ] || echo "pico8: no pad named (ZYPEROS_SDL_PAD); SDL's own mapping of the joypad"
+# portkeys's pad numbers its buttons as the Pixel 2's joypad does
+# (tools/pkvpad.c). With no pad named, no line is taken for one: "/" starts
+# no line a mapping has (BAD, below)
+VPADLINE="${VPAD}$(body 10)platform:Linux,"
 PADFILE=${ZYPEROS_FLAG_DIR:-/tmp}/zyperos-pico8-pad
 BAD='*[!A-Za-z0-9:,_.+~ -]*'
 if [ -f "$PADFILE" ]; then
@@ -156,14 +178,18 @@ if [ -f "$PADFILE" ]; then
 		case $LINE in
 		"") ;;
 		$BAD) echo "pico8: $PADFILE has a line that is no mapping; the buttons as they ship for it" ;;
-		"$JOY"*) PAD=$LINE; echo "pico8: the player's buttons: ${LINE#"$JOY"}" ;;
 		"$VPAD"*) VPADLINE=$LINE ;;
+		"${JOY:-/}"*) PAD=$LINE; echo "pico8: the player's buttons: ${LINE#"$JOY"}" ;;
 		*) echo "pico8: $PADFILE has a line for another pad; the buttons as they ship for it" ;;
 		esac
 	done < "$PADFILE"
 fi
-export SDL_GAMECONTROLLERCONFIG="$PAD
+if [ -n "$PAD" ]; then
+	export SDL_GAMECONTROLLERCONFIG="$PAD
 $VPADLINE"
+else
+	export SDL_GAMECONTROLLERCONFIG="$VPADLINE"
+fi
 # PICO-8's first two controllers as one player 1 (its merge_joysticks, a
 # setting of config.txt with no flag): the joypad, and portkeys's pad when
 # there is one, which PICO-8 may count first or second. Silent while

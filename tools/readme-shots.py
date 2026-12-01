@@ -54,8 +54,10 @@ import zlib
 
 ROOT=Path(__file__).resolve().parents[1]
 # The handheld the README shows, as its own profile draws it (src/device/
-# pixel2_profile.c): its keys, rows and words, the Pixel 2's and no other's
-DEVICE='pixel2'
+# pixel2_profile.c): its keys, rows and words, the Pixel 2's and no other's.
+# DEVICE in the environment names another (brick, smartpro, r36s), for its
+# own shots in res/readme/<id>/ by the same names
+DEVICE=os.environ.get('DEVICE','pixel2')
 # The demonstration library: well-known games on the systems the home shows,
 # as empty files, each with the libretro-thumbnails name its art is filed
 # under (--art). folder: [(the file on the card, libretro's name)]

@@ -76,6 +76,8 @@ bool plat_has_rumble(void)           { return active->rumble; }
 bool plat_brightness_on_volume(void) { return active->chords.bright == DEV_BRIGHT_MENU_VOL; }
 bool plat_battery_lights(void)       { return active->chords.battery_chord; }
 bool plat_player2(void)              { return active->player2; }
+bool plat_link_wifi(void)            { return active->link_wifi; }
+bool plat_link_cable(void)           { return active->link_cable; }
 /* True unless a device whose gamma table is a kernel node that may not be
  * built overrides it (the SP's /dev/disp): the menu hides Screen Colors and
  * Night Mode rather than offering controls that do nothing. */

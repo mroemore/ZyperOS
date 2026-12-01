@@ -10,7 +10,7 @@
  * Only two of its files run here: pico8_64, its 64-bit ARM program, and
  * pico8.dat beside it. config/systems.cfg's brings line names them, so the
  * shelf's core run:ZyperOS/pico8/PICO-8.sh counts as on the card only with
- * both there (src/main.c, core_ready), and sd/pixel2/PICO-8.sh runs it as
+ * both there (src/main.c, core_ready), and sd/zyperos/PICO-8.sh runs it as
  * OpenBOR runs: a program of its own, with ZyperOS's in-game menu over it.
  *
  * Splore is an entry of the shelf's own, first on it (pinned whatever the

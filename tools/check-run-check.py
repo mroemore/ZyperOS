@@ -15,6 +15,10 @@
   by another process is waited for and taken once it ends, however it ends
   (a lock, not a folder left behind); and the time a check waited said on
   its line
+- the skips: a check that passed and said "skipped" named with its line
+  ("check-x: skipped, no SDL2", "skipped: ...", a part "... skipped, ..."),
+  one that failed, a test's "ok ... skipped ..." line or a recipe echoed
+  into a log not
 - the slots' folder: the user's own cache, not /tmp; one that another user
   could write (mode 777) refused, and the run with it; a slot that is a link
   refused, the file it points to left as it was
@@ -332,9 +336,36 @@ def i18n_parts():
         check(again == parts, f'i18n, {n} parts: the same deal again')
 
 
+def skips(cr):
+    tmp = Path(tempfile.mkdtemp(prefix='check-run-skips-'))
+    old = cr.LOGS
+    cr.LOGS = tmp
+    try:
+        logs = {
+            'check-gone': 'building...\ncheck-gone: skipped, no Gambatte built for this computer (x.sh)\n',
+            'check-bare': 'skipped: no SDL2 here to build the launcher with\n',
+            'check-part': 'ok one\nshotfeel: PICO-8\'s shutter skipped, no ALSA on this computer\nok two\n',
+            'check-ran': 'ok   a layout that skipped the parser\nPASS frames skipped none\ncheck-ran: ok\n',
+            'check-echo': '\techo "check-y: skipped, no SDL2"; \\\ncheck-echo: ok\n',
+            'check-failed': 'check-failed: skipped, but then FAIL\n',
+        }
+        for c, text in logs.items():
+            (tmp / f'{c}.log').write_text(text)
+        got = dict(cr.skipped(list(logs) + ['check-nolog'], ['check-failed']))
+        check(got.get('check-gone') == 'check-gone: skipped, no Gambatte built for this computer (x.sh)',
+              'skips: "check-x: skipped, ..." named with its line')
+        check(got.get('check-bare', '').startswith('skipped: no SDL2'), 'skips: "skipped: ..." named')
+        check('check-part' in got, 'skips: a part of a check skipped, named')
+        check(not {'check-ran', 'check-echo', 'check-failed', 'check-nolog'} & set(got),
+              'skips: not a test\'s ok line, an echoed recipe, a failed check or a missing log')
+    finally:
+        cr.LOGS = old
+
+
 def main():
     cr = load()
     shards(cr)
+    skips(cr)
     i18n_parts()
     slots(cr)
     print(f'check-checkrun: {"all passed" if not fails else f"{len(fails)} FAILED"}')

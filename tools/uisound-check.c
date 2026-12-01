@@ -114,35 +114,46 @@ static void setting(void)
 	   "a position out of range steps from the default");
 }
 
-/* Never on Bluetooth: in Auto with a headset connected, in either policy's
- * case that resolves to it, whatever else is plugged in that loses. And the
- * speaker and the jack are the codec's mixed default, the DAC its own. */
+/* On a Bluetooth headset while the launcher holds it, and nowhere while a
+ * game or MP4 does (its A2DP stream is one program's at a time): in Auto
+ * with a headset connected, in either policy's case that resolves to it,
+ * whatever else is plugged in that loses. And the speaker and the jack are
+ * the codec's mixed default, the DAC its own, whoever holds a headset. */
 static void where(void)
 {
 	aout_state s;
-	int p, w, u;
+	int p, w, u, o;
 	bool l, r;
 
 	printf("where:\n");
 	s = st(AOUT_AUTO, false, false, BT);
-	ck(uisound_device(&s) == NULL, "a connected headset in Auto: nowhere");
+	ck(uisound_device(&s, false) == NULL, "a headset a game or MP4 holds: nowhere");
+	ck(uisound_device(&s, true) && !strcmp(uisound_device(&s, true), BT),
+	   "a headset the launcher holds: the headset's own PCM");
 	s = st(AOUT_SPEAKER, false, false, BT);
-	ck(uisound_device(&s) && !strcmp(uisound_device(&s), "default"),
+	ck(uisound_device(&s, true) && !strcmp(uisound_device(&s, true), "default"),
 	   "pinned to Speaker with a headset connected: the speaker");
 	s = st(AOUT_AUTO, false, false, NULL);
-	ck(uisound_device(&s) && !strcmp(uisound_device(&s), "default"), "the speaker: default");
+	ck(uisound_device(&s, true) && !strcmp(uisound_device(&s, true), "default"),
+	   "the speaker: default");
 	s = st(AOUT_AUTO, true, false, BT);
-	ck(uisound_device(&s) && !strcmp(uisound_device(&s), "default"),
+	ck(uisound_device(&s, false) && !strcmp(uisound_device(&s, false), "default"),
 	   "a cable in beats the headset: default");
 	s = st(AOUT_AUTO, false, true, BT);
-	ck(uisound_device(&s) && !strcmp(uisound_device(&s), AOUT_USB_DEVICE), "a DAC: its own device");
+	ck(uisound_device(&s, false) && !strcmp(uisound_device(&s, false), AOUT_USB_DEVICE),
+	   "a DAC: its own device");
 	for (p = 0; p < AOUT_POLICY_COUNT; p++)
 		for (w = 0; w < 2; w++)
-			for (u = 0; u < 2; u++) {
-				aout_state x = st((aout_policy)p, w != 0, u != 0, BT);
-				ck((uisound_device(&x) == NULL) == (aout_resolve(&x) == AOUT_BT),
-				   "silent exactly when the sound goes to the headset");
-			}
+			for (u = 0; u < 2; u++)
+				for (o = 0; o < 2; o++) {
+					aout_state x = st((aout_policy)p, w != 0, u != 0, BT);
+					const char *d = uisound_device(&x, o != 0);
+
+					ck((d == NULL) == (aout_resolve(&x) == AOUT_BT && !o),
+					   "silent exactly when the headset is another program's");
+					ck(!d || aout_device_mixed(d) == (aout_resolve(&x) != AOUT_BT),
+					   "the launcher's own mix exactly for the headset");
+				}
 
 	uisound_sides(AOUT_STEREO, AOUT_WIRED, &l, &r);
 	ck(l && r, "stereo: both sides");

@@ -740,6 +740,17 @@ de = Das war %s. Probier %s.
 ja = それは %s です。%s を押しましょう。
 it = Hai premuto %s. Prova %s.
 
+[tour.wrong.stick]
+note = Zyper's answer to the right stick pushed (the R36S's and the Smart Pro's), as tour.wrong is to a button: the first %s is the stick and its way (tour.key.right_stick_left and the rest), the second what to press, as in tour.wrong. The same words as tour.wrong but where a stick is moved, not pressed. review: pt-BR says "You moved %s" (Moveu %s), as a stick is moved, in Tarik's own words
+en = That's %s. Try %s.
+zh-Hans = 这是 %s。试试 %s。
+es = Eso es %s. Usa %s.
+pt-BR = Moveu %s. Tente %s.
+fr = C'est %s. Essayez %s.
+de = Das war %s. Probier %s.
+ja = それは %s です。%s を押しましょう。
+it = Hai premuto %s. Prova %s.
+
 [tour.wrong.hold_menu]
 note = On the Pixel 2, a volume key alone in the brightness step: brightness is MENU held with it. %s is the MENU key as it is printed: MENU, or FN on the R36S. Keep it as it is, in Latin letters.
 en = That's volume. Hold %s too.
@@ -856,16 +867,49 @@ de = die Helligkeit
 ja = 明るさボタン
 it = un tasto luminosità
 
-[tour.key.right_stick]
-note = The right stick pushed any way, said in "That's %s." (the R36S's and the Smart Pro's): a wrong press in every lesson, as no screen moves with it.
-en = the right stick
-zh-Hans = 右摇杆
-es = el stick derecho
-pt-BR = o analógico direito
-fr = le stick droit
-de = der rechte Stick
-ja = 右スティック
-it = lo stick destro
+[tour.key.right_stick_left]
+note = The right stick pushed one way, said in "That's %s." (the R36S's and the Smart Pro's): a wrong press in every lesson, as no screen moves with it. The direction first, as the d-pad's is said (tour.key.left and the rest), then which stick, so it reads as the left stick's "That's Left." does. Said in tour.wrong.stick; pt-BR names the stick first, as its "Moveu %s." says it ("Moveu o analógico direito à esquerda.").
+en = Left on the right stick
+zh-Hans = 右摇杆向左
+es = Izquierda en el stick derecho
+pt-BR = o analógico direito à esquerda
+fr = Gauche sur le stick droit
+de = Links am rechten Stick
+ja = 右スティックの左
+it = Sinistra sullo stick destro
+
+[tour.key.right_stick_right]
+note = As tour.key.right_stick_left, pushed right.
+en = Right on the right stick
+zh-Hans = 右摇杆向右
+es = Derecha en el stick derecho
+pt-BR = o analógico direito à direita
+fr = Droite sur le stick droit
+de = Rechts am rechten Stick
+ja = 右スティックの右
+it = Destra sullo stick destro
+
+[tour.key.right_stick_up]
+note = As tour.key.right_stick_left, pushed up.
+en = Up on the right stick
+zh-Hans = 右摇杆向上
+es = Arriba en el stick derecho
+pt-BR = o analógico direito para cima
+fr = Haut sur le stick droit
+de = Oben am rechten Stick
+ja = 右スティックの上
+it = Su sullo stick destro
+
+[tour.key.right_stick_down]
+note = As tour.key.right_stick_left, pushed down.
+en = Down on the right stick
+zh-Hans = 右摇杆向下
+es = Abajo en el stick derecho
+pt-BR = o analógico direito para baixo
+fr = Bas sur le stick droit
+de = Unten am rechten Stick
+ja = 右スティックの下
+it = Giù sullo stick destro
 
 [tour.try.left_right]
 note = What to press, said in "Try %s.": the move step's, which takes LEFT and RIGHT alone (the d-pad's or the left stick's), in capitals as its line writes them. tight: the bubble's second line, beside "START: Skip"; es, pt-BR, fr, de and it name the two as a pair, as the choices' do.

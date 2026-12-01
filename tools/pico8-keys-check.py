@@ -5,7 +5,7 @@
 PICO-8.sh do of them. portkeys's half (SELECT's chords, the screenshot,
 CTRL-R, Auto Off) is check-pkkeys's and check-portkeys-flow's.
 
-1. sd/pixel2/PICO-8.sh, its card in a scratch folder and a stand-in
+1. sd/zyperos/PICO-8.sh, its card in a scratch folder and a stand-in
    pico8_64 that writes what it was started with: with no line in /tmp the
    pad's mapping is the one that ships (O on the B cap, X on the A cap); the
    launcher's line for this pad is taken as it is; a line of another pad, or
@@ -66,6 +66,13 @@ GUID = '190043d2010000000221000000010000,gkd_pixel2_joypad,'
 SHIPS = (GUID + 'a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,dpup:b10,'
          'dpdown:b11,dpleft:b12,dpright:b13,lefttrigger:b6,righttrigger:b7,crc:d243,platform:Linux,')
 SWAPPED = SHIPS.replace('a:b1,b:b0,', 'a:b0,b:b1,')
+# The Brick's pad (src/device/brick_input.h's BRICK_SDL_PAD): its d-pad
+# from b13, after MENU and its two front keys
+BGUID = '19001eec427269636b2047616d657000,Brick Gamepad,'
+BSHIPS = (BGUID + SHIPS[len(GUID):].replace('dpup:b10,dpdown:b11,dpleft:b12,dpright:b13,',
+                                            'dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,')
+          .replace('crc:d243,', 'crc:ec1e,'))
+BSWAPPED = BSHIPS.replace('a:b1,b:b0,', 'a:b0,b:b1,')
 # The pad portkeys gives PICO-8 while it holds the joypad (tools/pkvpad.h):
 # its own GUID and name, the same body, no checksum
 VGUID = '06000000595a00000900000001000000,ZyperOS pad for PICO-8,'
@@ -96,11 +103,15 @@ def script(tmp):
     card, flags = d / 'card', d / 'flags'
     said = d / 'said'
 
-    def run(line):
+    # The pad as each handheld's device.sh exports it (sd/<device>/device.sh)
+    PIXEL2 = {'ZYPEROS_SDL_PAD': GUID, 'ZYPEROS_SDL_PAD_CRC': 'd243', 'ZYPEROS_SDL_PAD_DPAD': '10'}
+    BRICK = {'ZYPEROS_SDL_PAD': BGUID, 'ZYPEROS_SDL_PAD_CRC': 'ec1e', 'ZYPEROS_SDL_PAD_DPAD': '13'}
+
+    def run(line, pad=PIXEL2):
         shutil.rmtree(d, ignore_errors=True)
         for p in (card / 'Bios/PICO-8', card / 'Roms/PICO-8', card / 'Saves', flags, card / 'ZyperOS/pico8'):
             p.mkdir(parents=True, exist_ok=True)
-        text = (ROOT / 'sd/pixel2/PICO-8.sh').read_text()
+        text = (ROOT / 'sd/zyperos/PICO-8.sh').read_text()
         check('/mnt/SDCARD' in text, 'PICO-8.sh has /mnt/SDCARD')
         sh = card / 'ZyperOS/pico8/PICO-8.sh'
         sh.write_text(text.replace('/mnt/SDCARD', str(card)))
@@ -114,7 +125,7 @@ def script(tmp):
         # PICO-8's settings as it left them, a merge_joysticks of its own
         (card / 'Saves/PICO-8').mkdir(parents=True, exist_ok=True)
         (card / 'Saves/PICO-8/config.txt').write_text('// a comment\nwindow_size 0 0\nmerge_joysticks 0\n')
-        env = dict(os.environ, ZYPEROS_FLAG_DIR=str(flags), ZYPEROS_DISPLAY='stretch')
+        env = dict(os.environ, ZYPEROS_FLAG_DIR=str(flags), ZYPEROS_DISPLAY='stretch', **pad)
         env.pop('SDL_GAMECONTROLLERCONFIG', None)
         out = subprocess.run(['sh', str(sh), str(card / 'Roms/PICO-8/celeste.p8')], env=env,
                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
@@ -136,6 +147,20 @@ def script(tmp):
     check(got == SHIPS + '\n' + VSHIPS and 'another pad' in log, 'another pad\'s line: the ones that ship')
     got, log = run(GUID + 'a:b1;reboot,b:b0,')
     check(got == SHIPS + '\n' + VSHIPS and 'no mapping' in log, 'a line with what no mapping has: the ones that ship')
+    # The Brick's pad (sd/brick/device.sh): its own GUID and checksum, its
+    # d-pad from b13; portkeys's pad's line the same on both
+    got, log = run(None, BRICK)
+    check(got == BSHIPS + '\n' + VSHIPS, f'as the Brick, no lines in /tmp: its pad\'s line that ships ({got})')
+    got, log = run(BSWAPPED + '\n' + VSWAPPED, BRICK)
+    check(got == BSWAPPED + '\n' + VSWAPPED, 'as the Brick, the launcher\'s two lines: both taken')
+    got, log = run(SWAPPED, BRICK)
+    check(got == BSHIPS + '\n' + VSHIPS and 'another pad' in log,
+          'as the Brick, the Pixel 2\'s line: another pad\'s, the ones that ship')
+    # A handheld that names no pad: portkeys's pad's line alone, SDL's own
+    # mapping for the joypad, said
+    got, log = run(SWAPPED + '\n' + VSWAPPED, {})
+    check(got == VSWAPPED and 'no pad named' in log and 'another pad' in log,
+          'no pad named: the joypad\'s line not taken, portkeys\'s pad\'s taken')
 
 
 # ---- 2. the launcher ------------------------------------------------------

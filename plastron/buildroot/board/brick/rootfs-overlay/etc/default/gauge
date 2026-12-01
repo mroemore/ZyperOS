@@ -1,0 +1,26 @@
+# plastron's gauge on the TrimUI Brick (package/gauge): its battery and
+# charger are the AXP2202's, its MENU > Side Lights setting is in its own card
+# folder, and its lights are the 23 RGB LEDs of the A133's LED controller,
+# written as one frame (kernel patch 0046, /sys/class/led/frame), whose 5 V
+# the kernel turns on only while one is lit.
+#
+# The four lights the gauge draws, bottom to top, are four groups of those
+# LEDs (FRAME_LIGHTS, lights.h's lights_map_parse). Which LED is where on the
+# Brick is not known yet: TrimUI names four places (the F1 and F2 keys, the
+# top bar, the triggers) and no tester has lit them one by one. Until one
+# has, the 23 are four runs in their order on the chain; a tester's photo of
+# L2+R2 at a known level says which run is where, and these numbers change,
+# nothing else. FRAME_LEVEL is a lit channel, of the kernel's 60 at most
+# (TrimUI's own limit).
+#
+# The Smart Pro runs the Brick's system but has its LEDs elsewhere and no
+# Side Lights: board/brick/post-build.sh leaves this file out of its image,
+# and the gauge then waits with nothing to drive.
+BATTERY=/sys/class/power_supply/axp2202-battery/capacity
+STATUS=/sys/class/power_supply/axp2202-battery/status
+CHARGER=/sys/class/power_supply/axp2202-usb/online
+MODE=/mnt/SDCARD/.userdata/brick/side-lights
+FRAME=/sys/class/led/frame
+FRAME_LEDS=23
+FRAME_LIGHTS="0-5 6-11 12-17 18-22"
+FRAME_LEVEL=40

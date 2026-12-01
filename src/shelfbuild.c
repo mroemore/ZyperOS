@@ -7,6 +7,7 @@
 #include "esmedia.h"
 #include "favorites.h"
 #include "gamedel.h"
+#include "gamern.h"
 #include "homesys.h"
 #include "mp4c.h"
 #include "pico8.h"
@@ -1647,6 +1648,7 @@ static struct {
 	/* The folder systems.cfg names and its EmulationStation names, for the
 	 * check to choose the folder again (shelf_folder_choose) */
 	char     home[LIB_NAME], es[160];
+	char     core[CFG_STR];   /* its core, for es_import (gr_shown_only) */
 	uint64_t shown;           /* lib_listing_digest of the listing the shelf showed */
 	uint64_t saved;           /* and of the saved file's, when it had one */
 	bool     in_file;
@@ -2011,6 +2013,7 @@ int scan_all_from(app *a, saved_lib *saved, bool save)
 			snprintf(g_shown[g_nshown].exts, sizeof g_shown[0].exts, "%s", sc->exts);
 			snprintf(g_shown[g_nshown].home, sizeof g_shown[0].home, "%s", sc->home);
 			snprintf(g_shown[g_nshown].es, sizeof g_shown[0].es, "%s", sc->es);
+			snprintf(g_shown[g_nshown].core, sizeof g_shown[0].core, "%s", sc->core);
 			g_shown[g_nshown].shown = digest;
 			g_shown[g_nshown].saved = kept ? digest : 0;
 			g_shown[g_nshown].in_file = kept;
@@ -2128,6 +2131,7 @@ struct lib_check {
 	/* Each shelf's folder systems.cfg names and its EmulationStation names,
 	 * and whether the check chose another folder than the one shown */
 	char        home[CFG_MAX_SYSTEMS][LIB_NAME], es[CFG_MAX_SYSTEMS][160];
+	char        core[CFG_MAX_SYSTEMS][CFG_STR];
 	bool        moved[CFG_MAX_SYSTEMS];
 	/* What lib_check_import wrote of each folder's gamelist.xml */
 	es_import_list got[CFG_MAX_SYSTEMS];
@@ -2158,6 +2162,7 @@ lib_check *lib_check_begin(void)
 		c->splore[k] = g_shown[k].splore;
 		memcpy(c->home[k], g_shown[k].home, sizeof c->home[k]);
 		memcpy(c->es[k], g_shown[k].es, sizeof c->es[k]);
+		memcpy(c->core[k], g_shown[k].core, sizeof c->core[k]);
 	}
 	return c;
 }
@@ -2676,6 +2681,13 @@ void lib_check_free(lib_check *c)
 	free(c);
 }
 
+/* es_import's question: a game whose file Rename never moves, so a row of
+ * it from before Renames were marked is no Rename's. `ctx` is the core. */
+static bool import_keeps_name(const game_entry *g, void *ctx)
+{
+	return gr_shown_only((const char *)ctx, g->file, g->dir);
+}
+
 void lib_check_import(lib_check *c)
 {
 	unsigned t0 = plat_now_ms();
@@ -2683,7 +2695,8 @@ void lib_check_import(lib_check *c)
 
 	for (int k = 0; c && k < c->n; k++)
 		if (c->fresh[k].list.count > 0)
-			rows += es_import(P_ROMS, c->fresh[k].folder, &c->fresh[k].list, &c->got[k]);
+			rows += es_import(P_ROMS, c->fresh[k].folder, &c->fresh[k].list, &c->got[k],
+			                  import_keeps_name, c->core[k]);
 	if (rows)
 		fprintf(stderr, "gamelist.xml: details of %d game%s into the library (%u ms)\n", rows,
 		        rows == 1 ? "" : "s", plat_now_ms() - t0);

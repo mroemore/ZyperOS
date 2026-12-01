@@ -1,8 +1,11 @@
 #!/bin/bash
-# gl4es for ZyperOS/ZyperOS on plastron (Mesa Panfrost): LIBGL_FB=0, SDL makes
-# the window. In GBM mode (4) gl4es probes the GPU with a pbuffer config on the
-# GBM display, which Mesa does not have, so it offered no extensions and
-# MonoGame refused to start (no framebuffer_object).
+# gl4es for ZyperOS on plastron: LIBGL_FB=0, SDL makes the window, on both
+# handhelds. On the Pixel 2 (Mesa Panfrost), in GBM mode (4) gl4es probes the
+# GPU with a pbuffer config on the GBM display, which Mesa does not have, so it
+# offered no extensions and MonoGame refused to start (no
+# framebuffer_object). On the Brick there is no GBM and no DRM display: SDL's
+# pvrfb makes the one window there is, the panel, on Imagination's EGL, and
+# gl4es draws into it through the port's own libEGL wrapper, as on the Pixel 2.
 export LIBGL_ES=2
 export LIBGL_GL=21
 export LIBGL_FB=0

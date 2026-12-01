@@ -66,6 +66,20 @@ bool diatom_zip_is(const char *path)
 	return n > 4 && strcasecmp(path + n - 4, ".zip") == 0;
 }
 
+static void (*g_progress)(double frac);
+
+void diatom_zip_on_progress(void (*fn)(double frac)) { g_progress = fn; }
+
+/* Read and inflated a slice at a time, so the progress moves: a slice is
+ * 1 MB, a few ms of a Pixel 2's work either way, and the same bytes, the
+ * same calls to zlib in all as one read and one inflate. */
+#define ZIP_SLICE (1u << 20)
+
+static void said(double frac)
+{
+	if (g_progress) g_progress(frac < 0 ? 0 : frac > 1 ? 1 : frac);
+}
+
 /* Largest entry in the archive, extracted whole. */
 bool diatom_zip_load(const char *path, void **out, size_t *out_len,
                      char *name, size_t name_n)
@@ -154,8 +168,19 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 		unsigned char *un   = malloc(best_usize);
 
 		if (!comp || !un) { free(comp); free(un); fclose(f); return false; }
-		if (fread(comp, 1, best_csize, f) != best_csize) {
-			free(comp); free(un); fclose(f); return false;
+		{
+			size_t got = 0;
+
+			said(0);
+			while (got < best_csize) {
+				size_t n = best_csize - got < ZIP_SLICE ? best_csize - got : ZIP_SLICE;
+
+				if (fread(comp + got, 1, n, f) != n) {
+					free(comp); free(un); fclose(f); return false;
+				}
+				got += n;
+				said(0.5 * (double)got / best_csize);
+			}
 		}
 		fclose(f);
 
@@ -186,7 +211,19 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 			if (inflateInit2(&z, -15) != Z_OK) {
 				free(comp); free(un); return false;
 			}
-			rc = inflate(&z, Z_FINISH);
+			/* A slice of output at a time, until the stream ends or stops
+			 * moving (a broken one), which the check below then says. The
+			 * last slice, which the rest of the entry fits, is inflated
+			 * with Z_FINISH as the whole was. */
+			do {
+				uInt room = z.avail_out;
+
+				if (room > ZIP_SLICE) z.avail_out = ZIP_SLICE;
+				room -= z.avail_out;
+				rc = inflate(&z, room ? Z_NO_FLUSH : Z_FINISH);
+				z.avail_out += room;
+				said(0.5 + 0.5 * (double)z.total_out / best_usize);
+			} while (rc == Z_OK && z.avail_out > 0);
 			inflateEnd(&z);
 			if (rc != Z_STREAM_END || z.total_out != best_usize) {
 				fprintf(stderr, "diatom: zip: inflate failed on %s\n", best_name);
@@ -194,6 +231,7 @@ bool diatom_zip_load(const char *path, void **out, size_t *out_len,
 			}
 		}
 		free(comp);
+		said(1);
 		*out = un;
 		*out_len = best_usize;
 		if (name && name_n) snprintf(name, name_n, "%s", best_name);

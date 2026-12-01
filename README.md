@@ -38,10 +38,12 @@
 - **Made to be picked up.** A first start that teaches every button, eight languages, light and dark, and a menu that never makes you wait.
 - **Free and open source,** under GPL-3.0, with nothing locked behind a payment.
 
-## Two handhelds
+## Two handhelds, and two in testing
 
 - **GKD Pixel 2:** the handheld ZyperOS began on. It has no Wi-Fi of its own: a USB Wi-Fi adapter gives it Wi-Fi, and the USB cable moves files without one.
-- **TrimUI Brick (TG3040), from 1.0.6:** drawn for its own 1024x768 screen and its keys, with Wi-Fi built in. It runs from its own microSD card and never writes to the Brick's storage: take the card out, and the Brick starts its own system again. PortMaster's ports and a few extras are not there yet ([the list](docs/guide.md#the-trimui-brick)).
+- **TrimUI Brick (TG3040), from 1.0.6:** drawn for its own 1024x768 screen and its keys, with Wi-Fi built in. It runs from its own microSD card and never writes to the Brick's storage: take the card out, and the Brick starts its own system again. From 1.1.1 it has PortMaster's ports, rumble, NES Player 2, the Link Cable, its own hotspot, the charge limit, the side lights on its LEDs and the rest of the Pixel 2's extras; the in-game menu over a port is not there yet ([the list](docs/guide.md#the-trimui-brick)).
+- **TrimUI Smart Pro (TG5040), in testing:** no release carries it yet. Testers on the ZyperOS Discord run test cards, which ZyperOS Installer writes only from an image file you choose, with the Brick's closed files for its graphics and Wi-Fi. The launcher fills its 1280x720 screen in 16:9, both sticks reach your games, and the GPU systems and the old-screen shaders are on it. Ports, NES Player 2, the Link Cable, rumble and its lights are not there yet, and one tester's unit still stops a few seconds after the start.
+- **R36S (RK3326), in testing:** no release carries it yet. Testers run test images; ZyperOS Installer writes one from an image file you choose and asks which board the R36S has (V12, V21, V22, V30 and their kin), for its screen. It needs no closed files; clone boards are not supported. Ports, NES Player 2, the Link Cable, Bluetooth, rumble and the headphone jack are not there yet, and USB Wi-Fi adapters do not work on it yet.
 
 ## Install in three steps
 
@@ -79,13 +81,15 @@ Questions, ideas, or want to help build it? Come say hi on [the ZyperOS Discord]
 Each line has its details in [the guide](docs/guide.md).
 
 - **Forty-five systems,** from the Atari 2600 and the SG-1000 to the PSP, Dreamcast and Saturn, with Arcade, MAME, Doom, ScummVM, PICO-8 and OpenBOR ([the list](#supported-systems)).
-- **Ports:** the Ports shelf installs the official [PortMaster](https://portmaster.games) with one press and runs its games, such as Stardew Valley and Celeste, with ZyperOS's in-game menu over every port ([how](docs/guide.md#portmaster)).
+- **Ports:** the Ports shelf installs the official [PortMaster](https://portmaster.games) with one press and runs its games, such as Stardew Valley and Celeste, with ZyperOS's in-game menu over every port (on the Brick from 1.1.1, without that menu yet) ([how](docs/guide.md#portmaster)).
 - **Your own PICO-8:** add the PICO-8 for Raspberry Pi zip you bought from Lexaloffle with ZyperOS Installer, or copy it to the card, and your PICO-8 plays the carts, with Splore, its online cart browser, first on the PICO-8 shelf, and your hotkeys, Reset and your own buttons over it. ZyperOS never ships or downloads PICO-8; without it, FAKE-08 plays the carts ([how](docs/guide.md#pico-8)).
 - **Nintendo DS your way:** [DSperate](https://github.com/beebono/DSperate) with three screen layouts, a d-pad stylus and a language you pick for each game ([notes](docs/guide.md#nintendo-ds)).
 - **Nintendo 64 and Dreamcast:** ParallelN64 with Glide64 holds Super Mario 64 and Mario Kart 64 at 30 frames a second on my Pixel 2, and flycast2021 runs the Dreamcast ([Dreamcast](docs/guide.md#dreamcast)).
 - **Zipped games** read stored, Deflate or LZMA, and a zip it cannot read says so on the shelf.
 - **Two Game Boy cores:** mGBA, or Gambatte from the Game Boy and Game Boy Color shelves' Core row.
 - **Smooth or exact timing** in the Game Boy, Game Boy Advance, DS and Genesis shelves: one game frame for each screen refresh, or the console's own speed for timers and rhythm games.
+- **Favorites First** (1.1.1): a shelf's favorites ahead of its other games, in its Sort By order, set for each shelf ([the system menu](docs/guide.md#the-system-menu)).
+- **Game Names** (1.1.1): each game by a short name, or by its file's whole name with every bracket, region, revision and disc, everywhere a game is named ([the shelf](docs/guide.md#the-shelf)).
 - **A home in pixel art:** every system as its own animated console on a Spotlight, Gallery or Grid home, with Favorites, Recents and a choice of which systems show ([the shelf](docs/guide.md#the-shelf)).
 - **Recents where you stopped:** Recents can show each game's last screen, its cover small in the corner, instead of the cover, and says when you last played each game, PICO-8 carts and ports too.
 - **Your folders, a grid or a list:** folders on the card show as folders, a game on several discs shows once by its `.m3u`, and a system's games show as a row of covers, a grid shaped like the art, or a list.
@@ -99,30 +103,33 @@ Each line has its details in [the guide](docs/guide.md).
 - **Borders round a handheld game:** the three Game Boys' own faces drawn around the game at its scale (the Game Boy Color in its six colors), the game blurred, or a picture of your own ([Border](docs/guide.md#the-system-menu)).
 - **Eight languages,** chosen on the first start or in **MENU > Language**, with every word following it, down to the charging screen ([languages](docs/guide.md#languages)).
 - **A first start that asks:** Zyper teaches each button, then asks for the theme, the home screen, the button sounds and the menu music ([the first start](docs/guide.md#the-first-start)).
-- **Box art the device finds itself** from libretro, ScreenScraper and SteamGridDB, with **Cover and Video** to pick a cover and see it first ([Scraper](docs/guide.md#scraper)).
+- **Box art the device finds itself** from libretro, ScreenScraper and SteamGridDB, with **Cover and Video** to pick a cover and see it first ([Scraper](docs/guide.md#where-covers-names-and-videos-come-from)).
 - **Every download in one place:** **MENU > Downloads** gets covers, video snaps, names, every game's achievements and cheats at once, side by side, and keeps going behind the menus while you browse ([Downloads](docs/guide.md#downloads)).
 - **Video snaps and a screensaver:** rest on a game and its cover turns into a few seconds of the game itself, and after a minute on the shelf the snaps of random games play over the whole screen ([how](docs/guide.md#screensaver)).
 - **RetroAchievements,** signed in on the device and working offline: an unlock shows at once and goes to your account when Wi-Fi is back, dated when you earned it ([how](docs/guide.md#achievements)).
 - **Coming from Knulli, ROCKNIX, ArkOS or ROGUE OS:** copy their `roms` folders over as they are, with the covers, video snaps, names and favorites their scrapers left ([what ZyperOS reads](docs/guide.md#coming-from-emulationstation)).
-- **Rename or delete a game** on the handheld: its saves, states, cover and play time follow the new name or go with the game ([Delete Game](docs/guide.md#delete-game)).
+- **Rename or delete a game** on the handheld: its saves, states, cover and play time follow the new name or go with the game. From 1.1.1, arcade sets and ports keep their files and show the name you give them ([Delete Game](docs/guide.md#delete-game)).
 - **Storage, as a phone shows it:** what fills the card by part, by system and by game, with three recommendations for room to clear ([Storage](docs/guide.md#storage)).
 - **Wi-Fi and USB File Transfer:** move games, music, videos, saves and covers from any browser behind a PIN; with no Wi-Fi around the handheld makes its own network, and an upload that loses Wi-Fi goes on where it stopped ([how](docs/guide.md#file-transfer)).
 - **USB that only charges until you say so,** and an Android phone's USB tethering that gives the Pixel 2 the phone's internet ([plugging in](docs/guide.md#plugging-something-in)).
 - **System Update** over Wi-Fi or the USB cable: only what changed, signed, with roll back ([how](docs/guide.md#system-update)).
-- **Player 2 on a friend's phone,** in NES games on the Pixel 2, with no app and no account ([how](docs/guide.md#player-2)).
+- **Player 2 on a friend's phone,** in NES games on the Pixel 2, and on the Brick from 1.1.1, with no app and no account ([how](docs/guide.md#player-2)).
+- **Link Cable** (1.1.1): a Game Boy or Game Boy Color game linked with a friend's, to trade and battle, two Pixel 2s over a USB-C cable or over Wi-Fi with adapters, and Bricks over Wi-Fi with each other or with a Pixel 2 ([how](docs/guide.md#link-cable)).
 - **Autosave and resume,** six save slots, quick save and quick load on **SELECT + R1** and **L1**, **Undo Load**, and a **Disc** row for games on more than one disc ([in a game](docs/guide.md#in-a-game)).
-- **Faster and slower** (1.5x, 2x and 3x), **turbo** buttons and **On-Screen Stats** over the game ([in a game](docs/guide.md#in-a-game)).
-- **Hotkeys you choose,** SELECT and a button, for a screenshot, the next shader or display, reset and quit, for every game, a system or one game ([hotkeys](docs/guide.md#controls-and-menus)).
+- **Faster and slower** (1.5x, 2x, 3x and, from 1.1.1, Max, as fast as the handheld goes), a **Fast Forward** hotkey that turns your speed on and off (1.1.1), **turbo** buttons and **On-Screen Stats** over the game ([in a game](docs/guide.md#in-a-game)).
+- **Core Settings** (1.1.1): the running core's options in the in-game menu, kept for each system, with the Neo Geo's MVS, AES or UNIBIOS mode ([Core Settings](docs/guide.md#core-settings)).
+- **Hotkeys you choose,** SELECT and a button, for Fast Forward, the next shader or display, reset and quit, for every game, a system or one game, and **MENU + L1** for a screenshot and **MENU + L2** to lock, on any screen ([hotkeys](docs/guide.md#controls-and-menus)).
 - **Your screenshots on the home:** every shot in a group of its own, OpenBOR's too, newest first, opened on the whole screen ([screenshots](docs/guide.md#screenshots)).
 - **Change what a button does,** for one game or a whole system, two buttons on one game button if you like, a button that turns the d-pad into the stick (each press, or while held) among the choices, with the handheld drawn beside the rows, and every control listed in the game with the handheld's own buttons ([controls](docs/guide.md#controls-and-menus)).
 - **Cheats** from libretro's cheat list or a `.cht` file of your own, on and off per game in the in-game menu; achievements wait while one is on ([cheats](docs/guide.md#cheats)).
 - **Rumble** on the Pixel 2 and the TrimUI Brick for Dreamcast, PlayStation, Game Boy Color and Nintendo 64 games, Off, Low, Medium or Full for every game or one ([rumble](docs/guide.md#rumble)).
-- **Sound your way:** a USB-C headphone adapter on the Pixel 2, Bluetooth headphones on the Brick (untried so far), and mono audio for anyone who hears with one ear ([audio](docs/guide.md#audio)).
+- **Sound your way:** a USB-C headphone adapter on the Pixel 2, Bluetooth headphones on the Brick (a tester has used them), and mono audio for anyone who hears with one ear ([audio](docs/guide.md#audio)).
 - **Louder than the top:** hold VOL+ a second at the top, or press it three more times, for up to +18 dB on quiet films and games, with a limiter; the brightness key lifts a dark picture the same way ([boost](docs/guide.md#past-the-top-the-boost)).
 - **An equalizer for everything you hear:** Bass, Voice, Treble or five bands of your own, one preset for the speaker and one for headphones, heard live as you tune it ([equalizer](docs/guide.md#equalizer)).
 - **MP4 and menu music:** a player for your music, audiobooks and videos that keeps playing behind the shelf and comes back paused where it was after a power-off, its albums as covers, a grid or a list (START turns them), showing a song as its cover, a cassette whose reels turn, a record in the cover's color, or bars that move to the music, and ten free 8-bit tracks, or your own, behind the menus ([MP4](docs/guide.md#mp4)).
-- **The top bar and side lights:** the clock, Wi-Fi and the battery with its time left, and on the Pixel 2 side lights for the battery, volume, transfers and achievements.
-- **Battery care:** a charging screen while it is off, a charge limit of 80, 85 or 90%, a warning before it gets hot, a Power Button that asks for a hold, and clocks for each system that save battery ([battery and power](docs/guide.md#battery-and-power)).
+- **The top bar and side lights:** the clock, Wi-Fi and the battery with its time left, and side lights for the battery, volume, transfers and achievements, on the Pixel 2 and, from 1.1.1, on the Brick's LEDs.
+- **Battery care:** a charging screen while it is off, a charge limit of 80, 85 or 90% (both on the Brick from 1.1.1), a warning before it gets hot, a Power Button that asks for a hold, and clocks for each system that save battery ([battery and power](docs/guide.md#battery-and-power)).
+- **A start that says what it does** (1.1.1): what a slow start is doing, a card check after a bad power-off that shows its time, the time left and a bar, and after a restart a **Last Restart** code and a crash report to send ([questions](docs/guide.md#a-start-that-takes-too-long-or-a-restart)).
 - **Play Time,** **Continue** or start from the start, favorites, sorting, a QWERTY keyboard that keeps up with the d-pad, and **MENU + START** for a way out of anything.
 
 ## Supported systems

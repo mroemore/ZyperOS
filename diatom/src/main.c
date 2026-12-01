@@ -35,6 +35,7 @@
 #include "screens.h"
 #include "sgb.h"
 #include "border.h"
+#include "loading.h"
 
 /* --- the frame the core last handed us ----------------------------------- */
 static void       *g_frame;
@@ -109,6 +110,7 @@ static void hotkeys_set(const char *spec, bool say);
 static void bg_report(bool wait, bool apply);
 static void levels_forget(void);
 static void apply_display(int mode, diatom_filter filter);
+static void load_refused(void);
 
 static diatom_core     *g_core;   /* resident, never unloaded */
 static bool             g_paused; /* the in-game menu is open (menu_pause) */
@@ -689,7 +691,8 @@ static void on_terminate(int sig)
 	}
 }
 
-/* Called once, before anything can be signaled.
+/* Called once, before anything can be signaled: before the port's init,
+ * whose SDL_Init would otherwise install SDL's handler first (main).
  *
  * The per-session sigaction further down is about saving a game's state on
  * power-off. This is about the process being able to exit at all, which an
@@ -1182,6 +1185,24 @@ void diatom_on_audio_batch_store(const int16_t *data, size_t frames)
 	diatom_audio_push(data, frames);
 }
 
+/* ZyperOS's language codes (src/i18n.h) → libretro's RETRO_LANGUAGE_*, so a
+ * core's SET_CORE_OPTIONS_V2_INTL local set matches the UI. Unknown → English. */
+static unsigned language_from_code(const char *code)
+{
+	if (!code || !code[0]) return RETRO_LANGUAGE_ENGLISH;
+	if (!strcmp(code, "fr")) return RETRO_LANGUAGE_FRENCH;
+	if (!strcmp(code, "es")) return RETRO_LANGUAGE_SPANISH;
+	if (!strcmp(code, "de")) return RETRO_LANGUAGE_GERMAN;
+	if (!strcmp(code, "it")) return RETRO_LANGUAGE_ITALIAN;
+	if (!strcmp(code, "ja")) return RETRO_LANGUAGE_JAPANESE;
+	if (!strcmp(code, "pt-BR") || !strcmp(code, "pt-br") || !strcmp(code, "pt"))
+		return RETRO_LANGUAGE_PORTUGUESE_BRAZIL;
+	if (!strcmp(code, "zh-Hans") || !strcmp(code, "zh-hans") ||
+	    !strcmp(code, "zh-CN") || !strcmp(code, "zh") || !strcmp(code, "zh-cn"))
+		return RETRO_LANGUAGE_CHINESE_SIMPLIFIED;
+	return RETRO_LANGUAGE_ENGLISH;
+}
+
 static void usage(void)
 {
 	int i;
@@ -1190,6 +1211,7 @@ static void usage(void)
 		"              [--display <mode>] [--filter nearest|sharp|shimmerless]\n"
 		"              [--strength 0-100]  an old screen's filter, percent (crt, scanlines, lcd)\n"
 		"              [--channels stereo|mono|left|right]\n"
+		"              [--language <code>]  UI language (en, fr, de, …); core option labels\n"
 		"              [--load-state <file>] [--state-on-exit <file>]\n"
 		"              [--firmware <name>]  required in --system, checked first\n"
 		"              [--frames <n>] [--shot <file.bmp>] [--preview-on-exit <file.bmp>]\n"
@@ -1612,7 +1634,18 @@ static bool menu_pause_inner(const diatom_session *sn)
 		diatom_msg m;
 
 		switch (diatom_proto_poll(&m, -1, false)) {
+		case DIATOM_MSG_RESUMING:
+			/* The launcher has let the display go, its last frame the paused
+			 * one: what comes before RESUME (a state loaded, a reset) is
+			 * this resume's load, and gets its picture if it is still going
+			 * at the hold */
+			diatom_loading_begin(m.loading, m.load_hold > 0 ? (unsigned)m.load_hold : 0,
+			                     m.load_in > 0 ? (unsigned)m.load_in : 0,
+			                     g_caps.surface_w, g_caps.surface_h, LOADPIC_RESUME);
+			break;
 		case DIATOM_MSG_RESUME:
+			/* Its loading picture stops before the game's next frame */
+			diatom_loading_end();
 			/* The launcher had the display and therefore owned the levels;
 			 * it may have moved either while its menu was up. Re-read rather
 			 * than step from a cached value nobody is at. */
@@ -1632,8 +1665,10 @@ static bool menu_pause_inner(const diatom_session *sn)
 			diatom_proto_send("RUNNING");
 			return true;
 		case DIATOM_MSG_STOP:
+			load_refused();
 			return false;
 		case DIATOM_MSG_QUIT:
+			load_refused();
 			g_quit_requested = true;
 			return false;
 		/* The lid's sleep can come with the menu open: flush the battery
@@ -1643,6 +1678,7 @@ static bool menu_pause_inner(const diatom_session *sn)
 			diatom_proto_send("FLUSHED");
 			break;
 		case DIATOM_MSG_HANGUP:
+			diatom_loading_end();
 			/* The launcher died while holding the menu open. Resuming is the
 			 * kinder failure: the alternative strands the player in a paused
 			 * game with nothing left to talk to. */
@@ -1672,6 +1708,7 @@ static bool menu_pause_inner(const diatom_session *sn)
 	/* Terminated while paused. False means "do not resume", and the caller's
 	 * loop then ends the session the same way STOP does - which is the right
 	 * reading of a termination arriving with the menu open. */
+	load_refused();
 	return false;
 }
 
@@ -2702,6 +2739,14 @@ static void apply_zone(const char *tz)
 	fprintf(stderr, "diatom: time zone %s, %s\n", tz, offset);
 }
 
+/* A start refused before RUNNING: the loading picture, if it came, stops, and
+ * the display it took goes back before ERROR says the launcher may draw. The
+ * picture stays on the panel until the launcher's next frame. */
+static void load_refused(void)
+{
+	if (diatom_loading_end()) diatom_port_present_stop(DIATOM_PARK_KEEP);
+}
+
 static int run_session_inner(const diatom_session *sn)
 {
 	struct retro_system_av_info av;
@@ -2823,6 +2868,7 @@ static int run_session_inner(const diatom_session *sn)
 	if (!g_core) {
 		corefail why;
 
+		load_refused();
 		/* Why, in words the launcher puts on the screen (corefail.h): the
 		 * game went straight back to the shelf with nothing said. The log
 		 * has dlerror's own text. */
@@ -2851,6 +2897,7 @@ static int run_session_inner(const diatom_session *sn)
 
 	if (!sn->rom && !g_policy.supports_no_game) {
 		fprintf(stderr, "diatom: this core needs content; pass --rom\n");
+		load_refused();
 		diatom_proto_send("ERROR\tcode=rom_unreadable\tmsg=core needs content");
 		return 4;
 	}
@@ -2871,6 +2918,7 @@ static int run_session_inner(const diatom_session *sn)
 		snprintf(path, sizeof path, "%s/%s", g_policy.system_dir, sn->firmware);
 		if (access(path, R_OK) != 0) {
 			fprintf(stderr, "diatom: missing firmware %s\n", path);
+			load_refused();
 			diatom_proto_send("ERROR\tcode=bios_missing\tmsg=%s", sn->firmware);
 			return 4;
 		}
@@ -2882,6 +2930,7 @@ static int run_session_inner(const diatom_session *sn)
 	diatom_cheevos_set_console((unsigned)sn->console);
 
 	if (!diatom_core_start(g_core, sn->rom)) {
+		load_refused();
 		/* Say the firmware was found, so a launcher that reports this does not
 		 * send someone hunting for a BIOS they already have. */
 		if (sn->firmware && *sn->firmware)
@@ -2932,6 +2981,7 @@ static int run_session_inner(const diatom_session *sn)
 	 * machine on a thread that starts with the first frame, and refuses a
 	 * state before then, so a game never resumed. Its state goes in after the
 	 * warmup, below. */
+	if (sn->state_load && !diatom_hw_active()) diatom_loading_stage(LOADPIC_RESTORE);
 	if (sn->state_load && !diatom_hw_active() && !diatom_state_load(g_core, sn->state_load))
 		printf("diatom: no usable state at %s; starting the game normally\n",
 		       sn->state_load);
@@ -3057,6 +3107,9 @@ static int run_session_inner(const diatom_session *sn)
 	/* The display handover, and the reason the protocol separates ERROR from
 	 * EXIT: from here the launcher must stop drawing. Announced before the
 	 * warmup, because the warmup already puts frames on the panel. */
+	/* The loading picture, if the load came to one, stops here: the warmup's
+	 * frames are the game's */
+	diatom_loading_end();
 	diatom_proto_send("RUNNING");
 	g_phase = PHASE_RUNNING;   /* a crash from here on is EXIT, not ERROR */
 
@@ -4204,6 +4257,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_path = argv[++i];
 		else if (!strcmp(argv[i], "--system") && i + 1 < argc) g_policy.system_dir = argv[++i];
 		else if (!strcmp(argv[i], "--save") && i + 1 < argc) g_policy.save_dir = argv[++i];
+		else if (!strcmp(argv[i], "--language") && i + 1 < argc)
+			g_policy.language = language_from_code(argv[++i]);
 		else if (!strcmp(argv[i], "--frames") && i + 1 < argc) limit = strtol(argv[++i], NULL, 10);
 		else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot_path = argv[++i];
 		else if (!strcmp(argv[i], "--border") && i + 1 < argc) g_border_arg = argv[++i];
@@ -4328,6 +4383,19 @@ int main(int argc, char **argv)
 	 * not per frame. */
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
+	/* The resident's SIGTERM handler BEFORE the port's init, not after it.
+	 * SDL_Init installs its own for SIGTERM and SIGINT, which only sets an
+	 * SDL quit flag, and it does so only where the handler is still the
+	 * default (SDL_quit.c). Installed after, there was a window from
+	 * SDL_Init to the idle loop where SIGTERM was caught and swallowed: a
+	 * Diatom stopped as it started (a restart soon after a start, a check
+	 * that could not reach it yet) listened and sat idle for good, and
+	 * whoever waited for it to go waited forever (check-diatom's
+	 * gamezone-check, 2026-11-30). Installed first, SDL leaves it alone,
+	 * and a SIGTERM that comes before the loop ends the loop at its first
+	 * test. */
+	if (sock) terminate_init();
+
 	if (!diatom_port_init(&g_caps)) {
 		fprintf(stderr, "diatom: port init failed\n");
 		return 2;
@@ -4380,7 +4448,6 @@ int main(int argc, char **argv)
 				premap_cores((void *)cores_dir);
 			}
 		}
-		terminate_init();
 
 		while (!g_quit_requested && !g_terminate) {
 			diatom_msg m;
@@ -4410,6 +4477,11 @@ int main(int argc, char **argv)
 				diatom_proto_send("ERROR\tcode=core_missing\tmsg=no core given");
 				continue;
 			}
+			/* The load starts with RUN read: its picture comes if it is
+			 * still going loadhold= from now (loading.h) */
+			diatom_loading_begin(m.loading, m.load_hold > 0 ? (unsigned)m.load_hold : 0,
+			                     m.load_in > 0 ? (unsigned)m.load_in : 0,
+			                     g_caps.surface_w, g_caps.surface_h, LOADPIC_LOAD);
 
 			apply_zone(m.tz);
 			memset(&sn, 0, sizeof sn);
@@ -4455,6 +4527,7 @@ int main(int argc, char **argv)
 			sn.filter = start_filter;
 			sn.strength = start_strength;
 			run_session(&sn);   /* its own ERROR/EXIT is the report */
+			load_refused();     /* a return this did not see: nothing, normally */
 
 			/* The options the launcher sent were for THAT game. Cores are
 			 * resident and several systems share one, so a value left

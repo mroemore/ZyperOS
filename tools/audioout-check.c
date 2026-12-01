@@ -323,6 +323,36 @@ static void ladder(void)
 	   "a zero-length ladder does not divide");
 }
 
+/* One holder of a headset at a time (bluealsa 3.1): MP4 while heard, over
+ * a game too; the game from its launch to the shelf; the launcher on its own
+ * screens. And which device strings the system mixes, so the launcher knows
+ * which one its two players must share through its own mix. */
+static void headset_holder(void)
+{
+	ck(aout_headset_holder(false, false) == AOUT_HOLDS_LAUNCHER,
+	   "on the launcher's screens, nothing playing in MP4: the launcher");
+	ck(aout_headset_holder(false, true) == AOUT_HOLDS_DIATOM,
+	   "a game, or its menu: Diatom");
+	ck(aout_headset_holder(true, false) == AOUT_HOLDS_MP4, "MP4 heard on the shelf: MP4");
+	ck(aout_headset_holder(true, true) == AOUT_HOLDS_MP4,
+	   "MP4 heard over a game, which it has quieted: MP4");
+
+	ck(aout_device_mixed(NULL) && aout_device_mixed("") && aout_device_mixed("default"),
+	   "the codec's default is mixed");
+	ck(aout_device_mixed(AOUT_USB_DEVICE), "a DAC's device is mixed");
+	ck(!aout_device_mixed(BT) && !aout_device_mixed("bt_AA_BB_CC_DD_EE_FF"),
+	   "a headset's PCM is one program's at a time");
+	{
+		aout_state s = st(AOUT_AUTO, false, BT);
+
+		ck(!aout_device_mixed(aout_device(&s)), "Auto with a headset: a device of one");
+		s = st(AOUT_AUTO, true, BT);
+		ck(aout_device_mixed(aout_device(&s)), "a cable in beats it: mixed");
+		s = st(AOUT_SPEAKER, false, BT);
+		ck(aout_device_mixed(aout_device(&s)), "Speaker refuses the headset: mixed");
+	}
+}
+
 int main(void)
 {
 	priority();
@@ -336,6 +366,7 @@ int main(void)
 	reapply_rule();
 	the_measured_case();
 	ladder();
+	headset_holder();
 	if (fails) { printf("\n%d audio output check(s) failed\n", fails); return 1; }
 	printf("\nok: sound goes where it should\n");
 	return 0;

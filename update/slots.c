@@ -29,11 +29,16 @@
 #include <openssl/evp.h>
 
 #include "update.h"
+#include "../src/bootlock.h"
+#include "../src/bootmount.h"
 
 #define BOOT_MOUNT "/run/zyperos-boot"
 
 static char g_part[2][512], g_bootdev[512], g_bootdir[256], g_slot;
 static bool g_mounted, g_remounted, g_trial;
+/* The boot partition's writers' lock (src/bootlock.h), held from
+ * up_boot_open to up_boot_close; -1 when not held */
+static int g_bootlock = -1;
 
 static bool read_line_file(const char *path, char *out, size_t n)
 {
@@ -146,24 +151,25 @@ char up_slot_other(void) { return g_slot == 'b' ? 'a' : 'b'; }
 const char *up_slot_part(char slot) { return g_part[slot == 'b' ? 1 : 0]; }
 
 #ifdef __linux__
-/* Where the boot partition is mounted already, into out: the Brick's start
- * mounts it read-only at /boot (plastron's init.d/brick), for the closed
- * files the system links to, and the same device mounted again with other
- * flags is refused. False when it isn't mounted. */
-static bool boot_mounted_at(char *out, size_t n)
+/* Where the boot partition is mounted already read-only, into out: the
+ * Brick's start mounts it at /boot (plastron's init.d/brick), for the closed
+ * files the system links to, and the same device mounted again read-write
+ * is refused. False when it isn't, or is mounted read-write: another
+ * writer's own mount for a moment (the launcher's boot theme, at the same
+ * ten seconds as confirm: src/bootmount.h), which this mounts beside and
+ * never makes read-only. */
+static bool boot_mounted_ro_at(char *out, size_t n)
 {
-	char line[1024], dev[512], dir[256];
+	static char text[16384];
+	size_t got;
+	int ro = 0;
 	FILE *f = fopen("/proc/mounts", "r");
-	bool found = false;
 
 	if (!f) return false;
-	while (!found && fgets(line, sizeof line, f))
-		if (sscanf(line, "%511s %255s", dev, dir) == 2 && !strcmp(dev, g_bootdev)) {
-			snprintf(out, n, "%s", dir);
-			found = true;
-		}
+	got = fread(text, 1, sizeof text - 1, f);
 	fclose(f);
-	return found;
+	text[got] = '\0';
+	return bootmount_find(text, g_bootdev, NULL, out, n, &ro) && ro;
 }
 #endif
 
@@ -176,11 +182,24 @@ const char *up_boot_open(char *err, size_t errn)
 		return g_bootdir;
 	}
 #ifdef __linux__
-	/* Mounted already (the Brick's /boot, read-only): made writable for
-	 * this, and read-only again when it is closed */
-	if (boot_mounted_at(g_bootdir, sizeof g_bootdir)) {
+	/* One writer at a time (src/bootlock.h): the launcher's boot theme
+	 * (the Pixel 2's, the R36S's and the Brick's plat_boot_theme) writes
+	 * at the same ten seconds into a start as confirm. Waited for a while,
+	 * and gone on without if it never comes: an update is not held up by a
+	 * writer that is stuck. Without the lock the rule below still keeps
+	 * confirm off another writer's mount (src/bootmount.h) */
+	if (g_bootlock < 0 && (g_bootlock = bootlock_take(10000)) < 0)
+		fprintf(stderr, "zyperos-update: the boot partition's lock: %s; going on without it\n",
+		        strerror(errno));
+	/* Mounted already read-only (the Brick's /boot): made writable for
+	 * this, and read-only again when it is closed. Mounted read-write is
+	 * another writer's mount: this mounts its own beside it and never
+	 * makes that one read-only */
+	if (boot_mounted_ro_at(g_bootdir, sizeof g_bootdir)) {
 		if (mount(g_bootdev, g_bootdir, "vfat", MS_REMOUNT | MS_NOATIME | MS_NOSUID | MS_NODEV, "")) {
 			snprintf(err, errn, "cannot make %s writable: %s", g_bootdir, strerror(errno));
+			bootlock_drop(g_bootlock);
+			g_bootlock = -1;
 			return NULL;
 		}
 		g_remounted = true;
@@ -189,6 +208,8 @@ const char *up_boot_open(char *err, size_t errn)
 	mkdir(BOOT_MOUNT, 0700);
 	if (mount(g_bootdev, BOOT_MOUNT, "vfat", MS_NOATIME | MS_NOSUID | MS_NODEV, "")) {
 		snprintf(err, errn, "cannot mount %s: %s", g_bootdev, strerror(errno));
+		bootlock_drop(g_bootlock);
+		g_bootlock = -1;
 		return NULL;
 	}
 	g_mounted = true;
@@ -208,6 +229,8 @@ void up_boot_close(void)
 	if (g_remounted)
 		mount(g_bootdev, g_bootdir, "vfat", MS_REMOUNT | MS_RDONLY | MS_NOATIME | MS_NOSUID | MS_NODEV, "");
 	g_remounted = false;
+	bootlock_drop(g_bootlock);
+	g_bootlock = -1;
 #endif
 	g_mounted = false;
 }

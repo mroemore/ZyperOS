@@ -639,3 +639,80 @@ fr = Ouvrez MENU > Mise à jour du système.
 de = Öffne MENU > Systemupdate.
 ja = MENU > システムアップデートを開いてください。
 it = Apri MENU > Aggiornamento di sistema.
+
+[update.channel]
+note = A MENU row under System Update (DESIGN.md 11.17): which releases System Update offers, Stable or Test. Also About ZyperOS's row while it is Test.
+en = Update Channel
+zh-Hans = 更新渠道
+es = Canal de actualización
+pt-BR = Canal de atualização
+fr = Canal de mise à jour
+de = Update-Kanal
+ja = アップデートチャンネル
+it = Canale di aggiornamento
+
+[update.channel_stable]
+note = update.channel's value: releases only, as it ships. A named choice, begun with a capital.
+en = Stable
+zh-Hans = 稳定版
+es = Estable
+pt-BR = Estável
+fr = Stable
+de = Stabil
+ja = 安定版
+it = Stabile
+
+[update.channel_test]
+note = update.channel's value: release candidates too, test builds for testers. A named choice, begun with a capital.
+en = Test
+zh-Hans = 测试版
+es = Prueba
+pt-BR = Teste
+fr = Test
+de = Test
+ja = テスト版
+it = Test
+
+[update.test_heading]
+note = The heading of the question before Update Channel goes to Test, and its button that does it. Title Case in English, the action, never a question.
+en = Switch to Test
+zh-Hans = 切换到测试版
+es = Cambiar a Prueba
+pt-BR = Mudar para Teste
+fr = Passer en Test
+de = Zu Test wechseln
+ja = テスト版に切り替え
+it = Passa a Test
+
+[update.test_ask]
+note = The question under update.test_heading: what the Test channel means. Release candidates come before a release; the player's logs (Settings' log files) help find their bugs; Stable is the other value of update.channel.
+en = System Update will also offer test builds, the release candidates for testers. They may have bugs, and your logs help fix them. You can go back to Stable at any time.
+zh-Hans = 系统更新也会提供测试版，即给测试者的候选版本。测试版可能有问题，你的日志能帮助修复。你可以随时切换回稳定版。
+es = Actualización del sistema también ofrecerá versiones de prueba, las candidatas para quienes prueban. Pueden tener errores, y tus registros ayudan a corregirlos. Puedes volver a Estable cuando quieras.
+pt-BR = A Atualização do sistema também vai oferecer versões de teste, as candidatas para quem testa. Elas podem ter erros, e seus registros ajudam a corrigi-los. Você pode voltar para Estável quando quiser.
+fr = La mise à jour du système proposera aussi les versions de test, les candidates pour les testeurs. Elles peuvent avoir des bugs, et vos journaux aident à les corriger. Vous pouvez revenir à Stable à tout moment.
+de = Das Systemupdate bietet dann auch Testversionen an, die Release-Kandidaten für Tester. Sie können Fehler haben, und deine Protokolle helfen, sie zu beheben. Du kannst jederzeit zu Stabil zurückwechseln.
+ja = システムアップデートでテスト版（テスター向けのリリース候補）も提供されます。不具合がある場合があり、ログが修正に役立ちます。いつでも安定版に戻せます。
+it = Aggiornamento di sistema offrirà anche le versioni di prova, le candidate per chi fa i test. Possono avere errori, e i tuoi log aiutano a correggerli. Puoi tornare a Stabile in qualsiasi momento.
+
+[update.stable_waits]
+note = Where the bar goes, on Stable with a test build installed (%s, "1.1.1-rc.7"): Stable never goes back to an older version, so updates come again once a stable release is newer than it. A message, with a full stop.
+en = %s is a test build. Stable updates come again with the first stable release newer than it.
+zh-Hans = %s 是测试版。稳定版更新会在比它更新的稳定版发布后恢复。
+es = %s es una versión de prueba. Las actualizaciones estables vuelven con la primera versión estable más nueva que ella.
+pt-BR = %s é uma versão de teste. As atualizações estáveis voltam com a primeira versão estável mais nova que ela.
+fr = %s est une version de test. Les mises à jour stables reviennent avec la première version stable plus récente.
+de = %s ist eine Testversion. Stabile Updates kommen wieder mit der ersten stabilen Version, die neuer ist.
+ja = %s はテスト版です。これより新しい安定版が出ると、安定版のアップデートが再開します。
+it = %s è una versione di prova. Gli aggiornamenti stabili tornano con la prima versione stabile più recente.
+
+[update.on_test]
+note = Where the bar goes, on the Test channel while nothing else is said there. A message, with a full stop.
+en = Test channel: test builds are offered too.
+zh-Hans = 测试版渠道：也会提供测试版。
+es = Canal de prueba: también se ofrecen versiones de prueba.
+pt-BR = Canal de teste: versões de teste também são oferecidas.
+fr = Canal de test\u00a0: les versions de test sont aussi proposées.
+de = Testkanal: Testversionen werden auch angeboten.
+ja = テストチャンネル：テスト版も提供されます。
+it = Canale di prova: vengono offerte anche le versioni di prova.

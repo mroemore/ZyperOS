@@ -16,6 +16,8 @@
 #include "../src/i18n.h"
 #include "../src/library.h"
 #include "../src/p8pad.h"
+#include "../src/device/brick_input.h"
+#include "../src/device/pixel2_input.h"
 #include "../src/padglyph.h"
 #include "../src/remap.h"
 #include "../src/remapstore.h"
@@ -813,37 +815,55 @@ static int store_checks(void)
 #define P8_SHIPS "190043d2010000000221000000010000,gkd_pixel2_joypad,a:b1,b:b0,x:b2,y:b3,back:b8," \
                  "start:b9,leftshoulder:b4,rightshoulder:b5,dpup:b10,dpdown:b11,dpleft:b12," \
                  "dpright:b13,lefttrigger:b6,righttrigger:b7,crc:d243,platform:Linux,"
+static const dev_sdl_pad PX2_PAD = PIXEL2_SDL_PAD, BRICK_PAD = BRICK_SDL_PAD;
+#define BRICK_HEAD "19001eec427269636b2047616d657000,Brick Gamepad,a:b1,b:b0,x:b2,y:b3,"
+
 static void pico8_pad_line(void)
 {
 	char line[600], small[40];
+	const dev_sdl_pad none = { NULL, NULL, NULL, 0 };
 	rm_table t;
 
 	rm_identity(&t);
-	report(p8_pad_line(&t, line, sizeof line) && !strcmp(line, P8_SHIPS),
+	report(p8_pad_line(&t, &PX2_PAD, line, sizeof line) && !strcmp(line, P8_SHIPS),
 	       "pico8 pad: nothing changed is the line that shipped (O on the B cap, X on the A cap)");
 	t = parsed("a:b,b:a");
-	p8_pad_line(&t, line, sizeof line);
+	p8_pad_line(&t, &PX2_PAD, line, sizeof line);
 	report(strstr(line, ",a:b0,b:b1,x:b2,") != NULL, "pico8 pad: A and B swapped: O on the A cap");
 	t = parsed("start:none,select:start");
-	p8_pad_line(&t, line, sizeof line);
+	p8_pad_line(&t, &PX2_PAD, line, sizeof line);
 	report(!strstr(line, "start:b9") && strstr(line, "back:") == NULL && strstr(line, "start:b8,") != NULL,
 	       "pico8 pad: START on None is on nothing, SELECT on the pause menu is");
 	t = parsed("y:b");
-	p8_pad_line(&t, line, sizeof line);
+	p8_pad_line(&t, &PX2_PAD, line, sizeof line);
 	report(strstr(line, ",a:b1,a:b3,") != NULL && !strstr(line, "y:b3"), "pico8 pad: two buttons on O, both SDL's a");
 	t = parsed("x:a~3");
-	p8_pad_line(&t, line, sizeof line);
+	p8_pad_line(&t, &PX2_PAD, line, sizeof line);
 	report(strstr(line, ",b:b0,b:b2,") != NULL, "pico8 pad: a turbo is the plain button");
 	t = parsed("l1:up");
-	p8_pad_line(&t, line, sizeof line);
+	p8_pad_line(&t, &PX2_PAD, line, sizeof line);
 	report(strstr(line, "dpup:b10,dpup:b4,") != NULL && !strstr(line, "leftshoulder"),
 	       "pico8 pad: a button on Up, the d-pad's own Up kept");
 	t = parsed(N64_MAP);
-	report(p8_pad_line(&t, line, sizeof line) && !strchr(line, '+'), "pico8 pad: a layer is not sent");
+	report(p8_pad_line(&t, &PX2_PAD, line, sizeof line) && !strchr(line, '+'), "pico8 pad: a layer is not sent");
 	rm_identity(&t);
-	report(!p8_pad_line(&t, small, sizeof small) && !small[0], "pico8 pad: a line that does not fit is none");
-	/* portkeys's pad (tools/pkvpad.h): its GUID and name, the same body,
-	 * no checksum */
+	report(!p8_pad_line(&t, &PX2_PAD, small, sizeof small) && !small[0], "pico8 pad: a line that does not fit is none");
+	/* The Brick's pad: its own GUID, name and checksum, and its d-pad from
+	 * b13, after MENU and the two front keys; a handheld whose pad is not
+	 * known has no line */
+	rm_identity(&t);
+	report(p8_pad_line(&t, &BRICK_PAD, line, sizeof line) &&
+	       !strncmp(line, BRICK_HEAD, sizeof BRICK_HEAD - 1) &&
+	       strstr(line, ",dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,") && strstr(line, ",crc:ec1e,platform:Linux,"),
+	       "pico8 pad: the Brick's line, its GUID and checksum, its d-pad from b13");
+	t = parsed("l1:up");
+	p8_pad_line(&t, &BRICK_PAD, line, sizeof line);
+	report(strstr(line, "dpup:b13,dpup:b4,") != NULL, "pico8 pad: on the Brick, a button on Up beside its d-pad's own");
+	report(!p8_pad_line(&t, &none, line, sizeof line) && !line[0] && !p8_pad_line(&t, NULL, line, sizeof line),
+	       "pico8 pad: no line for a pad SDL's name is not known for");
+	rm_identity(&t);
+	/* portkeys's pad (tools/pkvpad.h): its GUID and name, the Pixel 2's
+	 * joypad's body, no checksum */
 	p8_vpad_line(&t, line, sizeof line);
 	report(!strncmp(line, "06000000595a00000900000001000000,ZyperOS pad for PICO-8,a:b1,b:b0,x:b2,", 71) &&
 	       !strstr(line, "crc:") && strstr(line, ",dpright:b13,lefttrigger:b6,righttrigger:b7,platform:Linux,"),

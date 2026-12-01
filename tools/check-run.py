@@ -40,6 +40,12 @@ own and written by nobody else, and a slot is never a link: anything else is
 refused. While the heavy ones wait, the rest go on. Not on CI (CI is set): a
 runner is one run. CHECK_HEAVY_SLOTS=0 takes none.
 
+A check that passed but said it skipped (a line with "skipped" in its log, as
+"check-gblink: skipped, no Gambatte built for this computer" or "skipped: no
+SDL2"; an "ok" line's own words aside) is named at the end, a "skip" line
+each with what it said: a skip is a pass that checked nothing, never a
+silent one.
+
 Two checks never share a file: each writes its own build-native/ folder or a
 temp path with its process id in it (Makefile, check-* rules), and Hare's
 listen on ports the kernel picks. A check that needs the network or a device
@@ -72,12 +78,15 @@ SPLIT = {'check-i18n-shots'}
 # checks; Docker's (only with their flag); desk mode's presses and frames
 HEAVY = {'check-i18n-shots', 'check-diatom',
          'check-desk', 'check-homekeys', 'check-videoview', 'check-menukeys', 'check-tour-chords', 'check-saver-art', 'check-saver-place', 'check-mp4views', 'check-mp4resume', 'check-mp4quit',
-         'check-ingame-colors', 'check-pico8-display', 'check-pico8-keys', 'check-pico8-mp4',
+         'check-ingame-colors', 'check-loadstate', 'check-coreopts-x', 'check-pico8-display', 'check-pico8-keys', 'check-pico8-mp4',
          'check-p8fx', 'check-xferopen'}
 DOCKER = {'check-gpu-upright': 'UPRIGHT_DOCKER', 'check-p8fx-gl': 'P8FX_DOCKER'}
 SLOTS_DIR = Path(os.environ.get('CHECK_HEAVY_DIR') or
                  (Path.home() / 'Library/Caches/ZyperOS/heavy-slots' if sys.platform == 'darwin' else
                   Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'zyperos/heavy-slots'))
+# A line saying a check (or a part of it) skipped: not a test's own "ok ..."
+# line, nor a recipe echoed into the log
+SKIPPED = re.compile(r'^(?!\s*(?:ok|PASS|FAIL|pass|fail)\b)(?!.*\becho\b).*\bskipped\b.*$', re.M)
 # How a check is run (tools/check-run-check.py runs a stand-in)
 MAKE = ['make', '--no-print-directory']
 
@@ -197,6 +206,22 @@ class Slots:
             except (OSError, Refused):
                 pass
         return [s for s in said if s and s != 'free']
+
+
+def skipped(checks, failed):
+    """Each check that passed and said it skipped, with the first line that
+    said so"""
+    got = []
+    for c in checks:
+        if c in failed:
+            continue
+        try:
+            m = SKIPPED.search((LOGS / f'{c}.log').read_text(errors='replace'))
+        except OSError:
+            continue
+        if m:
+            got.append((c, m.group(0).strip()))
+    return got
 
 
 def times_from(logs):
@@ -338,6 +363,11 @@ def main(argv=None):
     slow = sorted(took, key=took.get, reverse=True)[:5]
     print(f'\n{len(checks)} checks in {wall:.1f} s with {a.j} at a time; '
           f'slowest: ' + ', '.join(f'{c} {took[c]:.1f} s' for c in slow))
+    skips = skipped(checks, failed)
+    if skips:
+        print(f'{len(skips)} passed but said they skipped (all or a part), so checked less here:')
+        for c, said in skips:
+            print(f'skip {c:<{width}}  {said}')
     if failed:
         print(f'some checks FAILED: {" ".join(sorted(failed, key=checks.index))}', file=sys.stderr)
         return 1

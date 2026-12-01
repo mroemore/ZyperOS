@@ -1,0 +1,34 @@
+flycast2021 (metallic77/flycast 603814c): dc_term releases the console's
+address space but leaves open the shared memory file its RAM, VRAM and
+ARAM are mapped from (vmem_fd, an unlinked /dev/shm/dcnzorz_mem). Each game
+then keeps 26 MB of /dev/shm for as long as the process runs, and dlclose
+does not close a file. In a resident Diatom on the GKD Pixel 2 the file
+stayed open after Quit ("/dev/shm/dcnzorz_mem (deleted)", /dev/shm 26.0M
+used); with 64 MB of /dev/shm the third game's dc_init died of SIGBUS in
+_vmem_reserve. Closed in vmem_platform_destroy, as Flycast itself does
+since cc39d4dd7d ("vmem: close shared mem file descriptor when
+terminating").
+
+--- a/core/libretro/vmem_utils.cpp
++++ b/core/libretro/vmem_utils.cpp
+@@ -293,7 +293,20 @@
+ // Just tries to wipe as much as possible in the relevant area.
+ void vmem_platform_destroy() {
+ 	if (reserved_base != NULL)
++	{
+ 		mem_region_release(reserved_base, reserved_size);
++		reserved_base = NULL;
++	}
++#ifndef HAVE_LIBNX
++	/* The shared memory's file too, or the console's RAM, VRAM and ARAM
++	 * stay allocated in /dev/shm until the process ends: 26 MB for each
++	 * game of a frontend that keeps running (flycast cc39d4dd7d). */
++	if (vmem_fd >= 0)
++	{
++		close(vmem_fd);
++		vmem_fd = -1;
++	}
++#endif
+ }
+ 
+ // Resets a chunk of memory by deleting its data and setting its protection back.

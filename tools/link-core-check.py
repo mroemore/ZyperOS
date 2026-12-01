@@ -39,11 +39,10 @@ def ck(ok, what, got=None):
 
 
 def main():
-    core = None
-    for ext in ("dylib", "so"):
-        p = ROOT / f"build-native/gblink/gambatte_libretro.{ext}"
-        if p.exists():
-            core = p
+    # GBLINK_CORE, or build-native/gblink's, or the one in this user's cache
+    core = os.environ.get("GBLINK_CORE") or subprocess.run(
+        ["sh", str(ROOT / "tools/gblink-core.sh"), "--path"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    core = Path(core) if core and Path(core).exists() else None
     if not core:
         print("check-link-core: skipped, no Gambatte built for this computer (tools/gblink-core.sh)")
         return 0

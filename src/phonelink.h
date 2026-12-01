@@ -9,7 +9,8 @@
  * network device - RNDIS on most Android phones, CDC NCM or ECM on some -
  * whose driver (rndis_host, cdc_ncm, cdc_ether; plastron builds them as
  * modules) usbrole loads by the phone's alias. The handheld takes an address
- * from the phone's DHCP server on that link, and USB File Transfer opens on
+ * from the phone's DHCP server on that link, and with it the phone's
+ * internet (the top bar's link mark), and MENU's USB File Transfer opens on
  * it, for the phone's own browser. An iPhone shares its network only with a
  * computer it trusts (paired, through Apple's usbmuxd), which the handheld
  * cannot be: it gets a message instead.
@@ -45,11 +46,11 @@ int phonelink_pick(const char *const *names, const char *const *drivers, int n);
  * Both as read from sysfs: a trailing newline or space is left out */
 bool phonelink_is_iphone(const char *vendor, const char *product);
 
-/* Opened once per link: true when the link `ifname` at `ip` is new since
- * the last call that said true, so File Transfer opens on it by itself once,
- * and not again after the player closes it while the same phone stays.
- * A link gone (ip NULL or empty) forgets the last one. `last` is the
- * caller's own, "" at first. */
+/* Once per link: true when the link `ifname` at `ip` is new since the last
+ * call that said true, so the phone message goes once it has its address,
+ * and the launcher logs the link once, not twice a second while the same
+ * phone stays. A link gone (ip NULL or empty) forgets the last one. `last`
+ * is the caller's own, "" at first. */
 bool phonelink_new(char last[64], const char *ifname, const char *ip);
 
 /* A way out to the internet, for what fetches from it (box art, System

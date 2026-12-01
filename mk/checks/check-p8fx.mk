@@ -6,7 +6,7 @@ CHECKS += check-p8fx
 #| no GPU, the steps round and their words; Next Shader on a scratch database (`p8fx_next_shader`,
 #| portkeys's hotkey) from the look file's shader, else `shader.PICO8`, else the old `shader`, kept
 #| and the file's shader line alone changed; PICO-8's 128x128 out of its preblit at 1x to 4x and
-#| padded rows, any other shape refused; sd/pixel2/PICO-8.sh with a stand-in `pico8_64` loading
+#| padded rows, any other shape refused; sd/zyperos/PICO-8.sh with a stand-in `pico8_64` loading
 #| `p8fx.so` beside it first (`LD_PRELOAD`), before one already set, and none with nothing there,
 #| said in the log; then the real launcher in desk mode's dummy window as portkeys starts it
 #| (`--port-menu PICO8 CART`): R1 from Game its Display tab, Display, Border, Shader and On-Screen

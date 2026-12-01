@@ -13,8 +13,9 @@
 #   ZyperOS-<device>-system.txt.unsigned     kernel, device tree), for a card
 #                                            with two system slots
 #
-# <device> is pixel2 or brick. The Makefile writes SHA256SUMS over both
-# devices' files once both are built.
+# <device> is a handheld whose flavor (buildroot/board/<board>/<flavor>.flavor,
+# scripts/flavor.sh) has RELEASE=1: pixel2, brick and smartpro. The Makefile
+# writes SHA256SUMS over the devices' files once all are built.
 #
 # Each build starts from an empty output folder of its own, never the
 # everyday build's: Buildroot never takes out a file a package stopped
@@ -24,19 +25,20 @@ set -eu
 
 VERSION=$1
 DEVICE=$2
-case $DEVICE in
-pixel2) FLAVOR=zyperos ;;
-brick) FLAVOR=brick ;;
-smartpro) FLAVOR=smartpro ;;
-*) echo "release: unknown device $DEVICE (pixel2, brick or smartpro)" >&2; exit 1 ;;
-esac
+# The device's flavor says the system that is its, its board and what the
+# release needs of it
+. /src/scripts/flavor.sh
+flavor=$(flavor_of_device "$DEVICE")
+if [ -z "$flavor" ] || [ "$(flavor_get "$flavor" RELEASE)" != 1 ]; then
+	echo "release: no release build for $DEVICE (no buildroot/board/*/*.flavor with DEVICE=$DEVICE and RELEASE=1)" >&2
+	exit 1
+fi
+FLAVOR=$(basename "$flavor" .flavor)
+BOARD=$(basename "$(dirname "$flavor")")
 NAME=ZyperOS-v$VERSION-$DEVICE
 # For PROPRIETARY.txt
-case $DEVICE in
-brick) DEVICE_NAME="TrimUI Brick" ;;
-smartpro) DEVICE_NAME="TrimUI Smart Pro (on the Brick's system)" ;;
-*) DEVICE_NAME=$DEVICE ;;
-esac
+DEVICE_NAME=$(flavor_get "$flavor" SYSTEM_NAME)
+[ -n "$DEVICE_NAME" ] || DEVICE_NAME=$(flavor_get "$flavor" NAME)
 OUTPUT=/work/release-output-$DEVICE
 RELEASE=/work/release
 SOURCES=$OUTPUT/legal-info/sources
@@ -50,7 +52,6 @@ PLASTRON_RELEASE=1 FLAVOR=$FLAVOR PLASTRON_OUTPUT=$OUTPUT sh /src/scripts/build.
 # The package list on the card and in the repository is this build's: one
 # that no longer matches would credit what the image doesn't carry, or miss
 # what it does
-BOARD=$( [ "$DEVICE" = pixel2 ] && echo px2 || echo "$DEVICE" )
 python3 /src/scripts/third-party.py "$OUTPUT/legal-info/manifest.csv" "$DEVICE" > /tmp/third-party-$DEVICE.md
 if ! cmp -s /tmp/third-party-$DEVICE.md "/src/buildroot/board/$BOARD/third-party-packages.md"; then
 	echo "release: buildroot/board/$BOARD/third-party-packages.md doesn't match this build's packages:" >&2
@@ -69,89 +70,38 @@ if [ -e "$OUTPUT/target/etc/init.d/S50dropbear" ]; then
 	echo "release: dropbear's start script is in the image" >&2
 	exit 1
 fi
-# And the program itself is: on the Pixel 2, ZyperOS's USB File Transfer
-# starts it for SSH over the cable, with the screen's PIN, while that screen
-# is open, and makes its host key with dropbearkey (ZyperOS src/sshlink.h)
-if [ "$DEVICE" = pixel2 ]; then
-	for f in usr/sbin/dropbear usr/bin/dropbearkey; do
-		if [ ! -x "$OUTPUT/target/$f" ]; then
-			echo "release: /$f is not in the image; USB File Transfer's SSH needs it" >&2
-			exit 1
-		fi
-	done
-	# And every library PortMaster's ports and runtimes load from the system
-	# (board/zyperos/ports-libs.txt) and every command their scripts run
-	# from it (ports-cmds.txt): one missing stops each port that needs it.
-	# The Brick runs no ports yet (ZyperOS's sd/brick/device.sh, HAS_PORTS=0).
-	if ! sh /src/scripts/ports-libs.sh "$OUTPUT/target"; then
-		echo "release: a library or command the ports need is not in the image (board/zyperos/ports-libs.txt, ports-cmds.txt)" >&2
+# And the programs the device's ZyperOS runs from the image are (its
+# flavor's IMAGE_NEEDS, which says why): on the Pixel 2, dropbear itself,
+# which USB File Transfer starts for SSH over the cable
+for f in $(flavor_get "$flavor" IMAGE_NEEDS); do
+	if [ ! -x "$OUTPUT/target/$f" ]; then
+		echo "release: /$f is not in the image; $DEVICE's ZyperOS needs it ($flavor, IMAGE_NEEDS)" >&2
+		exit 1
+	fi
+done
+# And on a system with the ports' part (board/zyperos/ports.config, which
+# brings bash), every library PortMaster's ports and runtimes load from the
+# system (board/zyperos/ports-libs.txt, and the board's own list where it
+# has one) and every command their scripts run from it (ports-cmds.txt):
+# one missing stops each port that needs it. The Pixel 2's and the Brick's.
+if grep -q '^BR2_PACKAGE_BASH=y' "$OUTPUT/.config"; then
+	BOARD_PORTS=/src/buildroot/board/$BOARD/ports-libs.txt
+	[ -f "$BOARD_PORTS" ] || BOARD_PORTS=
+	if ! sh /src/scripts/ports-libs.sh "$OUTPUT/target" $BOARD_PORTS; then
+		echo "release: a library or command the ports need is not in the image (board/zyperos/ports-libs.txt, ports-cmds.txt${BOARD_PORTS:+, $BOARD_PORTS})" >&2
 		exit 1
 	fi
 fi
 
-if [ "$DEVICE" = pixel2 ]; then
-	# U-Boot is built outside Buildroot (make bootloader) and committed, so
-	# legal-info has no source for it. Its source is the tarball it is built
-	# from plus our patches and config, which go in beside the rest.
-	UBOOT_VERSION=$(sed -n 's/^UBOOT_VERSION=//p' /src/scripts/build-bootloader.sh)
-	UBOOT=$SOURCES/u-boot-$UBOOT_VERSION
-	mkdir -p "$UBOOT"
-	cp "/work/dl/u-boot-$UBOOT_VERSION.tar.gz" "$UBOOT/"
-	cp -R /src/buildroot/board/px2/u-boot/. "$UBOOT/plastron/"
-	# Its BL31 is Rockchip's, a binary like the DDR init: no source to add
-else
-	# The Brick's kernel and the modules it loads are built outside Buildroot
-	# (make brick-kernel), so legal-info has no source for them: the tree as
-	# Creality published it (with the GPU's kernel driver, dual MIT/GPL), our
-	# patches (the defconfig is in them), the device tree, and how it's built
-	KERNEL=$SOURCES/linux-brick
-	mkdir -p "$KERNEL/plastron"
-	cp /work/dl/linux-4.9.191-a133.tar.xz "$KERNEL/"
-	cp -R /src/buildroot/board/brick/linux /src/buildroot/board/brick/dts "$KERNEL/plastron/"
-	cp /src/scripts/build-brick-kernel.sh /src/docker/brick-kernel/Dockerfile "$KERNEL/plastron/"
-	# The Smart Pro's is the Brick's with its own patches on top and its
-	# device tree (make smartpro-kernel)
-	if [ "$DEVICE" = smartpro ]; then
-		mkdir -p "$KERNEL/plastron/smartpro"
-		cp -R /src/buildroot/board/smartpro/linux /src/buildroot/board/smartpro/dts "$KERNEL/plastron/smartpro/"
-		cp /src/scripts/make-smartpro-dts.py "$KERNEL/plastron/smartpro/"
-	fi
-	# Its boot loader too (make brick-bootloader, committed): U-Boot and TF-A
-	# at their commits, with our patches
-	UBOOT_COMMIT=$(sed -n 's/^UBOOT_COMMIT=//p' /src/scripts/build-brick-bootloader.sh)
-	TFA_COMMIT=$(sed -n 's/^TFA_COMMIT=//p' /src/scripts/build-brick-bootloader.sh)
-	BOOT=$SOURCES/u-boot-brick
-	mkdir -p "$BOOT/plastron"
-	cp "/work/dl/u-boot-$UBOOT_COMMIT.tar.gz" "/work/dl/tf-a-$TFA_COMMIT.tar.gz" "$BOOT/"
-	cp -R /src/buildroot/board/brick/u-boot/. "$BOOT/plastron/"
-	cp /src/scripts/build-brick-bootloader.sh /src/docker/brick-boot/Dockerfile "$BOOT/plastron/"
-	if [ "$DEVICE" = smartpro ]; then
-		mkdir -p "$BOOT/plastron/smartpro"
-		cp -R /src/buildroot/board/smartpro/u-boot/. "$BOOT/plastron/smartpro/"
-	fi
-	# The closed parts are in neither the image nor these sources: the image
-	# links to them on the card's boot partition, where ZyperOS Installer
-	# puts each player's own copy. Their packages are marked not to be
-	# redistributed, so legal-info leaves their files out
-	cat > "$OUTPUT/legal-info/PROPRIETARY.txt" <<-EOF
-	The $DEVICE_NAME needs two closed parts that are not ours. They are in
-	neither its image nor these sources: the image only links to them in
-	the card's boot partition (closed/), where ZyperOS Installer puts each
-	player's own copy, fetched from where they are published:
-
-	- Imagination Technologies' PowerVR DDK 1.11@5516664 userspace libraries
-	  and firmware for the GE8300 GPU (OpenGL ES, EGL, the null window
-	  system, rgx.fw.22.102.54.38), as Allwinner ships them for the A133,
-	  under Imagination's own terms. Package pvr-ge8300.
-	- XRadio's firmware for the XR829 Wi-Fi and Bluetooth chip
-	  (boot_xr829.bin, fw_xr829.bin, sdd_xr829.bin, fw_xr829_bt.bin), with no
-	  license stated. Package xr829-firmware.
-
-	Both as Creality's Sonic Pad SDK has them (github.com/CrealityTech/
-	sonic_pad_os at 7f37a7f), each checked against the sum plastron's build
-	checks.
-	EOF
+# What the board builds outside Buildroot, which legal-info has no source
+# for: its boot loader, its kernel, and a note on closed parts. Each released
+# board says so in its own file, even where that is nothing
+board_sources=/src/buildroot/board/$BOARD/release-sources.sh
+if [ ! -f "$board_sources" ]; then
+	echo "release: no buildroot/board/$BOARD/release-sources.sh: a released board says what of it is built outside Buildroot" >&2
+	exit 1
 fi
+. "$board_sources"
 # Copied from a working tree on a Mac, so Finder's files come too
 find "$SOURCES" -name .DS_Store -delete
 
@@ -215,12 +165,11 @@ if [ -f /zyperos/tools/update-pack.py ] && [ -f "$CARDDIR/ZyperOS/zyperos-update
 	cp "$OUTPUT/images/rootfs.squashfs" "$SYS/root.squashfs"
 	cp "$OUTPUT/images/Image" "$SYS/boot/"
 	for dtb in "$OUTPUT/images/"*.dtb; do cp "$dtb" "$SYS/boot/"; done
-	# The Brick's boot.scr boots the LZ4 kernel and its initramfs, rootswitch
-	# (board/brick/boot-slot.cmd); Image stays for U-Boot's own fallback. The
-	# Smart Pro's is the Brick's
-	if [ "$DEVICE" = brick ] || [ "$DEVICE" = smartpro ]; then
-		cp "$OUTPUT/images/Image.lz4" "$OUTPUT/images/initramfs.cpio.gz" "$SYS/boot/"
-	fi
+	# And the boot files its boot script reads beside them (its flavor's
+	# SYSTEM_BOOT): the Brick's boot.scr boots the LZ4 kernel and its
+	# initramfs, rootswitch (board/brick/boot-slot.cmd), and Image stays for
+	# U-Boot's own fallback
+	for f in $(flavor_get "$flavor" SYSTEM_BOOT); do cp "$OUTPUT/images/$f" "$SYS/boot/"; done
 	rm -f "$RELEASE/$NAME-system.zpk" "$RELEASE/ZyperOS-$DEVICE-system.txt.unsigned"
 	python3 /zyperos/tools/update-pack.py --kind system --payload "$SYS" \
 		--version "$VERSION" --device "$DEVICE" --out "$RELEASE" \

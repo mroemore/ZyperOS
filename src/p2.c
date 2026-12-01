@@ -281,7 +281,7 @@ bool p2_start(const char *core, p2_link l)
 	g_ops->cable_up();
 	g.cable = true;
 	g.mdns = g_ops->mdns_start();
-	if (!spawn_p2d(P2_CABLE_ADDR, false)) {
+	if (!g_ops->cable_addr || !*g_ops->cable_addr || !spawn_p2d(g_ops->cable_addr, false)) {
 		fail_now("p2d did not start on the cable", false);
 		return false;
 	}

@@ -3,15 +3,34 @@
 comes from, as Markdown: from Buildroot's own manifest of the image
 (legal-info/manifest.csv), so the list is the build's, not a hand-kept one.
 
-usage: third-party.py MANIFEST DEVICE   (DEVICE: pixel2, brick or smartpro)
+usage: third-party.py MANIFEST DEVICE   (DEVICE: a handheld's ZyperOS id)
+
+The handheld's name is its flavor's NAME (buildroot/board/<board>/
+<flavor>.flavor, scripts/flavor.sh).
 
 make third-party writes it to buildroot/board/<board>/third-party-packages.md
 from the last release build; make release stops when the committed list no
 longer matches its build."""
 import csv
+import glob
+import os
 import sys
 
-NAMES = {"pixel2": "GKD Pixel 2", "brick": "TrimUI Brick", "smartpro": "TrimUI Smart Pro"}
+BOARDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "buildroot", "board")
+
+
+def device_name(device):
+    """NAME from the flavor whose DEVICE is this one (scripts/flavor.sh)"""
+    for path in sorted(glob.glob(os.path.join(BOARDS, "*", "*.flavor"))):
+        facts = {}
+        with open(path) as f:
+            for line in f:
+                key, eq, value = line.rstrip("\n").partition("=")
+                if eq and not key.startswith("#"):
+                    facts[key] = value
+        if facts.get("DEVICE") == device:
+            return facts["NAME"]
+    sys.exit(f"third-party.py: no buildroot/board/*/*.flavor has DEVICE={device}")
 
 # Where the packages built from local folders come from, by their site
 LOCAL = {
@@ -38,7 +57,7 @@ def main():
     manifest, device = sys.argv[1], sys.argv[2]
     with open(manifest, newline="") as f:
         rows = list(csv.DictReader(f))
-    print(f"# Packages in plastron's {NAMES[device]} image")
+    print(f"# Packages in plastron's {device_name(device)} image")
     print()
     print("Made from Buildroot's manifest of a release build by")
     print("`scripts/third-party.py`. A release's sources tar carries each one's")

@@ -1,0 +1,30 @@
+# The system's part of ports in BusyBox: the applets PortMaster, its ports
+# and their scripts run, the same on every handheld whose ZyperOS runs them.
+# Each board's defconfig lists this after its own busybox.fragment, so a
+# board's fragment cannot turn one of them off (px2_defconfig, and the
+# R36S's and QEMU's, which are that system; brick_defconfig, and the Smart
+# Pro's, which is the Brick's). ports-cmds.txt beside this names each one
+# with its option here, and ZyperOS's make check-portlibs holds each
+# device's fragments to it.
+#
+# pgrep and pkill, which Buildroot's BusyBox config leaves off. PortMaster
+# itself runs them: its window (pugwash) asks "pgrep -f love.aarch64" at its
+# start and stopped there without it ("FileNotFoundError: [Errno 2] No such
+# file or directory: 'pgrep'", the Brick on 1.1.1-rc.7), and its funcs.txt's
+# pm_finish closes gptokeyb with "pkill -9 -f gptokeyb" after every port.
+# Ports run them too (Exhumed, Open Hexagon, Hammerwatch, Binding of Isaac
+# Rebirth...), and gptokeyb closes a port with "pkill -f <name>" on SELECT +
+# START: without it, it exited and left the game running.
+CONFIG_PGREP=y
+CONFIG_PKILL=y
+
+# The rest the ports run from BusyBox, on in Buildroot's config already, and
+# kept on here: pidof (hundreds of ports, "kill -9 $(pidof gptokeyb)"),
+# killall (VCMI, OpenMW), unzip (the GameMaker ports' patchscripts), xargs,
+# nproc and mountpoint (ports that look for them first)
+CONFIG_PIDOF=y
+CONFIG_KILLALL=y
+CONFIG_UNZIP=y
+CONFIG_XARGS=y
+CONFIG_NPROC=y
+CONFIG_MOUNTPOINT=y

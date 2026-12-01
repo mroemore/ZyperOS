@@ -1,0 +1,16 @@
+# FLAVOR=smartpro (make smartpro): the TrimUI Smart Pro, the Brick's system
+# on another handheld (configs/smartpro_defconfig). Not yet the ports' part:
+# its ZyperOS carries none of the ports' files so far (ZyperOS's
+# src/device/smartpro_build.c), and they come to it together.
+# scripts/flavor.sh says what each line is.
+DEVICE=smartpro
+NAME=TrimUI Smart Pro
+SYSTEM_NAME=TrimUI Smart Pro (on the Brick's system)
+# The Brick's kernel with its own patches (make smartpro-kernel)
+SOC=a133
+DEFCONFIG=smartpro_defconfig
+FRAGMENTS=
+OUTPUT=/work/output-smartpro
+RELEASE=1
+# The Brick's boot (boot-slot.cmd): the LZ4 kernel and its initramfs
+SYSTEM_BOOT=Image.lz4 initramfs.cpio.gz

@@ -18,6 +18,9 @@
 #include "webtheme.h"
 #include "zyperdraw.h"
 #include "levels.h"
+#ifdef ZYPEROS_DESK
+#include "device/desk.h"
+#endif
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -210,14 +213,16 @@ static void p2_page_frame(app *a, SDL_Texture *bg, const system_cfg *q, p2_link 
 	plat_present();
 }
 
-/* The page, from the in-game menu's row, over the paused game `bg` */
-void player2_page(app *a, SDL_Texture *bg)
+/* The page, from the in-game menu's row, over the paused game `bg`: true
+ * when X closed it (panel.h) */
+bool player2_page(app *a, SDL_Texture *bg)
 {
 	const system_cfg *q = &a->sys.systems[shelf_owner(a, a->sys_cursor,
 	                                      a->view[a->sys_cursor].cursor)];
 	p2_link can = P2_NO_LINK;
 	unsigned looked = 0;
 	int lv, done = 0;
+	bool quit = false;
 	float k;
 
 	plat_input_flush();
@@ -244,6 +249,16 @@ void player2_page(app *a, SDL_Texture *bg)
 			looked = now ? now : 1;
 			can = p2_link_now(hotspot_available(), plat_usb_peer() == USB_PEER_COMPUTER);
 		}
+		/* X is Quit here too, as from any row of the in-game menu this
+		 * page opened from (DESIGN.md 11.28, gm_x_row): heard as A is, and
+		 * done by the menu's own Quit once the page has closed; the game's
+		 * end stops Player 2 */
+		if (!done && a->in.pressed[IN_X]) {
+			uisound_play(DS_SOUND_ACCEPT);
+			quit = true;
+			done = 1;
+			break;
+		}
 		if (!done && a->in.pressed[IN_ACCEPT]) {
 			if (on) {
 				uisound_play(DS_SOUND_BACK);
@@ -269,6 +284,10 @@ void player2_page(app *a, SDL_Texture *bg)
 			p2_view_now(&v, q, can, false, false);
 			p2_show(a, &v);
 		}
+#ifdef ZYPEROS_DESK
+		/* tools/desk's `state`: the page's heading, as a menu says its own */
+		desk_note_focus(T(S_PLAYER2_ROW), -1, "");
+#endif
 		plat_present();
 		ui_frame_rest(8);
 	}
@@ -281,6 +300,8 @@ void player2_page(app *a, SDL_Texture *bg)
 	panel_close(a, lv, false);
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
+	if (quit) fprintf(stderr, "player 2: X on the page, Quit\n");
+	return quit;
 }
 
 /* ---- what Player 2 is done with (p2_ops) ---------------------------------- */
@@ -304,7 +325,7 @@ static void p2op_hotspot_stop(void)  { hotspot_stop(); }
 static void p2op_cable_up(void)      { usblink_for_transfer(); }
 static void p2op_cable_down(void)    { usblink_after_transfer(db_dev()); }
 
-static bool p2op_mdns_start(void)    { return mdns_start("usb0", P2_CABLE_ADDR, false); }
+static bool p2op_mdns_start(void)    { return mdns_start("usb0", plat_cable_addr(), false); }
 static void p2op_mdns_poll(unsigned now) { mdns_poll(now); }
 
 /* Developer Mode's SSH has the name on the cable too (dev_ssh_tick), and
@@ -361,7 +382,7 @@ static p2_ops g_p2_ops = {
 	p2op_mdns_start, p2op_mdns_poll, p2op_mdns_stop,
 	p2op_spawn, p2op_signal, p2op_ended,
 	p2op_now, p2op_sleep, p2op_guests, p2op_unshare, p2op_notice, p2op_lang,
-	NULL, NULL,
+	NULL, NULL, NULL,
 };
 
 /* Once, as the launcher starts: p2d beside it on the card, the page in its
@@ -371,5 +392,6 @@ void p2_setup(void)
 	snprintf(g_p2_bin, sizeof g_p2_bin, "%s/p2d", P_ROOT);
 	g_p2_ops.p2d = g_p2_bin;
 	g_p2_ops.root = P_WEB;
+	g_p2_ops.cable_addr = plat_cable_addr();
 	p2_use(&g_p2_ops);
 }

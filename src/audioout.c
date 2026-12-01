@@ -29,6 +29,19 @@ const char *aout_device(const aout_state *s)
 	}
 }
 
+aout_holder aout_headset_holder(bool mp4_heard, bool in_game)
+{
+	/* MP4 first: a game under it is already quiet (Diatom's QUIET), and the
+	 * launcher's music makes way for it (BGM_HOLD_MP4) */
+	if (mp4_heard) return AOUT_HOLDS_MP4;
+	return in_game ? AOUT_HOLDS_DIATOM : AOUT_HOLDS_LAUNCHER;
+}
+
+bool aout_device_mixed(const char *dev)
+{
+	return !dev || !dev[0] || !strcmp(dev, "default") || !strcmp(dev, AOUT_USB_DEVICE);
+}
+
 const char *aout_policy_name(aout_policy p)
 {
 	return p == AOUT_SPEAKER ? "Speaker" : "Auto";

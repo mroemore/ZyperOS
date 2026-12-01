@@ -90,6 +90,61 @@ static void merge(void)
 	}
 }
 
+/* What the Core Settings page keeps (src/coreopts_page.c, keep()): a pick
+ * is dropped from the library only when it is what the game gets with no
+ * row, ZyperOS's default where it gives one, else the core's own. The
+ * cores' own defaults here are each one's OPTION line's default=, as
+ * mGBA 0.11.0 and Gambatte gave them under Diatom on 2026-11-30. */
+static void kept(void)
+{
+	static const struct { const char *tag, *opt, *core, *pick; } pk[] = {
+		{ "GB", "mgba_gb_colors",          "Grayscale", "Grayscale" },
+		{ "GB", "mgba_gb_model",           "Autodetect", "Autodetect" },
+		{ "GB", "gambatte_gb_colorization", "disabled", "disabled" },
+		{ "GB", "gambatte_gb_hwmode",      "Auto", "Auto" },
+	};
+	const char *z;
+	unsigned i;
+
+	printf("what the Core Settings page keeps:\n");
+	ck((z = coreopt_default(dev_coreopts_pixel2, "GB", "mgba_gb_colors")) && !strcmp(z, "DMG Green"),
+	   "ZyperOS's default for the GB's mGBA palette is DMG Green");
+	ck(!coreopt_default(dev_coreopts_pixel2, "GBC", "mgba_gb_colors"),
+	   "and the Game Boy Color has none of ZyperOS's");
+	ck((z = coreopt_default(NULL, "GBA", "mgba_frameskip")) && !strcmp(z, "auto"),
+	   "every system's default reaches a tag");
+	ck((z = coreopt_default(dev_coreopts_pixel2, "PSP", "ppsspp_frameskip")) && !strcmp(z, "disabled"),
+	   "the device's own default");
+	ck(!coreopt_default(NULL, "PSP", "ppsspp_frameskip"), "and none on a device without it");
+	{
+		static const dev_default dev[] = { { "coreopt..picodrive_aspect", "PAR" },
+		                                   { "coreopt..mgba_gb_colors", "GB Light" },
+		                                   { "coreopt.GB.mgba_gb_model", "Game Boy Color" },
+		                                   { NULL, NULL } };
+
+		ck((z = coreopt_default(dev, "32X", "picodrive_aspect")) && !strcmp(z, "PAR"),
+		   "a device's default over every device's of the same key");
+		ck((z = coreopt_default(dev, "GB", "mgba_gb_colors")) && !strcmp(z, "DMG Green"),
+		   "every device's tagged default over a device's for every system, as it is sent last");
+		ck((z = coreopt_default(dev, "GB", "mgba_gb_model")) && !strcmp(z, "Game Boy Color"),
+		   "a device's tagged default over every device's tagged one");
+	}
+	ck(!coreopt_default(dev_coreopts_pixel2, "GB", "mgba_gb_color"), "a near name is no default");
+	ck(!coreopt_default(dev_coreopts_pixel2, "G", "mgba_gb_colors"), "nor a near tag");
+	for (i = 0; i < sizeof pk / sizeof pk[0]; i++) {
+		char what[160];
+
+		z = coreopt_default(dev_coreopts_pixel2, pk[i].tag, pk[i].opt);
+		snprintf(what, sizeof what, "%s=%s, the core's default but not ZyperOS's, is kept", pk[i].opt, pk[i].pick);
+		ck(z && !coreopt_at_default(z, pk[i].core, pk[i].pick), what);
+		snprintf(what, sizeof what, "%s at ZyperOS's %s is dropped", pk[i].opt, z ? z : "?");
+		ck(z && coreopt_at_default(z, pk[i].core, z), what);
+	}
+	ck(coreopt_at_default(NULL, "mono", "mono"), "with no default of ZyperOS's, the core's own is dropped");
+	ck(!coreopt_at_default(NULL, "mono", "stereo"), "and any other value kept");
+	ck(!coreopt_at_default(NULL, NULL, "stereo"), "and with no default at all, kept");
+}
+
 static void order(void)
 {
 	static coreopt set[MAX];
@@ -197,6 +252,7 @@ static void migrate(void)
 int main(void)
 {
 	merge();
+	kept();
 	order();
 	refused();
 	migrate();

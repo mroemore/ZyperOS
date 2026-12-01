@@ -53,6 +53,11 @@ root as on CI's runner. arm64 on an Apple Mac, where CI is x86_64. It takes
 one of the check slots first (/tmp/zyperos-check-1 or -2, an owner file,
 looking every two minutes while both are taken), and lets it go when it
 ends. CHECK_JOBS goes to both as it is (Docker: 4 unless it is set).
+Under that slot and before make check it builds Gambatte for this Mac if
+this user's cache has none for the pinned commit and patches
+(tools/gblink-core.sh; built once, then found by every worktree), so
+check-gblink and check-link-core run in the gate and do not skip; the
+report names each check that said it skipped (check-run's "skip" lines).
 
 What it found is kept (~/Library/Caches/ZyperOS/merge-train, a report and
 its record): the base, each PR's head, the train's tree, each part's verdict
@@ -482,12 +487,31 @@ def tail(path, n=60):
         return ""
 
 
+def gblink_core(tree, tmp):
+    """Gambatte for this computer, for check-gblink and check-link-core
+    (tools/gblink-core.sh: nothing to do once this user's cache has it, a
+    minute's build and a download when not); the part's (what, ok, s, log)"""
+    log = tmp / "gblink-core.log"
+    t0 = time.time()
+    with open(log, "w") as f:
+        r = subprocess.run(["sh", "tools/gblink-core.sh"], cwd=tree, stdout=f, stderr=subprocess.STDOUT)
+    said = tail(log, 1).strip()
+    print("merge train: Gambatte for check-gblink: %s" % (said or "rc %d" % r.returncode), flush=True)
+    return ("Gambatte for check-gblink (tools/gblink-core.sh)", r.returncode == 0, time.time() - t0, log)
+
+
+def skips(log):
+    """check-run's "skip" lines: the checks that passed but said they skipped"""
+    return [" ".join(l.split()[1:]) for l in tail(log, 400).splitlines() if l.startswith("skip ")]
+
+
 def gate(tree, tmp, name, docker):
     """make check here, then the Linux half; each part's (what, ok, s,
     log)"""
     parts = []
     slot = take_slot(name, "make check" + (", the Linux job and check-device-compile in Docker" if docker else ""))
     try:
+        parts.append(gblink_core(tree, tmp))
         log = tmp / "make-check.log"
         print("merge train: make check (CHECK_JOBS=%s), log %s" % (os.environ.get("CHECK_JOBS") or "all", log),
               flush=True)
@@ -495,10 +519,14 @@ def gate(tree, tmp, name, docker):
         with open(log, "w") as f:
             r = subprocess.run(["make", "check"], cwd=tree, stdout=f, stderr=subprocess.STDOUT)
         last = [l for l in tail(log, 400).splitlines() if " checks in " in l]
-        parts.append(("make check (macOS)" + (": " + last[-1] if last else ""), r.returncode == 0,
-                      time.time() - t0, log))
+        skipped = skips(log)
+        parts.append(("make check (macOS)" + (": " + last[-1] if last else "")
+                      + ("; %d said they skipped: %s" % (len(skipped), "; ".join(skipped)) if skipped else ""),
+                      r.returncode == 0, time.time() - t0, log))
         print("merge train: make check %s in %.0f s" % ("passed" if r.returncode == 0 else "FAILED",
                                                        time.time() - t0), flush=True)
+        for l in skipped:
+            print("merge train:   skipped  %s" % l, flush=True)
         if docker:
             if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode:
                 parts.append(("the Linux job in Docker: Docker is not running (--no-docker leaves it out)",

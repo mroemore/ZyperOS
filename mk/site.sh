@@ -34,10 +34,10 @@ cp -R "$ROOT/site/download" "$OUT/download"
 for f in "$ROOT"/site/*; do
 	if [ -f "$f" ] && [ "${f##*/}" != devices.json ]; then cp "$f" "$OUT/"; fi
 done
-# The music section's Pixel 2; every handheld's model, poster and thumbnail
-# come with the list (mk/site_devices.py, below)
-cp "$ROOT/site/models/pixel2.glb" "$ROOT/site/models/pixel2-poster.png" \
-   "$ROOT/site/models/pixel2-music.png" "$OUT/models/"
+# The Pixel 2 for pixel2.js's own default and the download and tip pages;
+# every handheld's model, poster, thumbnail and music picture come with the
+# list (mk/site_devices.py, below)
+cp "$ROOT/site/models/pixel2.glb" "$ROOT/site/models/pixel2-poster.png" "$OUT/models/"
 cp "$ROOT/res/web/icon.svg" "$ROOT/res/web/zyper.svg" "$OUT/img/"
 # Every screenshot in the light theme; dark/ only for the light-and-dark section
 for f in lockup lockup-light systems gallery shelf shelf-n64 shelf-snes favorites info cheevos cheevo-notice menu scraper \
@@ -84,7 +84,7 @@ for filename in ('landing.js', 'player-two.js'):
     script = out / filename
     script.write_text(script.read_text().replace("import('./pixel2.js')", "import('./pixel2.js?v=" + version('pixel2.js') + "')"))
 page = out / 'index.html'
-page.write_text(re.sub(r'(?:landing\.(?:css|js)|features\.(?:css|js)|music\.js|player-two\.(?:css|js)|models/pixel2-(?:poster|music)\.png|img/[\w/-]+\.png)(?=")',
+page.write_text(re.sub(r'(?:landing\.(?:css|js)|features\.(?:css|js)|music\.js|player-two\.(?:css|js)|models/pixel2-poster\.png|img/[\w/-]+\.png)(?=")',
                        lambda match: match[0] + '?v=' + version(match[0]), page.read_text()))
 tip = out / 'tip/index.html'
 tip_text = tip.read_text().replace('href="/blog.css"',

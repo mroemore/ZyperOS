@@ -47,6 +47,7 @@ hung_panic_off() {
 # reported with its step. The launcher removes the marker at its home's
 # first frame, and stop below at a clean stop.
 ZYSTART=$CARD/.plastron/starting.txt
+ZYSESSION=$CARD/.plastron/session.txt
 stage() {
 	echo "$1" 2> /dev/null > ${SPLASH_STAGE:-/tmp/splash-stage}
 	echo "zyboot: stage=$1" 2> /dev/null > ${KMSG:-/dev/kmsg}
@@ -404,8 +405,14 @@ stop() {
 	killall -TERM zyperos.elf mp4d diatom 2>/dev/null
 	for i in $(seq 1 20); do pidof diatom > /dev/null || break; sleep 0.1; done
 	# A clean stop is no start left unfinished (a power-off from the charging
-	# screen, before the home): no marker for crashlog to find
-	rm -f "$ZYSTART"
+	# screen, before the home): no marker for crashlog to find. Nor a session
+	# that ended some other way: the session's marker, on a board whose
+	# crashlog makes one (its /etc/default/crashlog's SESSION), goes too
+	rm -f "$ZYSTART" "$ZYSESSION"
+	# And the launcher's heartbeat, which launch.sh, stopped first above, no
+	# longer takes away: the shutdown's wait is not the launcher's (plastron's
+	# hwdog stops the chip's watchdog at its TERM, just after)
+	rm -f /run/zyperos-heartbeat
 }
 
 case "$1" in

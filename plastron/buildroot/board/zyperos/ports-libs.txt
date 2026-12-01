@@ -5,10 +5,11 @@
 # ("-" where another package's option brings it in), and what loads it.
 #
 # scripts/ports-libs.sh checks a built root has each one, and
-# scripts/release.sh runs it over the Pixel 2's image. ZyperOS's
+# scripts/release.sh runs it over the image of every system with the ports'
+# part (board/zyperos/ports.config): the Pixel 2's and the Brick's. ZyperOS's
 # make check-portlibs checks each option is set and each package listed for
 # every device whose ZyperOS runs ports (HAS_PORTS=1 in its
-# sd/<device>/device.sh): the Pixel 2 only, so far.
+# sd/<device>/device.sh).
 #
 # The Westonpack lines are what PortMaster's weston_pkg_0.2.squashfs
 # (PortMaster-New's release 2025-07-24_0745, md5
@@ -30,10 +31,17 @@
 # board/zyperos/ports-cmds.txt is the same for the commands the ports'
 # scripts run, and scripts/ports-libs.sh checks both.
 #
+# The GPU's own libraries, which Westonpack's Crusty passes EGL and GLES on
+# to, are each board's: board/<board>/ports-libs.txt, checked after this
+# one. The Pixel 2's are Mesa's (board/px2/ports-libs.txt). The Brick has
+# none listed: its EGL and GLES are Imagination's closed files, which its
+# image only links to on the card's boot partition (package/pvr-ge8300), so
+# a built root holds no file to check.
+#
 # soname            package      option                  loaded by
 libopenal.so.1      openal       BR2_PACKAGE_OPENAL      Stardew Valley's MonoGame, for its sound
 libvorbisfile.so.3  libvorbis    BR2_PACKAGE_LIBVORBIS   PortMaster's LOVE 11.5 runtime
-libtheoradec.so.1   libtheora    BR2_PACKAGE_LIBTHEORA   the LOVE 11.5 runtime (board/px2/post-build.sh's link to libtheoradec.so.2)
+libtheoradec.so.1   libtheora    BR2_PACKAGE_LIBTHEORA   the LOVE 11.5 runtime (board/zyperos/ports-post-build.sh's link to libtheoradec.so.2)
 libmpg123.so.0      mpg123       BR2_PACKAGE_MPG123      the LOVE 11.5 runtime
 libevdev.so.2       libevdev     BR2_PACKAGE_LIBEVDEV    Westonpack's weston (its libexec_weston) and its libinput
 libudev.so.1        libudev-zero BR2_PACKAGE_LIBUDEV_ZERO Westonpack's weston (wp_weston) and its libinput
@@ -42,8 +50,5 @@ libjpeg.so.8        jpeg-turbo   BR2_PACKAGE_JPEG        Westonpack's weston, it
 libz.so.1           libzlib      BR2_PACKAGE_ZLIB        Westonpack's FreeType, cairo, libpng and libXfont2
 libexpat.so.1       expat        -                       Westonpack's fontconfig, and its Mesa stand-in's libgbm
 libuuid.so.1        util-linux   -                       Westonpack's fontconfig and libSM
-libgbm.so.1         mesa3d-px2   BR2_PACKAGE_MESA3D_PX2  Westonpack's Crusty (without it, westonwrap.sh makes a pretend DRM device)
-libEGL.so           mesa3d-px2   BR2_PACKAGE_MESA3D_PX2  Westonpack's Crusty, which passes EGL on to the system's
-libGLESv2.so        mesa3d-px2   BR2_PACKAGE_MESA3D_PX2  Westonpack's Crusty, under weston and seatd
-libdrm.so           libdrm       BR2_PACKAGE_LIBDRM      Westonpack's Crusty
+libdrm.so           libdrm       BR2_PACKAGE_LIBDRM      Westonpack's Crusty (board/zyperos/ports.config asks for it: on the Pixel 2 Mesa brings it too)
 libSDL2-2.0.so.0    sdl2         BR2_PACKAGE_SDL2        Westonpack's Crusty, the first SDL2 it finds by its four names

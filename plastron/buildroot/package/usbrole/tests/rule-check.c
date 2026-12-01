@@ -411,6 +411,11 @@ static void fixed_and_facts(void)
 		fclose(f);
 		text[got] = '\0';
 		CHECK(ur_fixed_role(text) && !strcmp(ur_fixed_role(text), "host"), "the R36S's port is a host for good");
+		CHECK(got < sizeof text - 1, "the R36S's file fits usbrole's room for it");
+		CHECK(ur_default(text, "FACTS_REGULATORS", out, sizeof out) && !strcmp(out, "vcc_host usb_midu otg_switch"),
+		      "the R36S's facts name its port's regulators: '%s'", out);
+		CHECK(ur_default(text, "FACTS_PX30_USB2PHY", out, sizeof out) && !strcmp(out, "0xff2c0000"),
+		      "the R36S's facts name its USB2 PHY's GRF: '%s'", out);
 	}
 	ur_uevent_line("POWER_SUPPLY_NAME=rk817-charger\nPOWER_SUPPLY_TYPE=USB\nPOWER_SUPPLY_ONLINE=1\n"
 	               "POWER_SUPPLY_VOLTAGE_NOW=5012000\nPOWER_SUPPLY_USB_TYPE=[SDP] DCP\n", out, sizeof out);
@@ -527,11 +532,51 @@ static void host_for_good(void)
 	}
 }
 
+/* The R36S's diagnostics for test.6 (its etc/default/usbrole names them):
+ * the regulators the OTG port's 5 V comes through, and its PHY's OTG port as
+ * the PHY's registers say it, which no driver reads while the device tree
+ * leaves that port disabled */
+static void diag_facts(void)
+{
+	const char *def = "# a comment\nROLE=host\nFACTS_REGULATORS=\"otg_switch usb_midu\"\n"
+	                  "FACTS_PX30_USB2PHY=0xff2c0000\nEMPTY=\n";
+	char v[64], a[300];
+
+	CHECK(ur_default(def, "FACTS_REGULATORS", v, sizeof v) && !strcmp(v, "otg_switch usb_midu"),
+	      "a quoted value: '%s'", v);
+	CHECK(ur_default(def, "FACTS_PX30_USB2PHY", v, sizeof v) && !strcmp(v, "0xff2c0000"),
+	      "a plain value: '%s'", v);
+	CHECK(!ur_default(def, "EMPTY", v, sizeof v) && !v[0], "an empty value is none");
+	CHECK(!ur_default(def, "FACTS", v, sizeof v) && !ur_default(def, "ROLE=host", v, sizeof v),
+	      "a key's start or a whole line is no key");
+	CHECK(ur_default("K='x y'", "K", v, sizeof v) && !strcmp(v, "x y"), "single quotes: '%s'", v);
+	CHECK(ur_default(def, "FACTS_REGULATORS", v, 6) && !strcmp(v, "otg_s"), "cut to its room: '%s'", v);
+
+	ur_regulator_line("enabled", "5000000", "1", a, sizeof a);
+	CHECK(!strcmp(a, "enabled, 5000000 uV, 1 user"), "a regulator in words: '%s'", a);
+	ur_regulator_line("disabled", NULL, "0", a, sizeof a);
+	CHECK(!strcmp(a, "disabled, 0 users"), "a switch, no voltage: '%s'", a);
+	ur_regulator_line(NULL, NULL, NULL, a, sizeof a);
+	CHECK(!strcmp(a, "-"), "nothing read: '%s'", a);
+
+	ur_usb2phy_line(0x240, 0, a, sizeof a);
+	CHECK(!strcmp(a, "ID high (B), B-valid 1, A-valid 0, lines D+ 0 D- 0 (status 0x00000240); "
+	                 "control 0x0000 (the controller's own)"), "a B device with 5 V on: '%s'", a);
+	ur_usb2phy_line(0x410, 0xffff01d1, a, sizeof a);
+	CHECK(!strcmp(a, "ID grounded (A), B-valid 0, A-valid 1, lines D+ 1 D- 0 (status 0x00000410); "
+	                 "control 0x01d1 (suspended by the PHY's driver)"), "an A device, suspended: '%s'", a);
+	ur_usb2phy_line(-1, 0x12, a, sizeof a);
+	CHECK(!strcmp(a, "status unread; control 0x0012"), "unread status, other control: '%s'", a);
+	ur_usb2phy_line(0x240, -1, a, 20);
+	CHECK(strlen(a) == 19, "cut to its room, ended: '%s'", a);
+}
+
 int main(void)
 {
 	fixed_and_facts();
 	host_for_good();
 	r36s_facts();
+	diag_facts();
 	mac_replugs();
 	quick_swap();
 	plugged_in_a_game();
@@ -549,6 +594,6 @@ int main(void)
 	}
 	printf("usbrole rule-check: the Mac's plugs of 2026-11-10 never host unanswered; the quick swap and a "
 	       "game's plug asked and powered on the answer; Power Automatically after its settle, fed to the Mac's dropping port at most once; never with "
-	       "power in, a detection, a failed reading or a computer on the bus; a port that is a host for good a device only while the launcher holds it or a computer's session lasts, and a host again when its launcher is gone; the facts one line each\n");
+	       "power in, a detection, a failed reading or a computer on the bus; a port that is a host for good a device only while the launcher holds it or a computer's session lasts, and a host again when its launcher is gone; the facts one line each, the R36S's regulators and PHY in words\n");
 	return 0;
 }

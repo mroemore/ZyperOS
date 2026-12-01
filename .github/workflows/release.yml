@@ -84,15 +84,60 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - name: Tests
         run: cargo test --locked
+      # A pull request's or a branch's app is ad-hoc signed, as before. A
+      # tag's is signed with the Developer ID and notarized by Apple, so
+      # Gatekeeper opens it and macOS keeps its removable-volume permission
+      # from one version to the next (installer/README.md, "Signing on macOS")
       - name: App, for Apple Silicon and Intel, and its signed update file
+        if: github.ref_type != 'tag'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.INSTALLER_UPDATER_KEY || needs.version.outputs.throwaway_key }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ needs.version.outputs.throwaway_key }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
-          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "no updater key: set the INSTALLER_UPDATER_KEY secret (installer/README.md)" >&2; exit 1; }
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "no throwaway updater key" >&2; exit 1; }
           # The update file is the same app in a .tar.gz, with its .sig
           npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app \
             --config '{"bundle":{"createUpdaterArtifacts":true}}'
+      - name: App, signed with the Developer ID and notarized, and its signed update file
+        if: github.ref_type == 'tag'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.INSTALLER_UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          # Tauri imports the .p12 into a keychain of its own and signs with
+          # the hardened runtime, then sends the app to Apple's notary
+          # service and staples the ticket to it
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: "Developer ID Application: PARLUNO LTDA (59CR35D456)"
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY" || { echo "no updater key: set the INSTALLER_UPDATER_KEY secret (installer/README.md)" >&2; exit 1; }
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_P8; do
+            eval "test -n \"\$$v\"" || { echo "no $v: set the macOS signing secrets (installer/README.md, Signing on macOS)" >&2; exit 1; }
+          done
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          ( umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH" )
+          unset APPLE_API_KEY_P8
+          npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app \
+            --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          rm -f "$APPLE_API_KEY_PATH"
+      - name: The app and its update file are signed, notarized and stapled
+        if: github.ref_type == 'tag'
+        run: |
+          B=target/universal-apple-darwin/release/bundle/macos
+          check() {
+            codesign --verify --deep --strict --verbose=2 "$1"
+            codesign -dv "$1" 2>&1 | grep -q '^TeamIdentifier=59CR35D456$'
+            spctl --assess --type execute --verbose=4 "$1"
+            xcrun stapler validate "$1"
+          }
+          check "$B/ZyperOS Installer.app"
+          # The installer's own update unpacks this one in place of itself
+          mkdir -p "$RUNNER_TEMP/update"
+          tar -xzf "$B/ZyperOS Installer.app.tar.gz" -C "$RUNNER_TEMP/update"
+          check "$RUNNER_TEMP/update/ZyperOS Installer.app"
       - name: Zip
         env:
           V: ${{ needs.version.outputs.version }}

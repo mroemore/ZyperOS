@@ -23,6 +23,12 @@ if load ${devtype} ${devnum}:${distro_bootpart} ${kernel_comp_addr_r} /${slot}/I
 	if test "${slot}" = "a" && size ${devtype} ${devnum}:${distro_bootpart} root-update; then
 		setenv rootupdate " rootupdate=1"
 	fi
-	setenv bootargs "console=ttyS0,115200 loglevel=1 rdinit=/rdinit cma=64M bootscr=1${rootupdate} zyperos.root=/dev/mmcblk0p${zy_part} zyperos.slot=${slot} zyperos.trial=${trial} ${zy_theme}"
+	# A charger's start (boot-prelude.cmd's zy_charge): zycharge=1, a word
+	# without a dot, which the splash finds in init's environment and
+	# ZyperOS on /proc/cmdline for its charging screen (src/powerscreens.c,
+	# charge_boot), as board/zyperos/boot-slots.cmd gives the Pixel 2's
+	setenv zy_charge_arg
+	if test "${zy_charge}" = "1"; then setenv zy_charge_arg " zycharge=1"; fi
+	setenv bootargs "console=ttyS0,115200 loglevel=1 rdinit=/rdinit cma=64M bootscr=1${rootupdate} zyperos.root=/dev/mmcblk0p${zy_part} zyperos.slot=${slot} zyperos.trial=${trial} ${zy_theme}${zy_charge_arg}"
 	booti ${kernel_addr_r} ${ramdisk_addr_r}:${rdsize} ${fdt_addr_r}
 fi

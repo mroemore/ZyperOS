@@ -90,7 +90,33 @@ int up_version_cmp(const char *a, const char *b)
 	}
 	if (*a == '-' && *b != '-') return -1;
 	if (*b == '-' && *a != '-') return 1;
-	return strcmp(a, b) < 0 ? -1 : strcmp(a, b) > 0;
+	if (*a != '-') return strcmp(a, b) < 0 ? -1 : strcmp(a, b) > 0;
+	/* Both have a suffix: its parts, split at '.', as semver compares
+	 * them, so 1.1.1-rc.10 is after 1.1.1-rc.9 (by their bytes it came
+	 * before): two numbers as numbers, a number before a word, words by
+	 * their bytes, and fewer parts before more when the rest are equal */
+	a++;
+	b++;
+	while (*a && *b) {
+		size_t na = strcspn(a, "."), nb = strcspn(b, ".");
+		int da = na && strspn(a, "0123456789") >= na, db = nb && strspn(b, "0123456789") >= nb;
+
+		if (da && db) {
+			unsigned long x = strtoul(a, NULL, 10), y = strtoul(b, NULL, 10);
+			if (x != y) return x < y ? -1 : 1;
+		} else if (da != db) {
+			return da ? -1 : 1;
+		} else {
+			int c = memcmp(a, b, na < nb ? na : nb);
+			if (c) return c < 0 ? -1 : 1;
+			if (na != nb) return na < nb ? -1 : 1;
+		}
+		a += na;
+		b += nb;
+		if (*a == '.') a++;
+		if (*b == '.') b++;
+	}
+	return *a ? 1 : *b ? -1 : 0;
 }
 
 static bool is_hex64(const char *s)

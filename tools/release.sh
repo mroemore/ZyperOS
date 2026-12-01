@@ -45,6 +45,22 @@
 #                               Discord's #releases: a kit's testers get it
 #                               in its own thread.
 #
+#   tools/release.sh --rc [--publish | --publish-built]
+#                               a release candidate: every device in
+#                               config/devices, at a version like
+#                               1.1.1-rc.8, from a commit whose only change
+#                               from main is the version and its notes, as a
+#                               kit's. A GitHub pre-release, so the latest
+#                               stays the last release, but with System
+#                               Update's packs and signed lists as a release
+#                               has them: System Update's Test channel offers
+#                               it (docs/updates.md, "Channels"), and a
+#                               candidate without them is passed by. No
+#                               Tested on lines (the candidate is what is
+#                               tested), no QEMU image (fetch reads the
+#                               latest), nothing to #releases (its testers
+#                               get it in the device channels).
+#
 # A release (not a kit) also carries QEMU's image of it,
 # ZyperOS-v<VERSION>-qemu.tar.xz (plastron's make release-qemu, built after
 # the devices' images, from empty, with no SSH key in it), and
@@ -120,18 +136,21 @@ UPDATE_KEY=${ZYPEROS_UPDATE_KEY:-$HOME/.config/zyperos/update-signing-key.pem}
 PUBLISH=0
 BUILT=0
 KIT=
+RC=0
 QEMU=1
-usage() { echo "usage: tools/release.sh [--kit IDS] [--no-qemu] [--publish | --publish-built]" >&2; exit 2; }
+usage() { echo "usage: tools/release.sh [--kit IDS | --rc] [--no-qemu] [--publish | --publish-built]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case $1 in
 	--publish) PUBLISH=1 ;;
 	--publish-built) PUBLISH=1; BUILT=1 ;;
 	--no-qemu) QEMU=0 ;;
 	--kit) [ $# -ge 2 ] && [ -n "$2" ] || usage; KIT=$2; shift ;;
+	--rc) RC=1 ;;
 	*) usage ;;
 	esac
 	shift
 done
+[ -z "$KIT" ] || [ $RC = 0 ] || usage
 if [ -n "$KIT" ]; then
 	# The kit's devices, checked as config/devices is: each one id, once
 	KIT_LIST=$(mktemp)
@@ -151,6 +170,7 @@ qemu_image() { echo "ZyperOS-$TAG-qemu.tar.xz"; }
 qemu_sources() { echo "ZyperOS-$TAG-qemu-sources.tar"; }
 QEMU_FILES="Image sdcard.img u-boot.bin "
 [ -z "$KIT" ] || QEMU=0
+[ $RC = 0 ] || QEMU=0
 [ $QEMU = 0 ] || RELEASE_FILES="$RELEASE_FILES $(qemu_image) $(qemu_sources)"
 # Its sources and the Pixel 2's together hold every package's (in $OUT)
 qemu_sources_check() {
@@ -182,10 +202,14 @@ publish() {
 	echo
 	echo "The draft is up and $TAG is pushed. GitHub now builds ZyperOS Installer and publishes the release:"
 	echo "  https://github.com/$REPO/actions/workflows/release.yml"
-	[ -n "$KIT" ] || [ "$TARGET" = "$HEAD" ] ||
+	[ -n "$KIT" ] || [ $RC = 1 ] || [ "$TARGET" = "$HEAD" ] ||
 		echo "$TAG is $(git rev-parse --short HEAD), which main doesn't have yet: push its branch and merge it into main, for its Tested on lines"
 	if [ -n "$KIT" ]; then
 		echo "A test kit: nothing goes to #releases. Its page, for the kit's thread: https://github.com/$REPO/releases/tag/$TAG"
+		return 0
+	fi
+	if [ $RC = 1 ]; then
+		echo "A release candidate: nothing goes to #releases. System Update's Test channel offers it once GitHub publishes it: https://github.com/$REPO/releases/tag/$TAG"
 		return 0
 	fi
 	say "Discord"
@@ -205,6 +229,13 @@ sh tools/check-version.sh
 case $VERSION in *-*) PRERELEASE=--prerelease ;; *) PRERELEASE= ;; esac
 [ -z "$KIT" ] || [ -n "$PRERELEASE" ] ||
 	stop "a kit's version is a pre-release, like 1.0.6-kit.2, not $VERSION: tools/set-version.sh sets it, on a branch of its own"
+# A release candidate's version is v<a.b.c>-rc.<n> exactly: the Test channel
+# takes no other tag (update/channel.c, up_tag_kind)
+[ $RC = 0 ] || echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' ||
+	stop "a release candidate's version is like 1.1.1-rc.8, not $VERSION: tools/set-version.sh sets it, on a branch of its own"
+# And a version like that is only ever a release candidate's
+[ $RC = 1 ] || [ -n "$KIT" ] || ! echo "$VERSION" | grep -Eq -- '-rc\.[0-9]+$' ||
+	stop "$VERSION is a release candidate's version: tools/release.sh --rc makes one"
 [ -z "$(git status --porcelain)" ] || stop "the working tree has changes: commit them first"
 git fetch -q origin
 HEAD=$(git rev-parse HEAD)
@@ -235,7 +266,7 @@ kit_change() {
 	echo "release.sh: a kit of main at $(git rev-parse --short "$BASE"), with its version and notes"
 }
 if [ $PUBLISH = 1 ]; then
-	if [ -n "$KIT" ]; then
+	if [ -n "$KIT" ] || [ $RC = 1 ]; then
 		kit_change
 	else
 		# --publish-built checks a branch of the built commit below, once it
@@ -245,8 +276,8 @@ if [ $PUBLISH = 1 ]; then
 	fi
 	[ -f "$NOTES" ] || stop "write the release notes in $NOTES and commit them first"
 	# Each device passed its device test for this version: its Tested on line.
-	# A kit is that test
-	[ -n "$KIT" ] || sh tools/release-devices.sh tested "$NOTES" ||
+	# A kit or a release candidate is that test
+	[ -n "$KIT" ] || [ $RC = 1 ] || sh tools/release-devices.sh tested "$NOTES" ||
 		stop "$NOTES needs a \"Tested on <id>: <who, on what>\" line for each of $DEVICES (docs/releases/README.md)"
 	gh auth status >/dev/null 2>&1 || stop "gh isn't signed in"
 	! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1 || stop "$TAG is already tagged on GitHub"
@@ -284,7 +315,7 @@ elif [ -n "$KIT" ]; then
 else
 	echo "release.sh: no key in res/update/keys: System Update is off in this image, and the release has no update files"
 fi
-echo "ZyperOS $VERSION from $(git rev-parse --short HEAD), plastron/ with it, for $DEVICES${KIT:+ (a test kit)}"
+echo "ZyperOS $VERSION from $(git rev-parse --short HEAD), plastron/ with it, for $DEVICES${KIT:+ (a test kit)}$([ $RC = 0 ] || echo ' (a release candidate)')"
 
 # --publish-built: the files of an earlier build, as they are
 if [ $BUILT = 1 ]; then
@@ -303,6 +334,17 @@ if [ $BUILT = 1 ]; then
 			esac
 		done
 		echo "release.sh: built from $(git rev-parse --short "$BUILT_HEAD"); since then only the installer, the workflows, the docs or this script changed"
+	elif [ $RC = 1 ] && [ "$BUILT_HEAD" != "$HEAD" ]; then
+		# As a kit, but its notes are in its update lists (What's New,
+		# tools/update-pack.py --notes): a change to them builds again
+		for f in $(git diff --name-only "$BUILT_HEAD" HEAD 2>/dev/null || echo unreadable); do
+			case $f in
+			"$NOTES") stop "$OUT is from $(cat "$OUT/BUILT-FROM"); since then $NOTES changed, whose points are the update lists' What's New, so build again" ;;
+			installer/* | .github/* | docs/* | tools/release.sh) ;;
+			*) stop "$OUT is from $(cat "$OUT/BUILT-FROM"); since then $f changed, which goes into the image, so build again" ;;
+			esac
+		done
+		echo "release.sh: built from $(git rev-parse --short "$BUILT_HEAD"); since then only the installer, the workflows, the docs (not its notes) or this script changed"
 	elif [ "$BUILT_HEAD" != "$HEAD" ]; then
 		# The device tests come after the build, so their Tested on lines
 		# may land after it: main may be the built commit and one that adds
@@ -319,7 +361,7 @@ if [ $BUILT = 1 ]; then
 	# Main may have gone on since the build (build tooling, say): the release
 	# is then a branch of the built commit, which must be main's, as GitHub has
 	# it, and the branch goes into main after
-	if [ -z "$KIT" ] && [ "$HEAD" != "$(git rev-parse origin/main)" ]; then
+	if [ -z "$KIT" ] && [ $RC = 0 ] && [ "$HEAD" != "$(git rev-parse origin/main)" ]; then
 		git merge-base --is-ancestor "$BUILT_HEAD" origin/main 2>/dev/null ||
 			stop "a release is made from main as GitHub has it: $(git rev-parse --short "$BUILT_HEAD"), which $OUT was built from, is not on origin/main"
 		echo "release.sh: main has gone on to $(git rev-parse --short origin/main); this release is $(git rev-parse --short "$BUILT_HEAD") as built, on its own branch"
@@ -375,11 +417,17 @@ docker run --rm -v plastron-work:/work --user root plastron-builder rm -rf /work
 # What comes out of the container: each device's image and sources, and its
 # packs with their lists unsigned
 GET=
+# Each device's facts from its plastron flavor (plastron/scripts/flavor.sh)
+PLASTRON_BOARDS=$PLASTRON/buildroot/board
+. "$PLASTRON/scripts/flavor.sh"
 for d in $DEVICES; do
-	if [ "$d" = brick ] || [ "$d" = smartpro ]; then
-		# Its kernel and modules first, from this commit's patches, as
-		# plastron's make release builds them (board/brick/post-image.sh
-		# stops without them); the Smart Pro's is the Brick's with its own
+	flavor=$(flavor_of_device "$d")
+	[ -n "$flavor" ] || stop "plastron has no flavor for $d (plastron/buildroot/board/*/*.flavor with DEVICE=$d)"
+	if [ "$(flavor_get "$flavor" SOC)" = a133 ]; then
+		# The A133's kernel and modules first, from this commit's patches,
+		# as plastron's make release builds them (board/brick/post-image.sh
+		# stops without them): built outside Buildroot, by make <id>-kernel
+		# (the Smart Pro's is the Brick's with its own)
 		say "The $d's kernel and modules"
 		make -C "$PLASTRON" "$d-kernel"
 	fi
@@ -455,7 +503,7 @@ ls -l
 
 if [ $PUBLISH = 0 ]; then
 	echo
-	echo "Built in $OUT. Nothing was published: tools/release.sh ${KIT:+--kit \"$KIT\" }--publish does that."
+	echo "Built in $OUT. Nothing was published: tools/release.sh ${KIT:+--kit \"$KIT\" }$([ $RC = 0 ] || echo '--rc ')--publish does that."
 	[ $QEMU = 0 ] || echo "QEMU's image as fetch takes it: ZYPEROS_QEMU_RELEASE_URL=file://$OUT tools/qemu-run.sh fetch"
 	exit 0
 fi

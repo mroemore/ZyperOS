@@ -18,7 +18,12 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BR = os.path.join(ROOT, "plastron", "buildroot")
-BOARDS = {"brick": "brick", "px2": "px2", "smartpro": "smartpro"}
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from plastron_flavors import released_boards  # noqa: E402
+
+# Each board a release builds, with its defconfig: the flavors with
+# RELEASE=1 (tools/plastron_flavors.py)
+BOARDS = released_boards()
 
 
 def norm(name):

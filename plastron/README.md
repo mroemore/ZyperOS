@@ -259,8 +259,10 @@ buildroot/                  a Buildroot external tree (BR2_EXTERNAL)
   configs/brick_defconfig   the Brick's system, ZyperOS included
   board/zyperos/             ZyperOS on the Pixel 2's base: zyperos.config
                             (merged into the base config), its rootfs
-                            overlay, and ports-libs.txt (the libraries
-                            PortMaster's ports load from the system)
+                            overlay; and ports.config, the system's part of
+                            ports, merged into the Pixel 2's and the Brick's,
+                            with ports-libs.txt (the libraries PortMaster's
+                            ports load from the system)
   package/                  our packages (splash, Panfrost, jackswitch, the
                             Brick's GPU, firmware and kernel modules, ...)
   board/px2/
@@ -280,6 +282,13 @@ buildroot/                  a Buildroot external tree (BR2_EXTERNAL)
     bootloader/             the bootloader, made by make brick-bootloader
     u-boot/patches/         U-Boot's patches for the A133 and the Brick
     boot.cmd, genimage.cfg, rootfs-overlay/    as for the Pixel 2
+  board/<board>/<flavor>.flavor   what a system is (scripts/flavor.sh):
+                            its handheld, SoC family, defconfig, fragments,
+                            output, and what its release needs. build.sh,
+                            release.sh and third-party.py read it, so a new
+                            handheld adds one and edits no script
+  board/<board>/release-sources.sh  what a released board builds outside
+                            Buildroot, for its release's sources
 docker/                     the build containers: Buildroot's, and the
                             Brick's kernel and bootloader
 scripts/build.sh            runs Buildroot inside it

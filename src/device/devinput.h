@@ -50,6 +50,18 @@ typedef struct {
 	dev_stick      stick[DEV_STICKS];
 } dev_input;
 
+/* The pad as SDL's joystick layer knows it, for a mapping line of the
+ * handheld's own (SDL_GAMECONTROLLERCONFIG: your PICO-8's, src/p8pad.h):
+ * its GUID and name, the name's CRC-16 as SDL writes it in a line, and
+ * SDL's number for the d-pad's up, the four in a row. SDL numbers a pad's
+ * buttons in the order of their codes, so where the d-pad starts is the
+ * table's: after A to START (b0 to b9) on the Pixel 2, and after MENU and
+ * the two front keys too on the Brick. guid NULL where none is known. */
+typedef struct {
+	const char *guid, *name, *crc;
+	int         dpad;
+} dev_sdl_pad;
+
 /* A table's rows and their count, for dev_input's first two */
 #define DEV_KEYS(t) (t), (int)(sizeof (t) / sizeof (t)[0])
 /* No stick */

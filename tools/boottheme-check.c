@@ -2,6 +2,7 @@
 /* make check-boottheme: the words the boot screen's theme and language travel
  * in (src/boottheme.h), as boot.scr and the splash read them. */
 #include "../src/boottheme.h"
+#include "../src/bootmount.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -13,11 +14,49 @@ static int fails;
 	else { printf("  FAIL %s\n", what); fails++; } \
 } while (0)
 
+/* Where the boot partition is mounted (src/bootmount.h): test.6's R36S at
+ * the ten seconds, the launcher's own mount of it read-write, which
+ * zyperos-update confirm must not take as the Brick's /boot; the Brick's
+ * read-only /boot, which it must; and the launcher's point found by its
+ * name, to let go of when a failed umount left it */
+static void mounts(void)
+{
+	static const char r36s[] =
+		"/dev/root / squashfs ro,relatime,errors=continue 0 0\n"
+		"devtmpfs /dev devtmpfs rw,relatime,size=482500k,mode=755 0 0\n"
+		"/dev/mmcblk0p3 /mnt/SDCARD exfat rw,noatime,fmask=0000,dmask=0000 0 0\n"
+		"/dev/mmcblk0p1 /run/zyperos-boot-theme vfat rw,nosuid,nodev,noexec,noatime,fmask=0022 0 0\n";
+	static const char brick[] =
+		"/dev/mmcblk0p3 /mnt/SDCARD vfat rw,relatime 0 0\n"
+		"/dev/mmcblk0p1 /boot vfat ro,relatime,fmask=0022,errors=remount-ro 0 0\n";
+	char dir[64] = "x";
+	int ro = -1;
+
+	CHECK(bootmount_find(r36s, "/dev/mmcblk0p1", NULL, dir, sizeof dir, &ro) &&
+	      !strcmp(dir, "/run/zyperos-boot-theme") && ro == 0,
+	      "the launcher's boot theme mount found, read-write: confirm mounts its own beside it");
+	CHECK(bootmount_find(brick, "/dev/mmcblk0p1", NULL, dir, sizeof dir, &ro) && !strcmp(dir, "/boot") && ro == 1,
+	      "the Brick's /boot found, read-only: confirm makes it writable for its write");
+	CHECK(bootmount_find(r36s, NULL, "/run/zyperos-boot-theme", NULL, 0, NULL),
+	      "the launcher's point found by its name, a failed umount's left-over");
+	CHECK(!bootmount_find(brick, NULL, "/run/zyperos-boot-theme", NULL, 0, NULL) &&
+	      !bootmount_find(r36s, "/dev/mmcblk0p", NULL, NULL, 0, NULL) &&
+	      !bootmount_find(r36s, NULL, "/run/zyperos-boot", NULL, 0, NULL),
+	      "no mount, and a name's start is no name");
+	CHECK(bootmount_find(r36s, "/dev/root", NULL, NULL, 0, &ro) && ro == 1 &&
+	      bootmount_find("/dev/x /y vfat rw,errors=remount-ro 0 0", NULL, "/y", NULL, 0, &ro) && ro == 0,
+	      "ro the option alone, not inside another");
+	CHECK(bootmount_find(r36s, "/dev/mmcblk0p1", NULL, dir, 5, NULL) && !strcmp(dir, "/run"), "cut to its room, ended");
+	CHECK(!bootmount_find("", NULL, NULL, NULL, 0, NULL) && !bootmount_find("/dev/x /y\n", NULL, NULL, NULL, 0, NULL),
+	      "nothing, or a line cut short, is no mount");
+}
+
 int main(void)
 {
 	char line[BOOTTHEME_MAX], file[BOOTTHEME_MAX], said[BOOTTHEME_MAX];
 
 	printf("check-boottheme:\n");
+	mounts();
 	boottheme_words("auto", 1260, 420, "America/Sao_Paulo", "pt-BR", 74, line, sizeof line, file, sizeof file);
 	CHECK(!strcmp(line, "zytheme=auto-1260-420 zyzone=America/Sao_Paulo zylang=pt-BR zybright=74"),
 	      "auto with its Night Hours, a zone, a language and a brightness, as the kernel line has them");

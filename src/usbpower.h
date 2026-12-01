@@ -62,7 +62,8 @@ bool usbpower_waits(const usb_power *p);
  * powers it: the handheld is the USB host and the phone the device, as on
  * the bus on 2026-11-13 (the iPhone, "iPhone" by Apple, and an AYN Thor), and
  * the message asks for the phone's USB tethering, which shares its network
- * over the cable; USB File Transfer then opens on it. An iPhone shares its
+ * over the cable; the handheld is then online through the phone (#481: File
+ * Transfer no longer opens by itself on it). An iPhone shares its
  * network only with a computer it trusts (paired), which the handheld cannot
  * be: once it is seen on the bus, its own message (Wi-Fi File Transfer, or
  * an adapter and a USB-A to USB-C cable) takes the place of Phone's. */

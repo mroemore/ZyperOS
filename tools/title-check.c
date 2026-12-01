@@ -136,7 +136,17 @@ static void upgrade(void)
 	CHECK(sqlite3_open(libpath, &raw) == SQLITE_OK);
 	CHECK(sqlite3_prepare_v2(raw, "SELECT scraped FROM games WHERE file='old.zip'", -1, &st, NULL) == SQLITE_OK);
 	CHECK(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 123);
+	sqlite3_finalize(st);
+	/* The old card's row is from before Renames were marked: renamed NULL,
+	 * so a title goes in only for a game whose file Rename never moves */
+	CHECK(sqlite3_prepare_v2(raw, "SELECT renamed IS NULL FROM games WHERE file='old.zip'", -1, &st,
+	                         NULL) == SQLITE_OK);
+	CHECK(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 1);
 	sqlite3_finalize(st); sqlite3_close(raw);
+	d = db_open(libpath, DB_LIBRARY);
+	CHECK(!db_game_title_fill(d, "NES", "old.zip", "Old", false));
+	CHECK(!db_game_title(d, "NES", "old.zip", title, sizeof title));
+	db_close(d);
 	d = db_open(libpath, DB_LIBRARY);
 	strcpy(m.title, "日本語 é 🚀 (Special)"); strcpy(m.year, "2000");
 	CHECK(db_game_set(d, "NES", "old.zip", &m)); db_close(d);

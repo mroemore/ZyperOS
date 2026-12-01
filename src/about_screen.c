@@ -326,6 +326,10 @@ void about_refresh(about_view *v, unsigned now)
 	 * (src/lastboot.h, DESIGN.md 11.70) */
 	if (lastboot_about(v->restart, sizeof v->restart))
 		v->system[v->nsystem++] = (menu_row){ T(S_LASTBOOT_ROW), v->restart, false };
+	/* On the Test channel, said where the version is (docs/updates.md,
+	 * "Channels"), as Developer Mode is below */
+	if (g_up_test && up_have())
+		v->system[v->nsystem++] = (menu_row){ T(S_UPDATE_CHANNEL), T(S_UPDATE_CHANNEL_TEST), false };
 	if (devmode_unlocked(db_dev())) {
 		v->system[v->nsystem++] = (menu_row){ T(S_SYSMENU_DEVELOPER), T(S_MENU_ON_TITLE), false };
 	} else if (devmode_hold_permille(&v->hold, now) > 0) {

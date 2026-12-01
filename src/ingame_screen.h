@@ -11,6 +11,7 @@
 #include "achtab_screen.h"
 #include "app.h"
 #include "controls.h"
+#include "coreopts_page.h"
 #include "ctltab.h"
 #include "ctltab_screen.h"
 #include "menu_panel.h"
@@ -41,7 +42,9 @@ typedef struct {
 	bool         restart;
 	/* ...or Reset asked and agreed to: PORT_MENU_RESET, CTRL-R after it */
 	bool         reset;
-	menu_tabs    tabs;     /* Game, Display, Controls; none over a port */
+	menu_tabs    tabs;     /* Game, Display, Controls, Achievements;
+	                        * none over a port */
+
 	int          seen;     /* the runner's cursor (menu_style.sel_out) */
 	/* The Controls tab's rows' value colors and sound classes, which are
 	 * more than gm_bufs holds (src/ctltab_screen.h) */

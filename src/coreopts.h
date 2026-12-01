@@ -40,6 +40,21 @@ int coreopt_nth(const coreopt *set, int n, const char *tag, int want, const char
 /* Every device's defaults, ending in { NULL, NULL } */
 const dev_default *coreopt_shared(void);
 
+/* The default ZyperOS gives `tag`'s option `opt` (no "coreopt." and no
+ * tag) on a handheld whose own are `dev`: the one coreopt_defaults puts
+ * under the player's rows and coreopt_nth sends last - the tag's own over
+ * every system's, the device's over every device's. NULL where ZyperOS
+ * gives none, so the core's own default stands. */
+const char *coreopt_default(const dev_default *dev, const char *tag, const char *opt);
+
+/* Whether a pick of `value` is what the game gets with no row of the
+ * player's: ZyperOS's default `zyperos` where there is one (from
+ * coreopt_default), else the core's own `core`. Only such a pick is
+ * dropped from the library (Core Settings, DESIGN.md 11.65); one that is
+ * the core's default but not ZyperOS's is kept, or ZyperOS's comes back at
+ * the next start. */
+bool coreopt_at_default(const char *zyperos, const char *core, const char *value);
+
 /* Once on a card (COREOPTS_MIGRATED_KEY says it was): the rows 1.0.5 seeded
  * and nobody changed - each "coreopt." row whose value is every device's
  * default or the Pixel 2's for its key - taken out of the library, so a

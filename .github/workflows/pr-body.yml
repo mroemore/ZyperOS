@@ -1,0 +1,40 @@
+# A pull request says its root cause, why the fix is the proper one, and
+# whether any part is a workaround (CONTRIBUTING.md, "Root cause, not
+# workarounds"). This refuses one whose description leaves a section out or
+# leaves it as the template's comment.
+name: pull request description
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  sections:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Root cause, proper fix and workaround sections are filled in
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$BODY" > body.md
+          python3 - <<'PY'
+          import re, sys
+          body = open("body.md", encoding="utf-8").read().replace("\r\n", "\n")
+          body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+          bad = []
+          for title in ("Root cause", "Why this is the proper fix", "Workaround?"):
+              m = re.search(r"^##\s+" + re.escape(title) + r"\s*$(.*?)(?=^##\s|\Z)", body, flags=re.M | re.S)
+              if not m:
+                  bad.append(f'no "## {title}" section')
+              elif not m.group(1).strip():
+                  bad.append(f'"## {title}" is empty')
+          if bad:
+              print("The pull request description needs (CONTRIBUTING.md):")
+              for b in bad:
+                  print("  - " + b)
+              sys.exit(1)
+          print("Root cause, proper fix and workaround: filled in")
+          PY

@@ -11,11 +11,11 @@
  * as every system's are (src/remapstore.h: map.PICO8, map.PICO8.<file>), in
  * the RetroPad's names fake08 reads them by: its B is O, its A is X
  * (src/controls.c). So the table a cart is sent (rms_sent) becomes one
- * mapping line for the Pixel 2's pad, each of the handheld's buttons on the
+ * mapping line for the handheld's pad, each of its buttons on the
  * SDL button its target is: the RetroPad's bottom face (B) on SDL's bottom
  * one (a), its right (A) on SDL's right (b), and X, Y, the shoulders, START
  * and SELECT by their own names, as SDL's own mapping of this pad has them.
- * The table of nothing changed is the line sd/pixel2/PICO-8.sh had fixed
+ * The table of nothing changed is the line sd/zyperos/PICO-8.sh had fixed
  * before (O on the B cap, X on the A cap: the device test, 2026-11-19), to
  * the byte.
  *
@@ -35,11 +35,9 @@
 #include <stddef.h>
 
 #include "remap.h"
+#include "device/devinput.h"   /* dev_sdl_pad: the handheld's pad as SDL names it */
 
-/* The Pixel 2's pad as SDL names it (its GUID, its name) */
-#define P8_PAD_GUID "190043d2010000000221000000010000"
-#define P8_PAD_NAME "gkd_pixel2_joypad"
-/* And the pad portkeys gives PICO-8 while it holds the joypad for the
+/* The pad portkeys gives PICO-8 while it holds the joypad for the
  * hotkeys (tools/pkvpad.h): bus BUS_VIRTUAL, vendor "ZY", product 9, version
  * 1, the name's checksum left out (0000), which SDL matches whatever the
  * name's is. Its buttons are numbered as the joypad's, so the same body. */
@@ -49,9 +47,10 @@
 #define P8_PAD_FILE "/tmp/zyperos-pico8-pad"
 
 /* The mapping line for `t`, SDL_GAMECONTROLLERCONFIG's form, into `out`:
- * the joypad's (p8_pad_line), or portkeys's pad's (p8_vpad_line). False when
- * it does not fit (`out` is then ""). */
-bool p8_pad_line(const rm_table *t, char *out, size_t n);
+ * the joypad's, `pad` as the handheld's profile names it (p8_pad_line), or
+ * portkeys's pad's (p8_vpad_line). False when it does not fit, or for a
+ * handheld whose pad SDL's name is not known (`out` is then ""). */
+bool p8_pad_line(const rm_table *t, const dev_sdl_pad *pad, char *out, size_t n);
 bool p8_vpad_line(const rm_table *t, char *out, size_t n);
 
 #endif

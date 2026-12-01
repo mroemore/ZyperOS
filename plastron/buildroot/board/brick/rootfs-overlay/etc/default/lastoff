@@ -1,0 +1,10 @@
+# plastron's lastoff (package/zyperos/zyperos-lastoff), the last step of a
+# power-off ZyperOS asked for, on the TrimUI Brick: the AXP2202's USB input,
+# the charger's online file to read last. The PMIC starts an off Brick when a
+# cable is plugged in, and only then (u-boot patch 0012 lets that start go on
+# to ZyperOS's charging screen), so a cable that comes during the power-off,
+# while the PMIC is still on, would be lost: with it in by the end, the Brick
+# restarts instead, and ZyperOS finds launch.sh's off-pending and the cable
+# and shows its charging screen. The Smart Pro runs these board files too,
+# with the same PMIC and the same name for its USB input.
+ONLINE=/sys/class/power_supply/axp2202-usb/online

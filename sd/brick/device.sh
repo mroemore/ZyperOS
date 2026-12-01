@@ -35,15 +35,40 @@ export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$USERDATA_PATH/.asoundrc
 # way out (a power-off, Auto Off), and the next pass needs it back on
 BACKLIGHT=/usr/lib/brick/backlight
 
-# Off here, each for what the Brick lacks so far (launch.sh lists them all):
-HAS_PORTS=0        # port scripts are bash, and the Brick's image has no bash
-HAS_PORTMASTER=0   # its files (ZyperOS/portmaster) are in the Pixel 2's payload only
-HAS_PORTKEYS=0     # portkeys is built for the Pixel 2 only (plastron's zyperos.mk)
+# A charger plugged in during a power-off: plastron's lastoff, the power-off's
+# last step (/etc/default/lastoff names the AXP2202's USB input), restarts the
+# Brick for it, and off-pending tells the launcher to show its charging screen
+HAS_OFF_PENDING=1
+
+# What it has of launch.sh's features, and what it lacks so far (launch.sh
+# lists them all):
+HAS_PORTS=1        # bash and the rest in its image (plastron's board/zyperos/ports.config)
+HAS_PORTMASTER=1   # its files in this payload (ZyperOS/portmaster, src/device/brick_build.c)
+HAS_PORTKEYS=1     # portkeys in this payload: its keys, POWER and MENU over a port (tools/pkdev_brick.c)
 HAS_PORT_STILL=0   # the Brick's splash (splash-fb.c) has no --still
 HAS_PORT_TURN=0    # its panel is not turned, and its SDL2 is pvrfb's, not kmsdrm's
-HAS_ZYHOME=0       # zyhome is built for the Pixel 2 only (plastron's zyperos.mk)
+HAS_ZYHOME=1       # MENU+START held: zyhome reads the Brick's from src/device/brick_input.h (none in the Smart Pro's payload)
 HAS_USBDRIVE=1     # Flash Drive: the image's usbdrive (plastron's package, the Brick's build)
-HAS_OFF_PENDING=0  # its power-off has no last step (lastoff) to start it for a charger
+# The Smart Pro runs the Brick's system, but not yet with the ports' part of
+# it (plastron's scripts/build.sh), and its payload carries none of their
+# files (src/device/smartpro_build.c): no ports there so far
+if [ "$DEVICE_ID" = smartpro ]; then
+	HAS_PORTS=0
+	HAS_PORTMASTER=0
+	HAS_PORTKEYS=0
+fi
+
+# Your PICO-8 (ZyperOS/pico8/PICO-8.sh): the panel PICO-8's window fills,
+# which the Brick's framebuffer says and no DRM display does, and its pad as
+# SDL knows it, for the mapping line that puts O and X where fake08 has them
+# (src/p8pad.h): brick-pad's GUID (BUS_HOST, no vendor or product, so SDL
+# makes it of "Brick Gamepad" and its CRC-16, ec1e), and the d-pad's four
+# from SDL's button 13 (after A, B, X, Y, L1, R1, L2, R2, SELECT, START,
+# MENU and the two front keys). The Smart Pro's sppad has its own; it plays
+# none of this yet.
+export ZYPEROS_PANEL=1024x768
+export ZYPEROS_SDL_PAD="19001eec427269636b2047616d657000,Brick Gamepad," ZYPEROS_SDL_PAD_CRC=ec1e \
+	ZYPEROS_SDL_PAD_DPAD=13
 
 # The boot partition, which the Brick's system keeps read-only at /boot for
 # its closed files: what ZyperOS Installer left there for a card's first

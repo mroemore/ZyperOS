@@ -18,6 +18,17 @@ setexpr.l pllcpux *0x03001000
 setenv devtype mmc
 setenv devnum 0
 setenv distro_bootpart 1
-# A charger alone never starts the Brick (u-boot patch 0009 powers it off
-# again), so no start is a charger's
+# A start a charger alone made, the cable plugged into a Brick that was off:
+# ZyperOS's charging screen (zycharge=1 on the kernel's line, boot-slot.cmd),
+# as on the Pixel 2. SPL leaves the PMIC's power-on reason (REG 20: bit 2 the
+# cable, bit 0 the power key) in the RTC's general purpose register 5 at
+# every start, under 0x5a43 (u-boot patch 0012); the cable without the key is
+# a charger's start. A boot loader without it (one from before patch 0012, or
+# the Smart Pro's, whose defconfig has no TRIMUI_CHARGER_STARTS) leaves no mark
+# there and powers the handheld off again on a charger (patch 0009), so with
+# it no start is a charger's. "&" quoted: hush takes a bare one for a syntax
+# error.
 setenv zy_charge 0
+setexpr.l zy_src *0x07000114
+setexpr zy_src ${zy_src} "&" 0xffff0005
+if itest ${zy_src} == 5a430004; then setenv zy_charge 1; fi

@@ -24,11 +24,15 @@ static const td_part smartpro_parts[] = {
 	{ TD_MENU,   TD_FACE_FRONT, -67.6f, -28.1f,  3.3f },
 	{ TD_SELECT, TD_FACE_FRONT,  66.9f, -28.2f,  3.3f },
 	{ TD_START,  TD_FACE_FRONT,  76.5f, -28.2f,  3.3f },
-	/* On the top edge (z 40), up to their tops: their half widths */
+	/* On the top edge (z 40), up to their tops: their half widths. L2 and
+	 * R2 stand no higher than L and R, 1 proud: so TrimUI's six-view
+	 * product image of the white Smart Pro shows them, at 5.54 of its
+	 * pixels a millimetre (they reach back past the back instead,
+	 * src/tourdevice.c's SP_REAR_Y1) */
 	{ TD_L1,     TD_FACE_TOP,   -76.3f,  41.0f, 13.6f },
 	{ TD_R1,     TD_FACE_TOP,    76.3f,  41.0f, 13.6f },
-	{ TD_L2,     TD_FACE_TOP,   -74.7f,  43.0f, 11.2f },
-	{ TD_R2,     TD_FACE_TOP,    74.7f,  43.0f, 11.2f },
+	{ TD_L2,     TD_FACE_TOP,   -74.7f,  41.0f, 11.2f },
+	{ TD_R2,     TD_FACE_TOP,    74.7f,  41.0f, 11.2f },
 	{ TD_POWER,  TD_FACE_TOP,   -35.4f,  40.8f,  5.0f },
 	{ TD_VOLDN,  TD_FACE_TOP,    25.2f,  40.8f,  5.6f },
 	{ TD_VOLUP,  TD_FACE_TOP,    36.5f,  40.8f,  5.6f },
@@ -59,11 +63,12 @@ const td_model td_model_smartpro = {
 	.tab = { 8.0f, 1.3f, 0.0f },
 	/* Every vertex of every pose and turn, a halo's faint edge too, as
 	 * --handheld-box measures it under --device smartpro (td_box_holds),
-	 * with two units to spare: the tutorial's reaches x 2.5 to 559.2 and y
-	 * 2.4 to 273.9 of its box (from the column's corner, the 4:3 canvas's
+	 * with two units to spare: the tutorial's reaches x 3.1 to 564.6 and y
+	 * 7.0 to 273.9 of its box (from the column's corner, the 4:3 canvas's
 	 * 0 at x; src/tourdevice.c adds a wider canvas's half difference), the
-	 * Controls tab's x 2.9 to 281.1 and y 2.1 to 183.5 of its */
-	.keep_tour = { -143, 109, 562, 276 },
-	.keep_tab = { 142, 101, 284, 186 },
+	 * Controls tab's x 2.8 to 283.2 and y 7.2 to 183.5 of its. L2's and
+	 * R2's triggers past the back reach out in the turns */
+	.keep_tour = { -146, 109, 567, 276 },
+	.keep_tab = { 143, 101, 286, 186 },
 	.flat = NULL,
 };

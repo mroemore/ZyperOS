@@ -1,0 +1,70 @@
+# A game's loading picture (DESIGN.md 11.73, src/loadstate.c): the one line
+# under the game's name while a start or a resume is still loading after
+# hold-load, which Diatom changes with what it is doing. A sentence each, on
+# one line, centered: short, about 30 Latin letters at most.
+
+[loadstate.unpacking]
+note = A game's start, under its name on its loading picture, while its zip is unpacked (a Nintendo 64 game's 61 MB zip takes about 2 s)
+en = Unpacking the game.
+zh-Hans = 正在解压游戏。
+es = Descomprimiendo el juego.
+pt-BR = Descompactando o jogo.
+fr = Décompression du jeu.
+de = Spiel wird entpackt.
+ja = ゲームを展開しています。
+it = Estrazione del gioco.
+
+[loadstate.loading]
+note = A game's start, under its name on its loading picture, while the emulator loads it
+en = Loading the game.
+zh-Hans = 正在加载游戏。
+es = Cargando el juego.
+pt-BR = Carregando o jogo.
+fr = Chargement du jeu.
+de = Spiel wird geladen.
+ja = ゲームを読み込んでいます。
+it = Caricamento del gioco.
+
+[loadstate.restoring]
+note = A game's start, under its name on its loading picture, while the game is put back where the player left it (its resume state is loaded)
+en = Restoring where you were.
+zh-Hans = 正在回到你离开的地方。
+es = Volviendo a donde lo dejaste.
+pt-BR = Voltando para onde você parou.
+fr = Retour là où vous en étiez.
+de = Zurück zu deiner Stelle.
+ja = 前回の続きに戻しています。
+it = Ritorno al punto in cui eri.
+
+[loadstate.save_state]
+note = Over the paused game, after Load in the in-game menu, while the save state the player picked is loaded
+en = Loading the save state.
+zh-Hans = 正在读取即时存档。
+es = Cargando el estado guardado.
+pt-BR = Carregando o save state.
+fr = Chargement de la sauvegarde d'état.
+de = Speicherstand wird geladen.
+ja = ステートセーブを読み込んでいます。
+it = Caricamento dello stato salvato.
+
+[loadstate.resetting]
+note = Over the paused game, after Reset in the in-game menu, while the game starts over
+en = Starting again.
+zh-Hans = 正在重新开始。
+es = Empezando de nuevo.
+pt-BR = Recomeçando.
+fr = Redémarrage.
+de = Startet neu.
+ja = 最初から始めています。
+it = Si ricomincia.
+
+[loadstate.resuming]
+note = Over the paused game, after Continue in the in-game menu, while the game goes on where it was
+en = Resuming.
+zh-Hans = 正在继续。
+es = Reanudando.
+pt-BR = Retomando.
+fr = Reprise.
+de = Wird fortgesetzt.
+ja = 再開しています。
+it = Ripresa in corso.

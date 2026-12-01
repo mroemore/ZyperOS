@@ -512,3 +512,120 @@ int lights_frame(const struct lights_cfg *c, struct lights_state *s, long now, i
 	*wait = w;
 	return bits;
 }
+
+int lights_default(const char *text, const char *key, char *out, unsigned long n)
+{
+	size_t len = strlen(key);
+
+	if (!n)
+		return 0;
+	out[0] = '\0';
+	for (const char *l = text; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+		const char *v, *end;
+		unsigned long k = 0;
+
+		if (strncmp(l, key, len) || l[len] != '=')
+			continue;
+		v = l + len + 1;
+		end = strchr(v, '\n');
+		if (!end)
+			end = v + strlen(v);
+		if (end > v && (*v == '"' || *v == '\'')) {
+			char q = *v++;
+
+			if (end > v && end[-1] == q)
+				end--;
+		}
+		while (v < end && k + 1 < n)
+			out[k++] = *v++;
+		out[k] = '\0';
+		return k > 0;
+	}
+	return 0;
+}
+
+/* A number at *p, digits only, its end in *p: -1 for none */
+static int number(const char **p)
+{
+	int v = 0, digits = 0;
+
+	for (; **p >= '0' && **p <= '9' && digits < 4; (*p)++, digits++)
+		v = v * 10 + (**p - '0');
+	return digits ? v : -1;
+}
+
+int lights_map_parse(struct lights_map *m, const char *groups, int count, int level)
+{
+	const char *p = groups ? groups : "";
+	int light = 0;
+
+	memset(m->light, FRAME_NONE, sizeof m->light);
+	m->count = 0;
+	m->level = 0;
+	if (count < 1 || count > FRAME_LEDS_MAX || level < 1 || level > 255)
+		return 0;
+	while (*p) {
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (!*p)
+			break;
+		if (light > 3)
+			goto bad;
+		for (;;) {
+			int a = number(&p), b = a;
+
+			if (a < 0)
+				goto bad;
+			if (*p == '-') {
+				p++;
+				if ((b = number(&p)) < a)
+					goto bad;
+			}
+			if (b >= count)
+				goto bad;
+			for (int i = a; i <= b; i++) {
+				if (m->light[i] != FRAME_NONE)
+					goto bad;
+				m->light[i] = (unsigned char)light;
+			}
+			if (*p != ',')
+				break;
+			p++;
+		}
+		if (*p && *p != ' ' && *p != '\t')
+			goto bad;
+		light++;
+	}
+	if (light != 4)
+		goto bad;
+	m->count = count;
+	m->level = level;
+	return 1;
+bad:
+	memset(m->light, FRAME_NONE, sizeof m->light);
+	return 0;
+}
+
+unsigned long lights_frame_text(const struct lights_map *m, int bits, char *out, unsigned long cap)
+{
+	unsigned long used = 0;
+
+	if (!cap)
+		return 0;
+	out[0] = '\0';
+	if ((unsigned long)m->count * 7 + 1 > cap)
+		return 0;
+	for (int i = 0; i < m->count; i++) {
+		int r = 0, g = 0, light = m->light[i];
+
+		if (light == 0) {
+			r = bits & L_RED ? m->level : 0;
+			g = bits & L_GREEN ? m->level : 0;
+		} else if (light != FRAME_NONE && light <= 3) {
+			g = bits & (L_GREEN << light) ? m->level : 0;
+		}
+		used += (unsigned long)snprintf(out + used, cap - used, "%02x%02x00%c", r, g,
+		                                i + 1 < m->count ? ' ' : '\n');
+	}
+	return used;
+}

@@ -1315,8 +1315,45 @@ size_t diatom_port_audio_queued(void)
  * and its flat, the dead zone the device tree gives. Read from the pad's
  * own events in the poll. */
 static const int stick_codes[4] = { ABS_X, ABS_Y, ABS_RX, ABS_RY };
-static struct { int value, min, max, flat; } g_stick[4];
+static struct { int value, min, max, flat, lo, hi; } g_stick[4];
 static int g_sticks = -1;        /* -1 not looked yet, 0 none, 1 both */
+
+/* How far each axis has gone each way, as the kernel reported it, logged
+ * when it has grown and at most every STICK_LOG_US, as ZyperOS's Smart Pro
+ * reader logs its sticks' (tools/sppad.c). stick_axis takes the kernel's
+ * min and max as each half's end; a half whose furthest stays short of it
+ * never gives the core its end. */
+#define STICK_LOG_US 5000000ull
+static int      g_stick_logged[4][2];
+static uint64_t g_stick_log_at;
+
+static void sticks_log_reach(void)
+{
+	uint64_t now = diatom_port_now_us();
+	int i;
+
+	if (g_sticks <= 0 || now - g_stick_log_at < STICK_LOG_US) return;
+	for (i = 0; i < 4; i++)
+		if (g_stick[i].lo != g_stick_logged[i][0] || g_stick[i].hi != g_stick_logged[i][1]) break;
+	if (i == 4) return;
+	for (i = 0; i < 4; i++) {
+		g_stick_logged[i][0] = g_stick[i].lo;
+		g_stick_logged[i][1] = g_stick[i].hi;
+	}
+	g_stick_log_at = now;
+	port_logf(DIATOM_LOG_INFO, RK_PORT ": sticks, furthest each way: X %d..%d, Y %d..%d, "
+	          "RX %d..%d, RY %d..%d (of %d..%d)",
+	          g_stick[0].lo, g_stick[0].hi, g_stick[1].lo, g_stick[1].hi,
+	          g_stick[2].lo, g_stick[2].hi, g_stick[3].lo, g_stick[3].hi,
+	          g_stick[0].min, g_stick[0].max);
+}
+
+static void stick_seen(int i, int value)
+{
+	g_stick[i].value = value;
+	if (value < g_stick[i].lo) g_stick[i].lo = value;
+	if (value > g_stick[i].hi) g_stick[i].hi = value;
+}
 
 static void sticks_read(void)
 {
@@ -1336,6 +1373,7 @@ static void sticks_read(void)
 		g_stick[i].min = ai.minimum;
 		g_stick[i].max = ai.maximum;
 		g_stick[i].flat = ai.flat;
+		g_stick[i].lo = g_stick[i].hi = ai.value;
 	}
 	g_sticks = 1;
 	port_logf(DIATOM_LOG_INFO, RK_PORT ": sticks, X %d..%d flat %d, RX %d..%d flat %d",
@@ -1378,7 +1416,7 @@ static void pad_resync(void)
 
 	if (g_pad_fd < 0) return;
 	for (i = 0; g_sticks > 0 && i < 4; i++)
-		if (ioctl(g_pad_fd, EVIOCGABS(stick_codes[i]), &ai) == 0) g_stick[i].value = ai.value;
+		if (ioctl(g_pad_fd, EVIOCGABS(stick_codes[i]), &ai) == 0) stick_seen((int)i, ai.value);
 	memset(keys, 0, sizeof keys);
 	if (ioctl(g_pad_fd, EVIOCGKEY(sizeof keys), keys) < 0) return;
 	g_buttons = 0;
@@ -1433,7 +1471,7 @@ void diatom_port_input_poll(void)
 			}
 			if (ev[i].type == EV_ABS) {
 				for (k = 0; g_sticks > 0 && k < 4; k++)
-					if (ev[i].code == stick_codes[k]) g_stick[k].value = ev[i].value;
+					if (ev[i].code == stick_codes[k]) stick_seen((int)k, ev[i].value);
 				continue;
 			}
 			if (ev[i].type != EV_KEY || ev[i].value == 2) continue;
@@ -1453,6 +1491,7 @@ void diatom_port_input_poll(void)
 	}
 	/* And a key a resync found down whose press was in the events dropped */
 	g_pressed |= g_buttons & ~before;
+	sticks_log_reach();
 
 	/* The volume keys are level keys, never reported as buttons and never
 	 * sent to a core. With MENU held they are brightness instead, the
@@ -1936,6 +1975,14 @@ void diatom_port_shutdown(void)
 	/* The GBM surface and device go with the process: the buffer on glass
 	 * stays allocated until then. */
 	if (g_drm_fd >= 0)   close(g_drm_fd);
+}
+
+/* The panel is behind KMS, its frame the launcher's GPU's: not read back
+ * here. The launcher hands its last frame over itself (its screen texture) */
+bool diatom_port_shown(void *xrgb, int w, int h)
+{
+	(void)xrgb; (void)w; (void)h;
+	return false;
 }
 
 bool diatom_port_should_quit(void) { return false; }

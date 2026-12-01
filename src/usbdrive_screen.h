@@ -85,7 +85,7 @@ bool usb_drive_atlas(app *a, const char *raw, const char *txt, FILE *shot);
 void usb_ask(app *a);
 int usb_power_rows(menu_row rows[UP_TILES + 1]);
 void usb_offer_show(app *a);
-bool phone_link_due(bool xfer_on);
+void phone_link_follow(void);
 void power_follow(void);
 /* What a plug on the USB port asks, from any screen that waits on the
  * player (the shelf, MP4's): a computer's question, once per plug, and

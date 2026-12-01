@@ -323,6 +323,22 @@ RELEASE = {'tag_name': 'v0.4.1', 'assets': [
     {'name': 'ZyperOS-v0.4.1-pixel2-update.zpk', 'size': 38000000, 'browser_download_url': 'https://example.invalid/b'}]}
 
 
+def _rel(tag, draft=False, pre=True, list_=True):
+    v = tag.split('v', 1)[-1]
+    assets = [{'name': 'ZyperOS-v%s-pixel2-update.zpk' % v, 'size': 9000000, 'browser_download_url': 'https://example.invalid/p'}]
+    if list_:
+        assets.append({'name': 'ZyperOS-pixel2-update.txt', 'size': 18000, 'browser_download_url': 'https://example.invalid/l'})
+    return {'tag_name': tag, 'draft': draft, 'prerelease': pre, 'assets': assets}
+
+
+# The release list on the Test channel (docs/updates.md, "Channels"): rc.9
+# before rc.10, so only the number decides; a test card, a draft, a kit and
+# a candidate without the list, all newer, passed by
+RELEASE_LIST = [_rel('test/v0.9.0-memtest.1'), _rel('v0.9.0-rc.1', draft=True), _rel('v0.9.0-kit.1'),
+                _rel('v0.6.0-rc.1', list_=False), _rel('v0.5.0-rc.9'), _rel('v0.5.0-rc.10'),
+                _rel('v0.4.1', pre=False)]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--chrome', default=rs.CHROME)
@@ -588,6 +604,23 @@ def main():
                   (cable / 'ZyperOS-v0.4.1-pixel2-update.zpk').read_bytes() == bytes(262144),
                   'the files landed under their own names, a browser\'s "(1)" off, the 256 KiB one to the byte')
             server.stop()
+            # The handheld on the Test channel: the newest release candidate
+            # with its list, from the release list, as the update program
+            # picks it; on Stable the list is never read
+            for chan, want in (('test', '0\\.5\\.0-rc\\.10 is out'), ('on', '0\\.4\\.1 is out')):
+                server = Server(card, web, 'usb', 'update=' + chan)
+                fresh(page, f'{server.origin}/#settings')
+                page.until("document.readyState === 'complete' && typeof sendPin === 'function'")
+                page.js("window.ZYPEROS_RELEASES = 'data:application/json,' + encodeURIComponent(" +
+                        json.dumps(json.dumps(RELEASE)) + ")")
+                page.js("window.ZYPEROS_RELEASE_LIST = 'data:application/json,' + encodeURIComponent(" +
+                        json.dumps(json.dumps(RELEASE_LIST)) + ")")
+                page.js(f"sendPin({json.dumps(server.pin)})")
+                check(page.until(f"/{want}/.test(document.getElementById('updbody').textContent)"),
+                      ('Test: the newest release candidate, no test card, draft or kit' if chan == 'test'
+                       else 'Stable: the latest release, the list not read') + ': ' +
+                      str(page.js("document.getElementById('updbody').innerText.split('\\n')[0]")))
+                server.stop()
 
             print('dragging moves files on the card, by mouse and by finger:')
             nes = card / 'Roms/NES'

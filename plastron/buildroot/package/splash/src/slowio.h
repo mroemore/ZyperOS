@@ -100,6 +100,60 @@ static void slowio_stage(char out[4], double now, double *read_at)
 	}
 }
 
+/* The card's check (C3), its process and how much it read at the card's
+ * last check, from the splash's cardcheck.sh, which datapart sources */
+#define SLOW_CHECK_FILE "/tmp/splash-check"
+
+static void slowio_say(const char *text)
+{
+	int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+
+	if (fd >= 0) {
+		if (write(fd, text, strlen(text)) < 0) { /* a missing line is not fatal */ }
+		close(fd);
+	}
+}
+
+/* A small file whole into `buf`: its length, -1 for none */
+static ssize_t slowio_text(const char *path, char *buf, size_t n)
+{
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	ssize_t got;
+
+	if (fd < 0) return -1;
+	got = read(fd, buf, n - 1);
+	close(fd);
+	if (got < 0) return -1;
+	buf[got] = 0;
+	return got;
+}
+
+/* While the step is C3, at most every quarter second: what the scripts said
+ * of the check, once they have, and then how far its process is */
+static void slowio_check(slow_check *c, const char *stage, double now, double *read_at)
+{
+	char text[1024], path[64], line[160];
+	double v;
+
+	if (strcmp(stage, "C3") || c->gone || now - *read_at < 0.25) return;
+	*read_at = now;
+	if (!c->on) {
+		if (slowio_text(SLOW_CHECK_FILE, text, sizeof text) <= 0 || slow_parse_ask(text, c)) return;
+		snprintf(line, sizeof line, "splash: the card's check, pid %ld, %s, %.0f at its last\n", c->pid,
+		         c->cpu ? "cpu" : "rchar", c->expected);
+		slowio_say(line);
+	}
+	snprintf(path, sizeof path, "/proc/%ld/%s", c->pid, c->cpu ? "stat" : "io");
+	if (slowio_text(path, text, sizeof text) <= 0 ||
+	    (v = c->cpu ? slow_parse_cpu(text) : slow_parse_rchar(text)) < 0) {
+		c->gone = 1;
+		snprintf(line, sizeof line, "splash: the card's check ended, %.0f seen of %.0f\n", c->done, c->expected);
+		slowio_say(line);
+		return;
+	}
+	slow_check_seen(c, v, now);
+}
+
 /* SELECT, on every input that has it, read without waiting */
 typedef struct {
 	int    fd[8], n, opened, down;

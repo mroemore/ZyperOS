@@ -325,6 +325,17 @@ marks. Measured on an M3 against Lexend (2026-11-07): 1 ms to open the eight
 sizes, 0.5 MB more memory, and a new line of Chinese about six times
 Lexend's time the first time it is drawn, then cached like any line.
 
+Four characters no face here has are drawn as shapes, wherever they come
+from: the arrows **←**, **↑**, **→** and **↓** (U+2190 to U+2193), in the
+text's color at a capital's height, as the PlayStation's faces are
+(`src/padglyph.h`, ui.c's shape marks). Lexend, the Noto cuts and Caveat
+have none, and a core's own words carry them: mGBA names its Game Boy Color
+palettes for the d-pad and the button held at the boot, **GBC Gray ←B**,
+which Core Settings (11.65) drew as an empty box. *(1.1.1;
+`make check-textarrows`, i18n shots `coreopts-page-arrows` and
+`coreopts-page-arrows-up`.)* The words stay the core's: no core's labels
+are rewritten.
+
 One place is handwritten: MP4's tape labels (11.64), the song and the line
 under the window, in **Caveat** SemiBold, `hand.ttf` beside `menu.ttf`
 (tools/handfont.py's static cut of Google Fonts' variable Caveat, SIL Open
@@ -483,6 +494,20 @@ its own says why beside it.
 | **page-line-gap** | 48 | between the line's marks and words |
 | **page-line-gap-tight** | 24 | ...where they are wider than the page |
 | **foot-y** | 720 | every screen's keys: the last row's middle, 32 from the screen's foot to the glyph's (one foot since 1.0.6; pages had 704, Cover and Video 724) |
+| **load-box-w** | 384 | a start's cover: the shelf's focused box it is fitted into |
+| **load-box-h** | 328 | ...its height |
+| **load-cover-y** | 376 | ...the box's middle, the shelf's, before the zoom's rise |
+| **load-rise** | 56 | ...the zoom's rise, as the cover grows to 1.25 |
+| **load-name-mid** | 592 | the game's name: its capitals' middle (the lab's line, its top at 560, 64 high) |
+| **load-line-w** | 896 | the name's and the line's widest, 64 in from either side |
+| **load-bar-w** | 420 | the bar's line under the name, centered |
+| **load-bar-y** | 648 | ...its top |
+| **load-bar-h** | 8 | ...its height, and twice its ends' radius |
+| **load-words-mid** | 690 | the line under the bar: its capitals' middle (its top at 668, 44 high) |
+| **load-zyper-w** | 192 | a resume's Zyper, his loading loop's frame: 120 x 116 pixels on the Pixel 2 |
+| **load-zyper-h** | 186 | ...its height |
+| **load-zyper-y** | 250 | ...its top, centered across |
+| **load-resume-mid** | 492 | a resume's line under him: its capitals' middle (its top at 470, 44 high) |
 | **video-band-top** | 524 | the Video view's band of covers and keys: its top while it is up |
 | **video-step** | 108 | its covers a step apart |
 | **video-cover-w** | 90 | a cover's box in the band |
@@ -726,7 +751,10 @@ beside a cubic one. One function each, in `src/design.h`.)*
 | **slide-hold** | 1400 | - | a name or a line too long for its place, still before it slides (at 70 units a second, its ends faded over 36: src/ui.c's marquee) |
 | **slide-end** | 900 | - | ...and still at its far end before it slides back |
 | **sheen** | 480 | turn | one light crossing a game's card with no art, once, as the cover row stops on it |
+| **sweep** | 1200 | turn | a bar whose end is not known (the card's check at the start with no estimate): a quarter of it in accent-ink crossing the track, then back |
 | **sharpen** | 200 | fade | a played game's card with no art turning from its blurred frame of play to the sharp one, as the cover row stops on it |
+| **hold-load** | 500 | - | a game's start or resume still loading this long after it was asked for, before its loading picture comes (DESIGN.md 11.73): a start or a resume that is done by then never shows it |
+| **load-in** | 200 | fade | ...and the loading picture coming in over what the panel showed |
 | **hold-low-battery** | 6000 | - | the low-battery start screen before the handheld powers off |
 | **hold-heat** | 4000 | - | "Getting hot", on the home and over a game |
 | **hold-charge-lit** | 10000 | - | the charging screen lit after the last button, before it goes dark |
@@ -801,11 +829,28 @@ the volume keys and the mute switch set them too.
 
 They play on the speaker, the headphone jack and a USB-C DAC, through the
 same shared output MP4 and Diatom use, in every screen the launcher draws,
-the in-game menu over a paused game included. With a Bluetooth headset as
-the output they are off: its A2DP stream is held by one player at a time,
-and its fifth of a second of delay would put every tick after the press it
-answers. *(This document's call.)* They follow Audio Channels: mono on one
-side plays them on that side only.
+the in-game menu over a paused game included. **On a Bluetooth headset they
+play too, and the menu music with them**, on the launcher's own screens. A
+headset's A2DP stream is one program's at a time (bluealsa 3.1), so it is
+handed between them (`aout_headset_holder`, src/audioout.h): MP4 while it
+is heard, a game from its launch until the shelf, its in-game menu
+included, and the launcher on its own screens, which opens it once and
+mixes the two into it (src/pcm_share.h). Whoever has it lets go before the
+next one opens it. Before a game or MP4, the launcher lets the press that
+starts it finish (60 ms; A's accept is 55), fades to silence over 10 ms,
+writes a buffer of that silence so the fade is heard whole, and closes, all
+before Diatom or MP4 is told. Back on the shelf, Diatom's answer that it
+closed the headset, and MP4's, come before the launcher opens it. So over a
+game, its menu included, and while MP4 plays, they are not heard on a
+headset, and on one every tick comes after the headset's own delay. The
+volume keys set them there as the rest, through the headset's own volume,
+and the Brick's mute switch cuts them there too, the launcher's mix ramping
+to silence and back over 10 ms. *(Tarik, 2026-11-30: "let's have sounds on
+bluetooth. delay is negligible", after a tester heard games but no menu
+music and no menu sounds on a headset, on a Smart Pro and a Brick. Until
+then they were off on a headset, this document's call, for its delay and
+its one player at a time.)* They follow Audio Channels: mono on one side
+plays them on that side only.
 
 There are three **voices** of the same seven sounds, each sound a WAV that
 `tools/gensounds.py` synthesizes from the tones below (`make sounds`): Wood,
@@ -1379,9 +1424,9 @@ always more.
 **A question with two answers** *(my picks in the confirm panels lab,
 2026-11-22, `~/Documents/ZyperOS/labs/confirm-panels-lab.html`: "Our UI has
 to be flawless and consistent")*. Every question the launcher asks with two
-answers is one panel, 40 of them in one table (`src/confirmq.h`): Delete
+answers is one panel, 42 of them in one table (`src/confirmq.h`): Delete
 Game, Wi-Fi's and Bluetooth's Forget, Storage's, Downloads', Reset, the USB
-offer. A
+offer, Update Channel's Switch to Test. A
 question with three answers or more stays as it is (11.18, 11.36).
 
 - **The heading is the action** ("Delete Game", "Forget Network", "Reset
@@ -1479,10 +1524,10 @@ where it was.)*
 | Tab | Rows |
 |---|---|
 | **Games** | Search Games, Play Time, Random Game, Downloads (11.53) |
-| **Display** | Appearance, Theme, Home Screen, System Order, Home Systems, Game Names (11.71), Battery Icon, Screensaver, Shader and Strength (ZyperOS's own screens', 11.50; not on the Brick), Screen Colors, Night Mode (its page: Night Mode, Night Warmth, Night From, Until) |
+| **Display** | Appearance, Theme, Home Screen, System Order, Home Systems, Game Names (11.71), Battery Icon, Screensaver, Shader and Strength (ZyperOS's own screens', 11.50; not on the Smart Pro), Screen Colors, Night Mode (its page: Night Mode, Night Warmth, Night From, Until) |
 | **Sound** | Audio Output, Audio Channels, Equalizer (11.60), UI Sounds, Menu Music, Rumble (a handheld with a motor ZyperOS runs, 11.54) |
 | **Connections** | USB Device (while a plug waits), Wi-Fi, Bluetooth, File Transfer, USB Accessories, Developer Mode |
-| **System** | Date & Time, Clock, Language, Hotkeys, Power Button, Auto Off, Charge Limit, Side Lights, Storage, System Update |
+| **System** | Date & Time, Clock, Language, Hotkeys, Power Button, Auto Off, Charge Limit, Side Lights, Storage, System Update, Update Channel (11.17) |
 | **About** | About ZyperOS, Controls, Show Tutorial |
 
 **Wi-Fi and Bluetooth forget after asking.** X on a saved network (Wi-Fi)
@@ -1943,7 +1988,8 @@ Now:
   walks every one of its codes, both sticks, MENU's chords and both capture
   screens through the engine, and every tutorial lesson with every code,
   stick direction and chord: exactly the right ones pass, every wrong one is
-  answered with the button's own name (FN on the R36S, "the right stick"),
+  answered with the button's own name (FN on the R36S, "Left on the right
+  stick" as the left stick's is "Left"),
   and the glyph lit for a press is the button the answer saw.
 
 The R36S's right stick (ABS_RX, ABS_RY) is read now: a wrong press in every
@@ -1974,7 +2020,7 @@ for the reward, and a wrong press tilted, nudged and answered.)*
 |---|---|---|---|
 | Language (11.30) | A on the focused row | Zyper says hello in the language under the cursor, which steps a language a second until a press | A on a language; START keeps the one moved to |
 | Welcome | A | Zyper pops in and says "Hi! I'm Zyper." in his bubble | A |
-| Move Around | D-pad, and L1/R1 lit on the handheld (and the left stick, where there is one) | the little shelf steps one card right and back; "L1/R1 jump 3 systems." under the line | two moves, LEFT or RIGHT, the d-pad's or the left stick's; the little shelf follows them as far as it has cards. L1/R1 jump it 3 cards as on the home, as far as it has cards (edge at its end), and are neither a wrong press nor a move. UP, DOWN, the right stick and every other button are wrong presses: "That's Up. Try LEFT or RIGHT." |
+| Move Around | D-pad, and L1/R1 lit on the handheld (and the left stick, where there is one) | the little shelf steps one card right and back; "L1/R1 jump 3 systems." under the line | two moves, LEFT or RIGHT, the d-pad's or the left stick's; the little shelf follows them as far as it has cards. L1/R1 jump it 3 cards as on the home, as far as it has cards (edge at its end), and are neither a wrong press nor a move. The player's first move or jump ends the step-right-and-back, which stops where it is, and the shelf goes on from there (tour_move_shelf_pos). UP, DOWN, the right stick and every other button are wrong presses: "That's Up. Try LEFT or RIGHT.", "That's Left on the right stick. Try LEFT or RIGHT." (pt-BR "Moveu o analógico direito à esquerda.", as a stick is moved) |
 | Open a Game | A | the focused card grows into a playing game | A |
 | Go Back | B | the game shrinks back to its card | B |
 | See the Details | X | the card turns into the details, the info screen in small: the game's name over a rule, Synopsis in focus, Year, and Favorite Off with Y's glyph | X |
@@ -2104,7 +2150,12 @@ of the player's own goes on from wherever the loop was.
   with L2 and R2) it shows their view first and then turns round to the
   back and back again, held **hold-spin** on each and turned in **spin** on
   the turn curve, both sets lit all the while (td_swing), as no one view
-  shows both; a key on the top edge tilts it back, keys on both
+  shows both. A press of the player's own on a lit key the view hides
+  turns it to that key's side in **turn**, holds it there while the key is
+  held and **hold-spin** after, and lets it go back to the swing in
+  **spin**, from wherever the swing is, so the press always shows (the R36S
+  test of 1.1.1-r36s-test.5: L1/R1 pressed on the front view showed
+  nothing); a key on the top edge tilts it back, keys on both
   sides face it front with their tabs out of the edges, one side's turn it
   to that side, and the rest face front. It draws into a texture of its
   model's size (the Pixel 2's 304 x 382, the Brick's 256 x 334)
@@ -2431,6 +2482,17 @@ it has priority for direct volume or brightness feedback.
   driver cannot say. On but not connected (no network, or one joined with no
   address yet), the whole fan in **text-dim**, crossed by a 4-unit slash cut
   3 units out of it. Off, or no radio (a Pixel 2 with no adapter): no mark.
+- **Online through a phone**, 30 wide, right of the fan, on the Pixel 2
+  while the route out to the internet with the lowest metric is a phone's
+  USB tethering (11.36; `net_via_phone`, phonelink_way_out's own reading of
+  /proc/net/route, no fork): two links of a chain, each half a circle of
+  radius 4.5 with arms 4 long toward the other, and a bar 10 long through
+  both, a 3-unit stroke as the rune's, in **text-soft**. None while the
+  phone has given no address yet: the phone message says what to do until
+  then. It comes as the route does: the shelf asks for a frame when it
+  changes. Host shot: `--status tether=on`. *(My pick in the phone
+  tethering lab, 2026-11-30, for #481: "an icon next to the battery is a
+  good way to do it".)*
 - **Bluetooth**, 16 wide: the rune, a 3-unit stroke in **text-soft**, on the
   Brick while a headset is connected.
 - **Headphones**, 24 wide, between the rune and the fan, while a cable is in
@@ -2956,7 +3018,17 @@ until one foot, 1.0.6), "B: keep going or stop" while files move (11.23). No sta
   corners and the 3-unit **edge** frame. The text is the camera's Wi-Fi form,
   `WIFI:T:WPA;S:<name>;P:<password>;;`; at level M it is version 3 (29
   modules).
-- **The network** is `ZyperOS-` and the last two bytes of the adapter's
+- **The radio** is whatever the handheld's Wi-Fi is: a Pixel 2's USB
+  adapter, or the Brick's XR829 on its board (from 1.1.1). The supplicant
+  stops for the screen's time, and the platform has the radio on with no
+  supplicant (`plat_wifi_radio`): on the Pixel 2 the adapter's wlan0 stays
+  as it was, on the Brick the chip comes on again by plastron's
+  `init.d/wpa_supplicant radio` (Wi-Fi Off takes its driver out) and goes
+  off after hostapd, before the Wi-Fi comes back, so it starts again in
+  station mode. The XR829's driver has an access point: its wiphy lists AP,
+  its own mac80211 gives cfg80211 start_ap and the stations, and its
+  firmware a start in AP mode (the kernel's drivers/net/wireless/xr829).
+- **The network** is `ZyperOS-` and the last two bytes of the radio's
   address in capitals: one handheld keeps one name. **The password** is new
   each time the screen opens: two groups of four lowercase letters and digits
   without look-alikes (0 o 1 l i), `q7mx-3kpa`.
@@ -3021,6 +3093,34 @@ Wi-Fi is back, and the page says so: "It goes on from where it stopped
 when Wi-Fi is back." Every state's words are
 in tools/sysupdate-check.c. *(My picks in the update lab, 2026-11-05:
 its own row, the full page, once a day on Wi-Fi.)*
+
+**Update Channel** *(Tarik's, 2026-11-30, asked for on the
+Discord: "like if I want the latest stable or this nightly version")*. A
+MENU row in System right under System Update, and only with it (a card with
+the update program): **Update Channel**, its value **Stable**, as it ships,
+or **Test**. It is a switch as USB Accessories is: Left, Right and A turn it
+over, with the ring's sound. Going to Test asks first, a question with two
+answers (11.3, `CQ_UPDATE_TEST`): the heading **Switch to Test**, "System
+Update will also offer test builds, the release candidates for testers. They
+may have bugs, and your logs help fix them. You can go back to Stable at any
+time.", **Cancel** on the left with the cursor on it and B's glyph, and
+**Switch to Test**, not in **warning** (nothing is lost: Stable comes back
+with one press). Only Switch to Test changes the setting; Cancel, B, MENU
+and POWER keep Stable. Back to Stable asks nothing. The setting is the
+device's `update_channel` (`stable` or `test`), which an update keeps, and a
+change looks again at once on the new channel. On Test, System Update offers
+the newer of the newest release candidate and the newest stable release
+(docs/updates.md, "Channels"); the page draws as on Stable, the candidate's
+version in **title** as any version, and while nothing else stands where
+the bar goes it says "Test channel: test builds are offered too." there.
+On Stable with a test build installed, nothing steps back: the page is up
+to date and says where the bar goes "1.1.1-rc.7 is a test build. Stable
+updates come again with the first stable release newer than it." About
+ZyperOS's first page has an **Update Channel** row, **Test**, while it is
+Test (as Developer Mode has its own), and none on Stable. A row on the
+page itself was not used: the page is a full page with no rows and no
+cursor, and its foot has A, B and Y already; the switch is MENU's, where
+every setting is.
 
 ### 11.18 Computer Connected
 The question the shelf asks when a computer is plugged into the Pixel 2,
@@ -3441,12 +3541,56 @@ new.
   frame 15 s at the most; now as long as the start takes, half an hour at
   the most. The R36S's splash is the Pixel 2's, at the same scale.
 
+**Checking the card** *(Tarik, 2026-11-29: his Pixel 2 sat on "Checking the
+card · C3" after a crash and he took it for stuck; one player's check of
+141,000 files took 237 s)*. The card's check (C3) after a power-off that was
+not clean prints nothing as it goes, so its screen shows that it moves, from
+the step's 5 s, over Zyper where a slow start's two lines are:
+
+- **The time it has taken**, in **label** **text-soft** (baseline 80):
+  "1 min 20 s" ("48 s", "1 h 5 min"), every second. Its digits are each as
+  wide as the widest, so the line does not move from side to side.
+- **Under it** in **meta** **text-dim** (baseline 136), the time left when
+  there is a fair estimate: "About 3 min left", "About 40 s left" (in tens),
+  "Almost done" (under 15 s); when there is none, "This can take a few
+  minutes on a full card"; and the help ("Stuck? ...") once what the check
+  reads has not moved for a minute, as the copy's line becomes it.
+- **The bar** under the step, the first start's (420 by 6 at y 728,
+  **track**, **accent-ink**), filling as the check reads what the card's
+  last check read. With no estimate a quarter of it in accent-ink sweeps
+  across and back (**sweep**, 1200 on **turn**). A check that reaches its
+  last total and goes on gives the estimate up there and sweeps: the bar
+  never sits full, the time left never sits at nothing.
+- **Arriving** with the step, over **quick** on **out**, as the slow start's
+  lines do; and gone with it when the next step comes.
+
+What is measured is what the check asks to read (rchar, from /proc), which
+grows with its time: it reads every folder from the card once, and again
+from memory each time two names in a folder share their hash, which on a
+folder of thousands of games is nearly all of its time. Measured on a
+computer with the handhelds' exfatprogs 1.2.9 (2026-11-29): a folder of
+20,000 files read 30 GB in 9.1 s, a quarter, a half and three quarters of
+it at a quarter, a half and three quarters of the time; the bytes it read
+from the disk came early (83% at half time) and say little. The same files
+in 20 folders read 1.5 GB in 0.5 s, and nothing in the filesystem's own
+header (its clusters, its FAT, how full it is) tells the two apart, so a
+card's first check has no estimate. Each check's total is kept on the card's
+boot partition (`zyperos-card-check.txt`), the one place on the card that can
+be read before the games partition is checked, for that games partition only
+(its serial, which a format gives anew), and is the next check's estimate.
+Where the kernel has no rchar (the Brick's and the Smart Pro's), the CPU
+time the check has taken stands in, which grows with its time the same way.
+The splash's `cardcheck.sh` does the measuring around each device's
+datapart, which runs the same check as before.
+
 `check-bootslow` holds all of it on the splash's own code and frames, and
-`check-genbootslow` the pictures; `build-native/bootslow-check --shots DIR`
-shoots every handheld, theme and language. A full card's check measured on a
-computer (a 119 GiB exFAT volume, 32 KB clusters, 44,040 files in 163
-folders, 60 GB): fsck.exfat -p read 5.0 MB in 1,367 reads, so on a card it
-takes seconds, near the first step, never near the second.
+`check-genbootslow` the pictures; `check-cardcheck` the measuring and the
+kept total; `build-native/bootslow-check --shots DIR` shoots every handheld,
+theme and language, the card's check with an estimate and without. A full
+card's check measured on a computer (a 119 GiB exFAT volume, 32 KB clusters,
+44,040 files in 163 folders, 60 GB): fsck.exfat -p read 5.0 MB from the
+disk in 1,367 reads; the hash lookups, which that count leaves out, are what
+make a card with big folders take minutes.
 
 ### 11.21 Boot screen theme
 The boot animation is in the theme MENU > Appearance chose: Salt & Pepper's
@@ -3462,7 +3606,12 @@ card with no choice yet starts in Beard, the launcher's own default. *(
 a mockup.)* The animation plays before the card is mounted, so the choice
 travels another way (src/boottheme.h): the launcher keeps it in theme.txt on
 the boot partition, boot.scr puts it on the kernel's line, and the splash
-reads it there. tools/genboot.py --light draws Beard's frames. The language
+reads it there. tools/genboot.py --light draws Beard's frames. The TrimUI
+Brick follows it too from 1.1.1 (its own 1024x768 Beard frames,
+frames-brick-light.bin); the Smart Pro has Salt & Pepper's only for now and
+plays it whatever the choice. The Brick's boot partition stays read-only at
+/boot, so the launcher makes it writable for the write, under the same lock
+as System Update (src/bootlock.h). The language
 travels with it (`zylang=`, 11.20), and a card whose boot.scr is older than
 that, which System Update leaves as it was, keeps the language on the card
 as well.
@@ -3663,7 +3812,9 @@ lithium battery ages slower when it is not kept full.
 **Off**, the default on every card, a full charge as before; **80%**,
 **85%**, **90%**. Left and right step it round, A opens its list (11.3), heard as a
 ring, as Side Lights is. Only where the charger can stop short: plastron's
-rk817 driver on the GKD Pixel 2 (`charge_control_end_threshold`), which at
+rk817 driver on the GKD Pixel 2 (`charge_control_end_threshold`), and its
+AXP2202 driver on the TrimUI Brick (kernel patch 0047, 1.1.1: the USB input
+held to 100 mA the same way, the same band), which at
 the limit lets the cable give only 80 mA, less than the handheld draws, so
 the battery takes no charge and slowly gives the rest, and 2 points under it
 (`charge_control_start_threshold`) charges again: the battery holds between
@@ -3711,6 +3862,16 @@ or off, nothing between (GPIO pins, no PWM). plastron's gauge draws them
 only tells it what happened, a line at a time on its FIFO `/run/gauge`
 (src/sidelights.h), and never waits. Diatom does nothing for them, so a game
 loses no frames. A step of a moving pattern lasts 100 ms ("Even, 100 ms").
+
+The TrimUI Brick (1.1.1) shows the same four lights on its 23 RGB LEDs, the
+A133's LED controller (plastron's kernel patch 0046 powers their 5 V while one
+is lit and takes every LED in one write, `/sys/class/led/frame`): four groups
+of them, bottom to top, which its `/etc/default/gauge` names, in colour, the
+bottom group red or green (amber for both), the three above it green, at one
+low brightness (TrimUI's own limit). The same gauge and the same rules draw
+them; L2+R2 and MENU > Side Lights are the Brick's too (its profile's
+battery_chord). Which LED is where on the Brick is a first guess until a
+tester has seen them lit.
 
 - **Charging Bar**, on the cable: the lights held for each full quarter, then
   one more every 400 ms up to all four, and again, in games as on the shelf
@@ -3810,7 +3971,7 @@ and R1 go round them, and the panel is the same size on every tab:
 
 | Tab | Rows |
 |---|---|
-| **Game** | Continue, Save, Load, Undo Load (after a load, below), Quick Slot, Disc (a game on more than one disc), Player 2 (an NES game, 11.43), Achievements, Reset, Quit |
+| **Game** | Continue, Save, Load, Undo Load (after a load, below), Quick Slot, Disc (a game on more than one disc), Player 2 (an NES game, 11.43), Link Cable (11.72), Core Settings (11.65), Cheats (11.66), Achievements, Reset, Quit |
 | **Display** | Display, Border and Handheld Color (11.59), Shader, Strength (11.50), a DS game's Screens, Swap Screens, Stylus, Screen Colors (a display with a table, 11.42), On-Screen Stats (11.52) |
 | **Controls** | Applies To, D-pad as Stick, Pak, Rumble (11.54), Face Buttons, one row a button, Reset Buttons, Hotkeys (11.45) |
 | **Achievements** | the game's achievements, or the sentence that says why it has none (11.46) |
@@ -4658,7 +4819,7 @@ focused), and beside it its name in **menu** **text** over what it does in
 **meta** **text-dim** (both **on-accent** focused), one line, two where a
 language needs them: **USB Accessory**, headphones, "headphones, Wi-Fi,
 keyboard"; **Computer**, a laptop, "files, or the card as a flash drive";
-**Phone**, a phone, "files in the phone's browser". Up and Down move (Left
+**Phone**, a phone, "its internet, or files in its browser". Up and Down move (Left
 and Right too, as the tiles did), so the button hints (11.4) are "A Choose
 B Computer", as a menu's. It starts on Computer, so a quick A or B never
 powers a computer. Host shot: `--usb-power [0|1|2]`. Asked once per plug, two seconds after usbrole says it may be,
@@ -4690,7 +4851,7 @@ makes it a USB network device that shares its network over the cable
 (src/phonelink.h). So Phone powers it as USB Accessory does and puts up the
 phone message, the replug message's slab with the phone mark under
 **Phone**: "On the phone, turn on USB tethering (Settings, Hotspot and
-tethering). USB File Transfer then opens here.", and under it, where
+tethering). The handheld then goes online through the phone.", and under it, where
 Computer's cable line goes and up to three lines, "No USB tethering? Use
 Wi-Fi File Transfer, or a USB-C to USB-A adapter on the phone for Flash
 Drive." Some Android devices have no USB tethering at all (the Thor offers
@@ -4701,15 +4862,18 @@ RNDIS, cdc_ncm or cdc_ether for NCM and ECM; plastron's modules) is loaded by us
 the launcher renames its interface `phone0` while it is down (the kernel
 named it `usb0` when that was free, and USB File Transfer's gadget needs
 that name), brings it up and asks the phone for a lease with udhcpc, as
-Wi-Fi does (its default route through the phone too: the clock syncs). With
-an address, **USB File Transfer** opens by itself on the shelf, once a link
-(phonelink_new), its way in the address the phone gave in **title**, "in the
-phone's browser" under it where the cable's shows the name (no mDNS there),
-and the PIN; no steps (the link is there before it opens), no SSH; the
-phone message goes. Only for the plug answered Phone: a USB network on a
-plug powered as USB Accessory or by Automatic gets no lease and no File
-Transfer by itself (anything can say it is one); MENU's row is **USB File
-Transfer** while the phone's link has its address, and opens it again. An **iPhone** shares its network over USB only with
+Wi-Fi does (its default route through the phone too: the clock syncs). With an address the phone message goes (phonelink_new, once a link), and
+the top bar's link mark (11.12) says the handheld is online through the
+phone. **USB File Transfer** does not open by itself on it (#481,
+2026-11-30: it opened over the shelf when the phone only shared its
+connection, and read as if the phone's browser were the only way to use
+it): MENU's row is **USB File Transfer** while the phone's link has its
+address, and opens it there, its way in the address the phone gave in
+**title**, "in the phone's browser" under it where the cable's shows the
+name (no mDNS there), and the PIN; no steps (the link is there before it
+opens), no SSH. Only for the plug answered Phone: a USB network on a plug
+powered as USB Accessory or by Automatic gets no lease by itself (anything
+can say it is one). An **iPhone** shares its network over USB only with
 a computer it trusts (paired, through Apple's usbmuxd; Linux's ipheth answers
 nothing until then), which the handheld cannot be: once the bus shows one
 (Apple's and not "Mac", phonelink_is_iphone), its own message takes Phone's
@@ -4718,7 +4882,8 @@ Use Wi-Fi File Transfer, or a USB-C to USB-A adapter on the iPhone and a
 USB-A to USB-C cable." (no smaller line: it names the adapter). The phone's
 messages stay while the port powers the phone, whose power reading is then
 the port's own, and go with the cable out, another plug, power in while the
-port is no host, or File Transfer opening (usbpower_said_ends). In **menu**
+port is no host (usbpower_said_ends), or the phone's network having its
+address. In **menu**
 up to four balanced lines, else in **meta** up to six. Never on Automatic,
 which powers a phone as any plug and asks nothing. Host shots: `--replug
 phone|iphone`, `--hare-steps phone browser`.
@@ -4735,11 +4900,23 @@ System Update and PortMaster's install, and with no radio Achievements, Box
 Art and Album Art come back while it holds (sys_ui.online). The phone may be
 on mobile data: when the route out with the lowest metric is phone0's
 (metered), nothing large starts by itself. System Update still looks, as
-that is small, but a download cut short waits for A (su_auto_step). Closing
-USB File Transfer (B) leaves the link, its lease and its route (xfer_stop
-never touches phone0), and File Transfer does not open again for the same
-link (phonelink_new). The rows keep "needs Wi-Fi": with no radio and no
-tethering they are not there at all.
+that is small, but a download cut short waits for A (su_auto_step). Closing USB File Transfer (B) leaves the link, its lease and its route
+(xfer_stop never touches phone0). The rows keep "needs Wi-Fi": with no radio and no tethering they are not
+there at all.
+
+**The phone charges from the handheld** while it is on the cable, which a
+player found backwards (#481: the phone's battery is the bigger one). It
+cannot be helped from here: the phone takes the side that waits for power,
+so the handheld is its USB host, and the host powers the bus (dwc2 turns on
+the RK817's boost, `otg_switch`, the device tree's `vbus-supply`); without
+VBUS the phone drops the link (a USB device pulls up only with VBUS, and a
+Type-C sink detaches when it goes). Giving power the other way and keeping
+the data roles needs USB Power Delivery, and the handheld has no Type-C
+controller; the RK817's boost has a voltage and an on/off switch and no
+current limit to set. So nothing changes on the device: the guide says why
+the phone charges, and that a charge limit on the phone keeps its battery
+from filling up. *(My pick in the phone tethering lab, 2026-11-30, over a
+boost lowered to 4.7 V by guess.)*
 
 **Asking again.** While a plug waits for an answer (put off, made in a
 game, Computer by mistake), the corner shows the USB plug mark (11.12) and
@@ -5202,13 +5379,21 @@ library's rows, so the card still works in the other system.
 - **Names and details.** After a start's first frame, with the check of the
   saved library, each folder's `gamelist.xml` is written into the card's
   library for its games with no row there yet: `<name>` as the title (not
-  when it is only the file's name, which ZyperOS tidies better),
+  when it is only the file's name letter for letter, which ZyperOS tidies
+  better; in other capitals it is a name, an arcade set's "Airwolf" of
+  `airwolf.zip`),
   `<desc>`, `<releasedate>`'s year, `<genre>`, `<players>`, `<developer>`,
   `<publisher>` and `<rating>` out of 20; `<favorite>` makes it a favorite.
   The shelf takes the names at once, in place. A game with a row - a scrape,
   a rename, an earlier import - keeps it, and a scrape later writes over
-  what came from ES. Until the import has run, the details page reads the
-  game's entry itself.
+  what came from ES. One exception: imports before 2026-11-30 took a name
+  in other capitals than the file for no name and left the row without a
+  title, so such a `<name>` goes into a row with no title that no Rename
+  emptied. The library marks a row Rename moves (`games.renamed`, 1; 0 for
+  rows written since). A row from before the mark (NULL) could be either,
+  so it takes the name only where Rename never moves the file: an arcade
+  set, a BIOS set, a port. Until the import has run, the details page reads
+  the game's entry itself.
 
 Host shots: an ES card is a fixture of `Roms/nds` with `gamelist.xml`,
 `images/` and `videos/`; `--screen games` and `--info` draw from it.
@@ -5410,11 +5595,14 @@ approved on the sheet 2026-11-16; one row and its page for 1.0.6 rc.2, his:
 
 ### 11.43 Player 2
 A friend plays an NES game's second controller in a browser, with nothing
-to install: a phone on the handheld's own Wi-Fi (a USB Wi-Fi adapter makes
-it, as 11.16's), or a computer on the USB cable. The handheld's own buttons
-stay player 1. The Pixel 2 only (`plat_player2`: its hotspot and its cable
-link are the ones Player 2 is built on), and only for a game on a core in the
-system table below: the NES's FCEUmm today. *(The design was approved on 2026-11-12. This section
+to install: a phone on the handheld's own Wi-Fi (its radio makes it, as
+11.16's), or a computer on the USB cable. The handheld's own buttons stay
+player 1. The Pixel 2 and, from 1.1.1, the Brick (`plat_player2`: the
+hotspot and the cable link Player 2 is built on; on the cable p2d binds the
+device's own address there, `plat_cable_addr`: 10.42.0.1 on the Pixel 2,
+10.55.0.2 on the Brick), and only for a game on a core in the system table
+below: the NES's FCEUmm today. The Link Cable (11.72) has its own fact,
+`plat_link_wifi`, so Player 2 came to the Brick before it. *(The design was approved on 2026-11-12. This section
 is what is built: plain HTTP, the touch pad and the keyboard.)*
 
 **On the handheld.** The in-game menu has a **Player 2** row on its Game tab, after Quick Slot,
@@ -5423,7 +5611,10 @@ game, a panel as the in-game menu's (11.3): **Player 2** in **label**
 **text-soft** over a rule in **edge**, a line that says what to do,
 a line for each player a friend can be ("Player 2" in **text-soft**, its
 state at the right in **text-dim**), a second rule and the key legend
-(11.4): A to turn it on or stop it, B to close the page. Continue goes back
+(11.4): A to turn it on or stop it, B to close the page. X is Quit, as
+from any row of the in-game menu the page opened from (11.28's **X is
+Quit**, as on Core Settings, 11.65): the page closes and the game ends as
+Quit ends it, which stops Player 2. Continue goes back
 to the game with Player 2 on. On the hotspot, once it is up, the page is
 laid out as 11.16 lays out its code, 944 wide: "Scan with your phone's
 camera; the game opens." in **meta** **text-dim** under the rule, the
@@ -6481,7 +6672,7 @@ screens the handheld draws (CRT, CRT Curved, Scanlines, LCD Grid);
 Sharp-Shimmerless sizes a game's pixels, and these screens have none to
 size, so it is not offered. **Strength** under it, 10% to 100%, while it is
 an old screen. Off and 100% to start with, so nothing changes for anybody who
-never picks one. On a handheld whose GPU draws no old screen (the Brick)
+never picks one. On a handheld whose GPU draws no old screen (the Smart Pro)
 both rows are gone from MENU.
 
 **A system's menu and the in-game menu** set that system's shader, for its
@@ -6561,8 +6752,8 @@ game's light pixels are, and the screens' white is the theme's. A card
 that names it for another system, `shader.<TAG>` or the old `shader` key
 (an edited database), gets that system's default instead: the old key's
 where that is for it, else Off. `launcher_shader` naming it is Off. Off by
-default everywhere, as every shader. The Pixel 2 only, as the old screens;
-the Brick has no row for it.
+default everywhere, as every shader. Where the old screens are drawn (the
+profile's `gpu_shaders`: the Pixel 2, the Brick and the Smart Pro).
 
 **What it costs.** Diatom's `lcd-unlit` filter (diatom/port/pixel2.c): LCD
 Grid's one texture read and its arithmetic, then one more read for the
@@ -6823,9 +7014,9 @@ game asks.", "65% of what a game asks." or "As strong as each game asks."
 second sentence did not fit). **Each step is felt**: the motor buzzes
 once, 160 ms, at the level it comes to, and in the list the level under the
 cursor buzzes as the cursor comes onto it (Off is still). Only on a handheld
-with a motor ZyperOS runs (the profile's `rumble`): the Pixel 2. The Brick's
-motor (GPIO 227 on the axp2202's bldo3 rail) waits for its tester's first
-buzz; its profile turns the rows on with it.
+with a motor ZyperOS runs (the profile's `rumble`): the Pixel 2 and the Brick,
+whose motor (GPIO 227 on the axp2202's bldo3 rail) two testers felt buzz in
+November 2026. The R36S and the Smart Pro have no row.
 
 **In a game, the Controls tab's Rumble row**, under the Pak: only for a game
 whose core asked for the motor (Diatom answers PAUSED with `rumble=1`), on a
@@ -7131,7 +7322,7 @@ runs `wget` for every list and cart. The system's wget is busybox's, which has
 no HTTPS, and every cart is HTTPS, so the lists came (plain HTTP) and no cart
 did: "could not connect to bbs" (device test, 2026-11-19). The script puts
 ZyperOS's own `wget` first on PICO-8's PATH (`ZyperOS/pico8/bin/wget`,
-`sd/pixel2/PICO-8-wget.sh`), which hands Splore's calls to the launcher's curl,
+`sd/zyperos/PICO-8-wget.sh`), which hands Splore's calls to the launcher's curl,
 the certificates checked against ZyperOS's bundle, a file there whole or not at
 all. No change to the system image.
 
@@ -7410,8 +7601,7 @@ offered in every mode.
   keeps anyway, cut to the screen's shape, blurred twice, its colors a little
   stronger, then 0.55 as bright, and the GPU stretches it smoothly). Only
   where the GPU draws every frame, as the device profile's `gpu_shaders` says:
-  the Pixel 2, and a Brick test kit's GPU path. A released Brick's frames are
-  its CPU's until its GPU path draws them all (the Brick parity plan's kit A).
+  the Pixel 2, and the Brick, whose releases draw on its GPU path since 1.1.0.
 - **Your Own**: the first PNG by name in `Borders/<the system's folder>/`
   on the card (`Borders/Game Boy/`), else in NextUI's `Overlays/<its tag>/`
   (`Overlays/GB/`; FC for the NES and PS for the PlayStation, as NextUI names
@@ -7707,7 +7897,7 @@ panel (menu_most_w): a row an action, its keys at its right drawn as this
 handheld's glyphs (11.9, `MENU_KEYS_MARK` as a value), "+" between them, or
 **None**; a key that differs from what the scope falls back to in the
 **accent-ink**. Then **Home** with MENU+START's glyphs (a handheld with that
-chord: the Pixel 2, the R36S), a quiet row the cursor passes, its glyphs
+chord: the Pixel 2, the Brick, the R36S), a quiet row the cursor passes, its glyphs
 faded to half as its words are dimmed; then **Reset Hotkeys**, live when the
 scope shown has keys of its own, which asks first, as Reset Buttons does.
 **What the row under the cursor is goes under the list**, never between
@@ -7815,11 +8005,11 @@ with no folder) is neither felt nor heard.
   (11.54): Off none, Low 35%, Medium 65%, Full all of it; in a game the
   level the game's own rumble runs at, its system's share in it (Diatom's
   `diatom_levels_buzz`); over your PICO-8 MENU's (portkeys's `buzz`). Only on
-  a handheld with a motor ZyperOS runs: the Pixel 2, and the Brick once its
-  motor runs.
+  a handheld with a motor ZyperOS runs: the Pixel 2 and the Brick.
 - **The shutter**: the **shutter** sound (9), at its own level, under the
   volume and the mute switch as every sound is; none under UI Sounds Off. In
-  a game with a Bluetooth headset as its output none, as every UI sound (9);
+  a game with a Bluetooth headset as its output none: the headset is the
+  game's there, and no UI sound is heard on it over a game (9);
   your PICO-8 never plays on one, so over it the shutter is heard where
   PICO-8 is. Both follow Audio Channels as every UI sound does. It is a
   player of its own on the mix the game plays into (the system's `default`, a
@@ -8141,6 +8331,72 @@ running and its bars moving. Left and Right step it round. Kept as
   album's record pressed in its cover's main color, darkened; bars
   with caps - a bar rising at once and falling on follow, its cap holding
   400 ms and then dropping with gravity.)*
+
+### 11.65 Core Settings
+The in-game menu's Game-tab **Core Settings** row opens one page while a
+game is running: every option that core offers (mapper, palette, sound
+cart, …), or only the keys listed for it in `config/coreopts-show.cfg`
+when that file names some. There is no shelf row: without a running core
+there is nothing to ask.
+
+**Where the list comes from.** Diatom's `OPTIONS` lines fill it live over
+the paused game. With none, the page says **No options.** Values the
+player picks are kept as `coreopt.<TAG>.<key>` in the library, sent to the
+resident with `SETOPT`, and dropped again when they match the value the game
+gets with no row: ZyperOS's default for that tag and option where it gives
+one (the device's, else every device's, `src/coreopts.c`), else the core's
+own; so a later device default can still apply. A pick that is the core's
+default but not ZyperOS's is kept: mGBA's **Grayscale** on the Game Boy
+shelf, whose ZyperOS default is DMG Green. *(1.1.1: the page dropped it, as
+it did Autodetect and Gambatte's disabled and Auto, and ZyperOS's default
+came back at the next start; check-coreopts.)*
+
+**The page.** Heading **Core Settings**, one option a row (its description
+at the left, the current value at the right). Left and Right step the value;
+A opens the list when there are more than two, as every option row does
+(11.3). B closes. X is Quit, as from any row of the in-game menu the page
+opened from (11.28's **X is Quit**): the page closes and the game ends as
+Quit ends it. *(1.1.1-rc.7, a tester on the Brick: X inside Core Settings
+did nothing.)* Each option's allowed values live as one heap string
+(`codef.blob`), not a fixed `vals[64][128]` table, so opening the page no
+longer stacks nearly a megabyte. Host shots: `--coreopts-page ROW`
+(tools/i18n-shots.py: `coreopts-page`, `coreopts-page-empty`).
+
+**The core's words for its values** *(1.1.1, for issue #507, LeroyGreen:
+"Is there currently a way in ZyperOS to change from MVS to AES mode?")*.
+A value shows as the label the core gives it, and the list shows the
+labels too; what is kept and sent is still the value. Diatom's `OPTION`
+line carries them as `labels=`, last on the line, pipe-joined in the
+values' order, and only when some value has a label that is not itself;
+a value with none, or with one too long to keep, shows as itself.
+
+**A long list comes whole.** A line is at most 1022 characters, and a list
+longer than that carries on: the `OPTION` line says `more=N` and N lines
+`OPTMORE key=<key> values=… labels=…` follow it at once, each with whole
+values and their own labels. The page waits for the last option's too. A
+value is never cut: one Diatom could not take back in `SETOPT` (128 bytes
+or more, or with a pipe in it) is not offered at all. *(1.1.1: the values
+stopped at 512 bytes, so Gambatte's Internal Palette ended in "Sp" and
+picking it was `ERROR code=bad_option`; its TWB64 packs, 100 values each,
+ended a third of the way through. `make -C diatom check-options`,
+check-coreopts-page.)*
+Without them FBNeo's **Neo-Geo mode** read `DIPSWITCH`, `MVS_EUR` and
+`AES_JAP`; with them it reads **Use bios set in BIOS dipswitch**, **MVS
+Europe/Asia (English)**, **MVS USA (English - Censored)**, **MVS Japan
+(Japanese)**, **AES Europe/Asia (English)**, **AES Japan (Japanese)** and
+**UNIBIOS**. The words are the core's, in English: ZyperOS has no
+translation of every core's options, and a word of its own for one core
+would leave the rest as they are. An arrow in them (mGBA's **GBC Gray
+←B**) is drawn as a shape, as section 4 says.
+
+FBNeo (v1.0.0.03 da14132, `src/burner/libretro/retro_common.cpp`) offers
+`fbneo-neogeo-mode` only for a Neo Geo cartridge set whose BIOS dipswitch
+defaults to the first BIOS; a set that wants a BIOS of its own does not
+get the option. The mode takes effect when the game starts again (Reset,
+or the next start): FBNeo reads it at a reset. A mode whose BIOS file is
+not in `neogeo.zip` (AES Europe/Asia's `neo-epo.bin`, AES Japan's
+`neo-po.bin`, UNIBIOS's `uni-bios_*.rom`) plays on BIOS 0, MVS Asia/Europe
+ver. 6, and only the log says so ("No bios found for requested mode").
 
 ### 11.66 Cheats
 *(Asked for on the Discord after 1.0.6, and NextUI's top ten's second: "ok".
@@ -8691,10 +8947,13 @@ longest code and the row, in every language.
 mock, 2026-11-18: "perfect", ideas-plan item 10. The Game Boy first; PSP ad
 hoc is a later step of its own.)*
 
-Two Pixel 2s play a Game Boy or Game Boy Color game together as the Game
+Two handhelds play a Game Boy or Game Boy Color game together as the Game
 Boy's link cable did: trading, battling, two-player Tetris. Gambatte's
 network Game Link carries it; the handhelds reach each other on the host's
-own Wi-Fi, made as Player 2's is (11.43). Each needs a Wi-Fi adapter in.
+own Wi-Fi, made as Player 2's is (11.43). Two Pixel 2s, two Bricks or one
+of each (from 1.1.1): a Pixel 2 needs a Wi-Fi adapter in, a Brick's radio
+is on its board. Each one is named by its model, the profile's
+`short_name`, and its radio's last two bytes: "Pixel 2 7F2A", "Brick 0C11".
 
 **The row.** The in-game menu's Game tab has **Link Cable** after Quick
 Slot (Player 2's place, which a Game Boy game never has) on a Game Boy or
@@ -8727,28 +8986,30 @@ The shelf's Core row and its other games stay as they were. Only the
 Link Cable's question sets it from a game. Its value is Off, Waiting (this one hosts
 and the other has not joined), Linked, or Lost (the other one went). With no
 adapter in, the row is quiet and says Needs Wi-Fi (12's one name for no
-network). The Pixel 2 only (`plat_player2`, the hotspot it is built on).
+network). The Pixel 2 and the Brick (`plat_link_wifi`, the hotspot it is
+built on); the USB cable below the Pixel 2 alone (`plat_link_cable`: the
+Brick's port has no USB host, so it is never read for a link).
 
 **The page**, over the paused game:
 
 - **Host and Join**, two tiles as the USB question's (11.18): a dot sending
-  out (`UI_GLYPH_BEACON`) over "The other Pixel 2 joins this one.", and a
-  magnifying glass (`UI_GLYPH_SEARCH`) over "Find a Pixel 2 that hosts.".
-  Under them "Each handheld needs a Wi-Fi adapter in.", or what went wrong
+  out (`UI_GLYPH_BEACON`) over "The other handheld joins this one.", and a
+  magnifying glass (`UI_GLYPH_SEARCH`) over "Find a handheld that hosts.".
+  Under them "Each needs Wi-Fi. A Pixel 2 needs a Wi-Fi adapter in.", or what went wrong
   last time (the link lost, a host that did not answer or is linked with
   another, an adapter that would not start), in the same place. Both
   handhelds start the same game first, or two that link (Red and Blue).
 - **Hosting**: a panel as wide as Player 2's page and as tall as the mock's
-  (src/linkpanel.c), "Waiting for the other Pixel 2" in **title** **text**,
+  (src/linkpanel.c), "Waiting for the other handheld" in **title** **text**,
   the code under it in **title** **accent-ink**, tabular (`4821`),
   "This one is Pixel 2 7F2A." and "On the other one: Link Cable, Join, then
   this code." in **meta** **text-soft**, and three dots in **accent-ink**
   whose brightest goes round every 300 ms, where they fit (a long
   language's two-line heading and the code take their room). B stops.
   "Starting the network" while the hotspot comes up.
-- **Joining**: "Looking for a Pixel 2 that hosts" with the dots and "On the
+- **Joining**: "Looking for a handheld that hosts" with the dots and "On the
   other one: Link Cable, then Host.", scanned again every 3 s; once some are
-  found, "Choose the Pixel 2 to join" over them as rows, the one under the
+  found, "Choose the handheld to join" over them as rows, the one under the
   cursor the **accent** fill. A opens the keyboard (11.5), "Code shown on
   Pixel 2 0C11", whose top row is the digits (no number pad of its own: the
   keyboard every other entry uses); START with the code joins, "Joining
@@ -8765,14 +9026,23 @@ network). The Pixel 2 only (`plat_player2`, the hotspot it is built on).
   A to stop, B to close.
 - A stop that brings the Wi-Fi back says "Bringing the Wi-Fi back" while it
   does, a second or two, as File Transfer's hotspot says its own.
+- X is Quit in every state of the page, as from any row of the in-game menu
+  it opened from (11.28's **X is Quit**, as on Core Settings, 11.65): the
+  page closes and the game ends as Quit ends it, which stops the link. So
+  does X on the page that opens by itself over a game started again on
+  Gambatte for it.
 
-"Pixel 2" is never broken across two lines: the strings hold a no-break
-space between its words.
+The page's own lines say "handheld", never a model, since the other one
+can be either (1.1.1; "the other Pixel 2" until then). "Pixel 2" is never
+broken across two lines: the strings hold a no-break space between its
+words.
 
 **The network.** The host makes its hotspot (src/hotspot.h's
 `hotspot_start_named`) under a name of its own, `ZyperOS-Link-` and the
-adapter's last two bytes (`ZyperOS-Link-7F2A`), so a scan tells it from File
-Transfer's `ZyperOS-7F2A`, and a code of four digits, new from the kernel's
+host's own name (`ZyperOS-Link-Pixel 2 7F2A`, `ZyperOS-Link-Brick 0C11`;
+`ZyperOS-Link-7F2A` until 1.1.1, which named every host a Pixel 2), so a
+scan tells it from File Transfer's `ZyperOS-7F2A` and the joiner lists each
+host by its model, and a code of four digits, new from the kernel's
 random each time it hosts, 0000 to 9999 each as likely: the host's page
 shows it and the joiner types it. The WPA2 password is `zyperlink` and the
 code, as WPA2 wants eight characters at least. *(The first build made the
@@ -8812,34 +9082,69 @@ again and a new lease from the one it rejoins.
 
 **The cable.** *(My ask, 2026-11-22: two Pixel 2s on one USB-C cable, a
 closed link with no code and no adapters.)* The Pixel 2's one port has no
-Type-C controller; plastron's usbrole sets its role from the PHY's ID pin
-and asks the launcher before it ever gives power (11.36). So with no adapter
-in and another device on the port (a plug that wants power, the port a host
-already, or a port that powers this one with data: `cable_peer`), the page
-takes the cable (`link_medium_of`): the line under the tiles says "On the
-USB-C cable: no code. Join gives the other one power." **Host** binds the
-port's network gadget (NCM, `usblink_for_transfer`, as USB File Transfer
-does; S40usbgadget's 10.42.0.1 and its udhcpd), marks the plug answered
-(no Computer Connected after it), and waits as the Wi-Fi's host waits, with
-no code ("On the other one: Link Cable, then Join."). **Join** asks usbrole
-to make its port the host for the plug on it (the USB Accessory answer,
-`plat_usb_power_grant`; usbrole's rules never give power while power comes
-in, so two that both chose Join cannot both), meets the other's gadget as it
-meets a phone's network (cdc_ncm, `plat_phone_link`), takes 10.42.0.2, and
-says hello to 10.42.0.1: "Joining over the cable", "This one gives the other
-power while they are linked." From there the hello, the beat and the core's
-options are the Wi-Fi's, with 10.42.0.1 for the server's address. The
-joiner's port stays the host until the cable comes out: only usbrole writes
-the role. With no adapter to name it, a handheld on
-the cable is named by its own serial's last four hex digits (the device
-tree's serial-number, else the card's), so the host is never "Pixel 2 0000"
-(link_mac_or_serial, 2026-11-27). Desk mode joins a Pixel 2 that hosts on the
-cable with `ZYPEROS_DESK_LINK_CABLE=1` (the computer on its 10.42.0.x, as
-"Pixel 2 DE5C"): src/link.c's real joiner against a real host. What only two real Pixel 2s can say: whether each end's ID pin
-reads the other as a plug that wants power on a C-to-C cable; whether the
-PHY reports the joiner as a data port on the host end; that cdc_ncm binds
-the gadget; how much the host end draws to charge from the joiner (its
-battery); and the What did you plug in? question after the game.
+Type-C controller the system can talk to; plastron's usbrole sets its role
+from the PHY's ID pin and asks the launcher before it ever gives power
+(11.36). Its CC lines take a side by themselves at each plug: a Mac met
+them on either side across nine plugs (2026-11-10), so the port is a dual
+role one. Between two Pixel 2s that makes, at each plug, one of them the
+end that **gives** power (its ID pin says a plug wants power: usbrole's plug
+that may be asked about) and the other the end that waits for it, which
+sees nothing at all on its port (no power in, no pin) until it is fed, and
+then sees a computer's port (SDP). Which end is which is the plug's, never
+the player's choice, and only the end that gives power can join: Host
+there would wait for a Pixel 2 that never gets power to see it, and the
+other end has no cable to host on until then (a first report, 2026-11-28,
+two Pixel 2s and Game Boy Tennis: "no success"; the desk test passed
+because a Mac gives the power). So the page reads the end it is
+(`link_cable_side`): with no adapter in and a plug that wants power, the
+port a host already, or a port that powers this one with data, it takes the
+cable (`link_medium_of`). On the end that gives power the line under the
+tiles says "On the USB-C cable: no code. Join here first, then Host on the
+other.", and Host is refused (the deny sound, the line saying why); on the
+end that is fed, "On the USB-C cable: no code. Choose Host here.", and Join
+is refused. The end that waits for power shows Needs Wi-Fi on its row until
+the other joins. **Join** asks usbrole to make its port the host for the
+plug on it (the USB Accessory answer, `plat_usb_power_grant`; usbrole's
+rules never give power while power comes in, so two can never both), takes
+its own 10.42.0.1 off usb0 while it joins (`plat_cable_join`: a
+development image's Developer Mode binds the gadget at boot, and usb0 keeps
+its address after any File Transfer, so the joiner's hello to the other's
+10.42.0.1 would never leave it), meets the other's gadget as it meets a
+phone's network (cdc_ncm, `plat_phone_link`), takes 10.42.0.2, and says
+hello to 10.42.0.1 until the host answers, with no limit while its port
+gives power: "Joining over the cable", "This one gives the other power while
+they are linked.", "On the other one: Link Cable, then Host." The other
+player only starts once fed, and a Developer Mode gadget gives the address
+before Host is chosen, so the Wi-Fi's 30 and 10 seconds would fail a link
+that was on its way; the cable coming out ends the wait. **Host**, on the
+fed end, binds the port's network gadget (NCM, `usblink_for_transfer`, as
+USB File Transfer does; 10.42.0.1 and udhcpd come on usb0 after the bind,
+on the platform's network thread), marks the plug answered (no Computer
+Connected after it), and waits as the Wi-Fi's host waits, with no code ("On
+the other one: Link Cable, then Join."). Its beat's socket on 10.42.0.1 is
+tried again every quarter second for ten seconds: a release image that
+never bound the gadget since its start has no usb0 until the bind, and the
+socket made at once failed every first Host there. A failure on the cable
+says the order again for that end ("Choose Join here, then Host on the
+other Pixel 2." where it gives power, "Choose Join on the other Pixel 2,
+then Host here." where it is fed). From there the hello, the beat and the
+core's options are the Wi-Fi's, with 10.42.0.1 for the server's address.
+The joiner's port stays the host until the cable comes out: only usbrole
+writes the role. Each end says in the log which end it is, with usbrole's
+state at each change, and the joiner each step of the other's network
+(the interface, the address), for the first test on two Pixel 2s. With no
+adapter to name it, a handheld on the cable is named by its own serial's
+last four hex digits (the device tree's serial-number, else the card's), so
+the host is never "Pixel 2 0000" (link_mac_or_serial, 2026-11-27). Desk
+mode joins a Pixel 2 that hosts on the cable with
+`ZYPEROS_DESK_LINK_CABLE=1` (the computer on its 10.42.0.x, as "Pixel 2
+DE5C"): src/link.c's real joiner against a real host. What only two real
+Pixel 2s can say: that the end that waits for power reads nothing on its
+port and the one that gives reads a plug that wants power (the CC lines'
+own choice, as with the Mac); that the fed end's PHY reports the joiner as a
+data port; that cdc_ncm binds the gadget; how much the fed end draws to
+charge from the joiner (its battery); and the What did you plug in?
+question after the game.
 
 **The launchers' word.** A datagram each way on port 56399, beside
 Gambatte's 56400 (`ZLINK1`, then hello, welcome, busy, beat or bye, the
@@ -8900,3 +9205,116 @@ Boy shelf on Gambatte).
 the host always makes its own network, as the plan has it. The Brick is not
 offered the row (its radio's access point is untried). PSP ad hoc, the
 plan's second step, is its own work.
+
+### 11.73 Loading a game
+
+*(My words, 2026-11-30: "we need to add a loading state in our menu for any
+time we start/resume a game". My picks in the loading lab the same day:
+after 500 ms; the cover zooms in; animated, drawn by Diatom; the paused
+frame dimmed; what is happening.)*
+
+Every Diatom game, from the shelf and from the in-game menu. A port's loading
+screen (11.11) stays as it is.
+
+**Before.** A start kept the shelf's last frame frozen on the panel until the
+game's first frame; Continue, Load and Reset showed black, then the game.
+Measured on a Pixel 2 (rc.6): a Game Boy start 80 to 180 ms, the first game
+after a boot about 520 ms; a PSP start with its resume state 160 to 210 ms to
+its first frame and 350 to 490 ms until the state is back; a Dreamcast's
+first start about 1.0 s; a Nintendo 64 game's 61 MB zip 3.5 to 4.2 s (about
+2 s unzipping and 1.2 s in `retro_load_game`), the shelf frozen for about
+3.4 s of it, which looks hung. The black of a resume was the launcher's own:
+it presented black twice before RESUME, to clean the pages around the game's
+picture, and that black stayed until the game's next frame.
+
+**When.** Nothing changes for a start or a resume that is done within
+**hold-load** (500 ms): no frame, no wait, no work on either side but a
+sleeping thread woken. Every measured fast case stays as it was; the
+Dreamcast's first start and the zips get it. One that is still loading then
+gets its loading picture, coming in over **load-in** (200 ms, a fade) from
+what the panel showed. It goes when the load ends, at Diatom's RUNNING, and
+the game's first frame replaces it.
+
+**Who draws it.** Diatom presents through its port and the launcher through
+GL, and the two never present at the same time: after RUN the display is
+Diatom's. So as the load starts Diatom asks for the picture (`LOADING path=
+w= h= seq= stage=`), and the launcher draws it off the panel at the panel's
+size and writes it while the hold runs (`diatom/src/loadpic.h`'s file: the
+picture, what the panel showed, the bar's line and color, a sprite's frames,
+a line for each stage). It takes the launcher 170 to 340 ms on a Pixel 2:
+asked at the hold, as in rc.7, the picture came 0.7 to 0.85 s after the
+start. A load that ends first stops the drawing at its RUNNING, or at the
+ERROR of one that failed (`plat_resident_load_over`, asked between the
+drawing's steps and before the file is written): nothing is written for it,
+and nothing shown. One that
+ends before Diatom's thread has woken is not asked for at all. Past the
+hold Diatom shows the file from a thread of its own while its frame loop is
+in the load, at 30 frames a second: the picture coming in, then its moving
+parts.
+The launcher has its last frame in a texture on the Pixel 2 and the host
+(`plat_shown`); on the Brick, which draws straight into its framebuffer,
+Diatom reads the panel back instead (`diatom_port_shown`). Each port draws
+the frames as they come, alone: no Border, notice, level bar, disc or
+On-Screen Stats over them (`diatom_port_loading`).
+
+**A start.** The lab's zoom option at its end: the zoom itself would cost
+every start that shows it the **launch** token's 190 ms before RUN, and a
+picture that comes after a wait can only be Diatom's, so the cover stands
+where the zoom ends. The cover in the shelf's 384 x 328 box at (512, 376),
+zoomed to 1.25 and risen 56, with the **focus** lift; behind it the port
+loading screen's backdrop, the cover blurred to fill the screen under the
+theme's **ground** from 70% at the top to 90% at the foot, raised as far as
+the words need for 4.5:1 over this cover. The game's name in **title**
+**text**, one line centered, its line's top at 560 (64 high). The bar's line
+under it, 420 x 8 at 648 in **track**, centered, lit in **accent-ink**: from
+its left edge as far as a zip has unpacked (its bytes read, then inflated,
+are known), and otherwise a quarter of it crossing it and back on **sweep**,
+as the card's check with no estimate. Under the bar, one line in **meta**
+**text-soft**, centered, its line's top at 668, that follows the load:
+
+- "Unpacking the game." while a zip is unpacked, Diatom's or a core's own
+  (DSperate's, its first start of a game)
+- "Loading the game." while the core loads it
+- "Restoring where you were." while its resume state is put back (a core
+  that draws with the GPU puts it back after its first frames, so its start
+  ends before)
+
+**A resume.** Continue, Load and Reset from the in-game menu (and Reset
+Game's question, the lock, the Link Cable's page): the launcher's last frame
+before RESUME is the paused game, where Diatom draws it, black around it,
+never black all over. What the choice does to the game (a state saved, the
+undo state and the one chosen loaded, a reset) is said after `RESUMING`,
+which hands the display over, and before RESUME, so it is the resume's load.
+Past the hold, the paused frame dims under the in-game menu's
+**scrim.game**, with Zyper's loading loop (res/loading, 12 frames at 12
+fps, 192 x 186 at 416, 250, centered) and one line in **meta**, its line's
+top at 470, in Salt & Pepper's **text** as everything over a paused game:
+"Resuming.", "Loading the save state." or "Starting again.".
+
+**Cost.** Measured on the host (an M-series Mac, Diatom's desktop port, its
+stub core). Diatom alone: RUN to RUNNING for a load inside the hold, 20 runs
+each, a median of 0.90 ms with the picture named (and a stand-in launcher
+writing it) and 0.83 ms without. The launcher and Diatom in desk mode, A to
+the game's first frame, 30 runs each against the build that asked at the
+hold: a 100 ms load 107.0 ms (min 103.1, max 140.3) against 108.4 ms (104.0,
+112.8), its picture drawn and written in 5 to 15 ms and not shown; a load of
+no time 4.0 ms (2.3, 14.7) against 5.0 ms (2.3, 7.6), the launcher stopping
+at its RUNNING with nothing drawn in 29 of 30. A slow load's picture is
+shown at the hold (504 and 505 ms in). Diatom's thread 0.10 to 0.16 ms of
+CPU a frame at 640 x 480 and 0.24 to 0.29 ms at 1024 x 768. On the Pixel 2
+(rc.7) the launcher took 170 to 340 ms to draw it and Diatom's thread about
+6 ms of CPU a frame.
+
+Host shots: `loadstate-start-unpack`, `loadstate-start-load` and
+`loadstate-start-restore` (`--loadstate start --loadstate-stage STAGE`, the
+bar at `--loadstate-fill` or sweeping at `--shot-at`), and
+`loadstate-resume-continue`, `-load` and `-reset` (`--loadstate KIND`),
+each failing where a line is short of its contrast. Diatom's
+`check-loadpic` holds the file and its frames, and `check-loading` the
+request, the frames, a resume's, and that a fast start does no picture
+work past its request (counted from Diatom's log, not timed);
+`check-resident` that an ERROR after a LOADING stops the drawing as a
+RUNNING does; `check-loadstate` the launcher and Diatom together in desk
+mode, as the Pixel 2 and the Brick: a 2 s start, a 1.5 s Reset, and a fast
+start whose drawing stops at its RUNNING or never begins, nothing
+written or shown.

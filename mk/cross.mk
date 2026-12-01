@@ -15,11 +15,13 @@ I18N_TABLES := src/i18n_tables.c
 include config/device/$(DEVICE).mk
 MCPU := -mcpu=$(ZYDEV_MCPU)
 # and its profile (src/device/profile.h), the one the build is for
-SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) src/device/$(ZYDEV_BACKEND).c src/device/$(DEVICE)_profile.c \
-       $(wildcard src/device/$(ZYDEV_BACKEND)_hw.c) \
-       src/device/td_model.c $(wildcard src/device/$(DEVICE)_model.c) \
-       src/device/pixel2_coreopts.c \
-       $(filter-out src/device/pixel2_coreopts.c,$(wildcard src/device/$(ZYDEV_BACKEND)_coreopts.c))
+# The profile with what it names: its 3D drawing and the core options
+# measured on it. Plain data, no SDL: portkeys links the same (below)
+PROFILE_SRC := src/device/$(DEVICE)_profile.c src/device/td_model.c $(wildcard src/device/$(DEVICE)_model.c) \
+               src/device/pixel2_coreopts.c \
+               $(filter-out src/device/pixel2_coreopts.c,$(wildcard src/device/$(ZYDEV_BACKEND)_coreopts.c))
+SRC := $(I18N_TABLES) $(filter-out $(I18N_TABLES),$(wildcard src/*.c)) $(wildcard src/ds/*.c) src/device/$(ZYDEV_BACKEND).c \
+       $(wildcard src/device/$(ZYDEV_BACKEND)_hw.c) $(PROFILE_SRC)
 CC ?= aarch64-linux-gnu-gcc
 
 VERSION ?= 0.0
@@ -158,7 +160,7 @@ $(BUILD)/p2d: $(P2D_SRC) $(wildcard src/p2d/*.h) src/httpd.h src/captive.h src/p
 # Registers a do-nothing media player with BlueZ so a headset's absolute
 # volume is not dropped, and hands a headset's keys to MP4; see the file.
 # Linked against SYSROOT's libdbus, whose arch header lives under lib.
-# The Pixel 2's volume keys while a port runs, ZyperOS and Diatom being
+# The handheld's volume keys while a port runs, ZyperOS and Diatom being
 # stopped then, and the volume bar over the port (tools/portkeys.c, started by
 # launch.sh). The launcher's key repeat and level rules (tools/pkkeys.c), and its bar, its theme rule
 # (src/theme.c, for Auto's hours) and the theme file the bar falls back on,
@@ -191,9 +193,13 @@ PORTKEYS_SRC := tools/portkeys.c tools/pkkeys.c tools/pkset.c src/audioout.c src
                 tools/pkhot.c diatom/src/chord.c tools/pkkbd.c src/idle.c src/p8draw.c src/dmodefit.c \
                 src/p8fx.c src/p8fx_step.c tools/pkover.c src/hud.c src/hudmenu.c src/status.c tools/pkshot.c \
                 tools/pkvpad.c tools/pkfeel.c tools/pkshutter.c src/uisound.c src/pcm_out.c src/menukeys.c \
-                src/hotkeys.c
+                src/hotkeys.c src/thermal.c tools/pkdev.c tools/pkdev_$(ZYDEV_BACKEND).c $(PROFILE_SRC)
+# The handheld it is for: its profile (its table of codes, its thermal
+# zones, its battery's empty voltage) and how its hardware is driven,
+# tools/pkdev_<backend>.c with its levels header (tools/pkdev.h)
 $(BUILD)/portkeys: $(PORTKEYS_SRC) tools/pkkeys.h src/keyrepeat.h tools/pkset.h src/osdbar.h src/theme.h src/themefile.h \
-                   src/clock.h src/design.h src/look.h src/audioout.h src/device/pixel2_levels.h src/sidelights.h \
+                   src/clock.h src/design.h src/look.h src/audioout.h $(wildcard src/device/$(ZYDEV_BACKEND)_levels.h) \
+                   tools/pkdev.h src/thermal.h src/device/profile.h src/device/devinput.h src/sidelights.h \
                    src/heat.h src/portmenu.h src/powerhold.h tools/pkssh.h src/sshlink.h src/rmtree.h src/mdns.h \
                    src/panelgamma.h src/boost.h src/eqdsp.h src/battempty.h src/status.h tools/pkhot.h \
                    diatom/src/chord.h tools/pkkbd.h src/idle.h src/p8draw.h src/dmodefit.h src/p8fx.h \
@@ -202,10 +208,10 @@ $(BUILD)/portkeys: $(PORTKEYS_SRC) tools/pkkeys.h src/keyrepeat.h tools/pkset.h 
                    src/fileio.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -Isrc -Idiatom/src -Idiatom/include -I$(SYSROOT)/usr/include \
-	      $(LDFLAGS) -o $@ $(PORTKEYS_SRC) -lsqlite3 -lz -lasound -lpthread -lm
+	      -DZYPEROS_PROFILE=device_profile_$(DEVICE) $(LDFLAGS) -o $@ $(PORTKEYS_SRC) -lsqlite3 -lz -lasound -lpthread -lm
 
 # Your PICO-8's Shader and Border (src/p8fx.h, DESIGN.md 11.55): a library
-# pico8_64 loads before the system's SDL2 (LD_PRELOAD, sd/pixel2/PICO-8.sh),
+# pico8_64 loads before the system's SDL2 (LD_PRELOAD, sd/zyperos/PICO-8.sh),
 # which draws PICO-8's screen through Diatom's own shaders
 # (diatom/port/gles_shaders.h) with the Border under it (Diatom's blur and its
 # picture file, diatom/src/border.c), the shaders by Diatom's names for them
@@ -222,10 +228,15 @@ $(BUILD)/p8fx.so: $(P8FX_SRC) src/p8fx.h src/strength.h src/i18n_ids.h diatom/po
 	      $(LDFLAGS) -o $@ $(P8FX_SRC) -ldl
 
 # MENU+START held a second, back to the home from anything (tools/zyhome.c),
-# run by launch.sh beside everything
-$(BUILD)/zyhome: tools/zyhome.c tools/zychord.h src/ctl.c src/ctl.h
+# run by launch.sh beside everything. Its MENU and START are the device's,
+# from its input table (src/device/<id>_input.h, its value <ID>_INPUT)
+ZYHOME_INPUT := $(shell echo $(DEVICE) | tr a-z A-Z)_INPUT
+$(BUILD)/zyhome: tools/zyhome.c tools/zychord.h src/ctl.c src/ctl.h \
+                 src/device/$(DEVICE)_input.h src/device/devinput.h src/device/evcode.h
 	mkdir -p $(BUILD)
-	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -Isrc $(LDFLAGS) -o $@ tools/zyhome.c src/ctl.c
+	$(CC) -O2 $(MCPU) -Wall -Wextra -std=gnu11 -Isrc \
+	      -DZYHOME_INPUT_H='"device/$(DEVICE)_input.h"' -DZYHOME_INPUT=$(ZYHOME_INPUT) \
+	      $(LDFLAGS) -o $@ tools/zyhome.c src/ctl.c
 
 # The Smart Pro's two serial halves as one gamepad (tools/sppad.c), which
 # the system's start script runs before ZyperOS (plastron's package/zyperos)
@@ -247,7 +258,7 @@ $(BUILD)/btplayer: tools/btplayer.c
 # player leaves the screen. The version is the launcher's, for its User-Agent.
 # No format-truncation warnings: every path is bounded well inside PATH_MAX
 # (update/main.c, main), which GCC cannot see through snprintf.
-UPDATE_SRC := update/main.c update/manifest.c update/status.c update/slots.c
+UPDATE_SRC := update/main.c update/manifest.c update/status.c update/slots.c update/channel.c
 $(BUILD)/zyperos-update: $(UPDATE_SRC) update/update.h
 	mkdir -p $(BUILD)
 	$(CC) -O2 $(MCPU) -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -std=gnu11 -D_GNU_SOURCE \

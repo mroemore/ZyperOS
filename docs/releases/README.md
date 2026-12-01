@@ -31,7 +31,8 @@ and once for the release:
 The installer has ZyperOS's version and downloads the newest published
 release's image, checked against its `SHA256SUMS`. A draft or a pre-release
 (a version with a hyphen, `0.2.0-beta.1`) is never offered, but to a test
-kit's own installer (Test kits, below).
+kit's own installer (Test kits, below), and a test card to none (Test cards,
+below).
 
 ## The devices
 
@@ -52,7 +53,7 @@ check-release-devices` checks both). From the list:
   (`ZyperOS-v<version>-<id>.img.xz`) for, and zyperos.com's download page has
   a card image button for each; a device with no image there is not offered.
 - The Pages workflow counts every listed device's image downloads for the
-  README's badge.
+  README's badge, every hour, a test card's left out.
 
 The TrimUI Brick is not listed yet: its test kits have to pass first.
 
@@ -131,8 +132,9 @@ out, as it does Install and Thanks.
 
 A test kit is how a device is tested before it joins `config/devices`: a
 GitHub **pre-release** with a version like `1.0.6-kit.2`, for the devices
-it names. GitHub never makes a pre-release the latest, so System Update,
-zyperos.com and every installer pass it by; the kit's own installer
+it names. GitHub never makes a pre-release the latest, so System Update
+(its Test channel takes release candidates only), zyperos.com and every
+installer pass it by; the kit's own installer
 (version `1.0.6-kit.2`) offers that kit and nothing else, and updates
 itself to the next release once there is one.
 
@@ -141,7 +143,7 @@ itself to the next release once there is one.
    changes, and the branch is never merged: the tag keeps it.
 2. `make release KIT=brick` (`tools/release.sh --kit brick`) builds those
    devices' images from it as step 3 does, into `out/release/v<version>/`,
-   with no System Update files: System Update only reads the latest.
+   with no System Update files: no channel of System Update offers a kit.
 3. `tools/release.sh --kit brick --publish-built` publishes those files,
    also after a change to only the notes, the installer, the workflows or
    the docs, none of which goes into the image; or `make release KIT=brick
@@ -153,6 +155,112 @@ itself to the next release once there is one.
    `.rpm` (Tauri CLI 2.12 hands the version to the rpm crate as it is, and
    RPM versions can't have a hyphen), and checks that the draft has an image
    of at least one device.
+
+## Release candidates
+
+A release candidate is the version testers try before a release: a GitHub
+**pre-release** tagged `v<version>-rc.<n>` (`1.1.1-rc.8`), for every device
+in `config/devices`. GitHub never makes it the latest, so Stable's System
+Update, zyperos.com and a release's installer pass it by. System Update's
+**Test** channel offers it (docs/updates.md, "Channels"), so each candidate
+carries System Update's packs and signed lists as a release does: a
+candidate without them is passed by, as every one put up by hand before
+`--rc` was (images, sources and `SHA256SUMS` only).
+
+1. On a branch of its own off main: `tools/set-version.sh 1.1.1-rc.8`, and
+   its notes in `docs/releases/v1.1.1-rc.8.md`, committed on that branch
+   (until now a candidate's notes were only on its GitHub page). Their
+   "## What's new" points are the update lists' What's New on the device
+   (`tools/update-pack.py --notes`; with no such heading, every point of the
+   file, Which file's included), so put the changes there. Nothing else
+   changes, and the branch is never merged: the tag keeps it.
+2. `make release RC=1` (`tools/release.sh --rc`) builds every listed
+   device's image, packs and lists from it as step 3 does, into
+   `out/release/v<version>/`, signed with the System Update key, and no QEMU
+   image (fetch reads the latest). Try those files on the devices: File
+   Transfer's "Update ZyperOS" takes the packs and lists from the computer.
+3. `tools/release.sh --rc --publish-built` publishes those files as they
+   are, also after a change to only the installer, the workflows, this
+   script or the docs other than its notes (which are in its lists: a change
+   to them builds again); or `make release RC=1 PUBLISH=1` builds them again
+   first. Both refuse a version that is not `<a.b.c>-rc.<n>`, and a commit
+   that changes more than the version and the notes from main; neither needs
+   `Tested on` lines (the candidate is the test) or posts in #releases (its
+   testers get it in the devices' channels). The draft is a pre-release; the
+   tag starts the Release workflow, which builds its installer as for a kit
+   (no `.rpm`, its version has a hyphen) and publishes it.
+4. A version like `1.1.1-rc.8` is refused by a plain `tools/release.sh`
+   and by `--kit`: only `--rc` makes one.
+
+A test card (`tools/test-card.sh`, a tag `test/v<version>`) is never a
+release candidate: the Test channel takes only tags `v<a.b.c>-rc.<n>`.
+
+## Test cards
+
+A test card is one card image made to try a change on one device before it
+goes into a release: a fix for a tester's R36S, a memory test for a Pixel 2.
+Each card is a GitHub **pre-release** of its own, named by its version, and
+a release's, a release candidate's or a kit's page carries only its own
+files, never a card's. (1.1.1-rc.1's page had R36S test.7 and the Smart Pro's
+pad cards on it, which read as "it's rc7, but under rc1".)
+
+- **Version:** `<x.y.z>-<words>`, like `1.1.1-r36s-test.7`,
+  `1.1.1-memtest.2` or `1.1.1-smartpro-pads.4`: never a release's, a release
+  candidate's (`-rc.N`) or a kit's (`-kit.N`). A new card is a new version.
+- **Tag:** `test/v<version>` (`test/v1.1.1-memtest.2`), at the exact commit
+  the card was built from, which is on the branch `test/<version>` on GitHub.
+  The branch is pushed from that commit when it isn't there yet: a new
+  branch, never a force push, never main. Never `v<version>`: a pushed tag
+  runs the Release workflow (tags `v[0-9]*`) as the tagged commit has it,
+  and a card's commit is often older than any rule in that workflow could
+  be, so a card's tag must never match its trigger. The tag is not the
+  branch's name either (`test/v1.1.1-memtest.2`, `test/1.1.1-memtest.2`), so
+  neither name is ambiguous to git.
+- **Title:** `ZyperOS <version> (test card for <device>)`, the device as its
+  `src/device/<id>_profile.c` names it.
+- **Files:** the image, `ZyperOS-v<version>-<id>.img.xz`, and a `SHA256SUMS`.
+- **Notes:** a first line that it is a test card for that device, not a
+  release, then the notes file's `## What changed` (a list), `## What to
+  test` and `## How to write it`, which says ZyperOS Installer and Image file
+  (for an R36S, also to pick its board on the installer's page), and last the
+  commit, its branch and the image's checksum.
+
+`tools/test-card.sh` does all of it in one step:
+
+```
+tools/test-card.sh [--dry-run] [--worktree DIR] [--commit REV] [--version V] IMAGE DEVICE NOTES
+```
+
+for example, in the worktree the card was built in:
+
+```
+tools/test-card.sh --dry-run ~/Documents/ZyperOS/images/ZyperOS-v1.1.1-r36s-test.7-r36s.img.xz r36s notes.md
+```
+
+It checks the image (`xz -t`, and its `.sha256` or the `SHA256SUMS` beside
+it), the version, the tag (`git check-ref-format`, and no release trigger),
+the notes and the commit (the worktree's HEAD, with no
+changes not committed, or `--commit`), and stops when the tag or the release
+is there already. Then it pushes the branch if needed, makes the pre-release
+with `gh release create --prerelease --latest=false`, reads the files' sizes
+back from GitHub and prints the release's address. `--dry-run` does the
+checks and prints what it would do, changing nothing; `--version` names the
+version of an image whose name doesn't say it, and the image goes up under
+its release name. `make check-test-card` runs it against a git remote in a
+temporary folder and a stand-in `gh`.
+
+No installer and no System Update offers a card. System Update and
+zyperos.com read `releases/latest`, which GitHub never makes a pre-release
+(and the card is made with `--latest=false`, and has no update files). A
+release's installer takes only a published release with no hyphen in its
+version. A release candidate's or a kit's installer reads its own tag
+(`v1.1.1-rc.7`) and nothing else, so a card beside it changes nothing for it.
+The card's tag starts no workflow: the script refuses a tag that `v[0-9]*`
+or the tag patterns in the commit's own `release.yml` would take. Its
+release does start the Pages workflow on a commit from before #555, whose
+`pages.yml` still runs at each release: that run fails at the github-pages
+environment, which deploys from main alone, and changes nothing. The
+downloads badge leaves a card's image out.
 
 Why the image is built on the Mac and the installer on GitHub: the image's
 inputs are on the Mac (the cores in `vendor/`, part fetched by

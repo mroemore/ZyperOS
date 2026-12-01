@@ -161,8 +161,8 @@ static void smartpro(void)
 	ck(td_part_of(m, TD_START)->x > td_part_of(m, TD_SELECT)->x && td_part_of(m, TD_SELECT)->x > 60.0f,
 	   "smartpro: SELECT then START at the right end's foot");
 	ck(l1 && l2 && r1 && r2 && pw && vd && vu && l1->x < pw->x && pw->x < vd->x && vd->x < vu->x &&
-	   vu->x < r1->x && l2->z > l1->z && r2->z > r1->z,
-	   "smartpro: L, POWER, VOL-, VOL+, R along the top, L2 and R2 standing higher");
+	   vu->x < r1->x && l2->z == l1->z && r2->z == r1->z,
+	   "smartpro: L, POWER, VOL-, VOL+, R along the top, L2 and R2 as high as L and R");
 	ck(!td_part_of(m, TD_F1) && !td_part_of(m, TD_F2), "smartpro: no F1, F2");
 	ck(m->top.pitch == TD_PITCH_DEG && m->front.pitch == 0.0f && m->tab.pitch == 0.0f,
 	   "smartpro: tilted back for the top edge's keys, level otherwise");

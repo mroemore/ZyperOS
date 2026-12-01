@@ -199,7 +199,8 @@ Diatom's.
                    our U-Boot (GPL-2.0+) and TF-A's BL31 (BSD-3-Clause),
                    both built from source.
 
-  buildroot/package/splash/frames.bin, frames-brick.bin
+  buildroot/package/splash/frames.bin, frames-brick.bin,
+  frames-brick-light.bin
                    ZyperOS's boot animation, Zyper, from ZyperOS's
                    tools/genboot.py. GPL-3.0-or-later.
 ```

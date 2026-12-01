@@ -15,7 +15,7 @@
 # off the focused card, the title's capitals clear of the clock and the
 # marks, a panel's top 8 under the row) and exits 3 with a "CORNER:" line
 # when one is not. So this shoots the widest corner, "00:00" in 24-hour with all three
-# marks, on the screens that come nearest: the systems row and a long title
+# marks and a phone's link, on the screens that come nearest: the systems row and a long title
 # sliding under it on the horizontal row, the ZyperOS menu with its first row and
 # its last selected, a Nintendo DS game's ten-row menu over a paused game both
 # ways, and the achievement list over the shelf and over a paused game (as
@@ -59,7 +59,9 @@ run() {
 	ZYPEROS_FONT=res/fonts/menu.ttf "$BIN" "$@"
 }
 
-WIDEST="00:00 24h wifi=3 bt phones=on batt=100 chg"
+# Wider than any handheld's: the Brick's rune and the Pixel 2's link mark
+# (a phone's USB tethering) together
+WIDEST="00:00 24h wifi=3 bt phones=on tether=on batt=100 chg"
 fails=0
 shot() {
 	name=$1
@@ -119,7 +121,7 @@ done
 # (STATUS_PCT_MAX) and stay clear of the card, the title and the panels. The
 # launcher says CORNER: when the text is wider than its room.
 echo "the widest Time Left clear of the card, the title and every panel, in every language"
-WIDEST_TIME="00:00 24h wifi=3 bt phones=on batt=100 chg xfer=on eta=595 icon=time"
+WIDEST_TIME="00:00 24h wifi=3 bt phones=on tether=on batt=100 chg xfer=on eta=595 icon=time"
 for lang in en zh-Hans es pt-BR fr de ja it; do
 	for screen in systems games menu-last; do
 		case $screen in
@@ -151,7 +153,7 @@ for lang in en zh-Hans es pt-BR fr de ja it; do
 	for state in "held" "full" "calc"; do
 		# shellcheck disable=SC2086
 		run --shot "$D/state-$lang-$state.png" --theme light --lang $lang \
-		    --status "00:00 24h wifi=3 bt phones=on batt=100 $state xfer=on icon=time" >"$D/one.log" 2>&1
+		    --status "00:00 24h wifi=3 bt phones=on tether=on batt=100 $state xfer=on icon=time" >"$D/one.log" 2>&1
 		st=$?
 		cat "$D/one.log" >>"$D/log"
 		if grep -q "CORNER:" "$D/one.log"; then

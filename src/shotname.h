@@ -49,7 +49,7 @@ void shot_parts(long when, int *year, int *mon, int *day, int *hour, int *min, i
 bool shot_file_name(const char *game, long when, char *out, size_t n);
 
 /* OpenBOR's own shots (DESIGN.md 11.68), which OpenBOR takes with SELECT and
- * names itself, in the folder it is started in (sd/pixel2/OpenBOR.sh:
+ * names itself, in the folder it is started in (sd/zyperos/OpenBOR.sh:
  * Saves/openbor on the card): its engine/source/utils.c's screenshot(), at
  * the pinned b8303cc (mk/build-openbor.sh), writes
  * ScreenShots/<module> - 0000.png, the module its .pak's name without the

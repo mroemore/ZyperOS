@@ -33,6 +33,7 @@
  * connect before its first frame, and the Brick sat frozen on 2026-09-18.
  */
 #include <errno.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdarg.h>
@@ -65,12 +66,23 @@ static void log_(diatom_log_level lvl, const char *fmt, ...)
 bool diatom_proto_listen(const char *path)
 {
 	struct sockaddr_un addr;
+	char tmp[sizeof addr.sun_path];
+	bool staged;
 
 	if (!path || !*path) return false;
 	if (strlen(path) >= sizeof addr.sun_path) {
 		log_(DIATOM_LOG_ERROR, "proto: socket path too long: %s", path);
 		return false;
 	}
+	/* The path is there only once a connect to it can work. bind() makes
+	 * the file and listen() makes it take connections, and a launcher or a
+	 * check that saw the file between the two had its connect refused, read
+	 * that as no Diatom, and stopped it as it started (check-diatom's
+	 * gamezone-check, 2026-11-30). So the socket is bound under a name of
+	 * its own beside the path, listens, and is renamed to the path, which
+	 * appears in one step. A path with no room for the suffix is bound in
+	 * place, as before. */
+	staged = snprintf(tmp, sizeof tmp, "%s.new", path) < (int)sizeof tmp;
 
 	/* A stale socket file outbids a live one, so remove it. Safe because a
 	 * second Diatom is not a supported configuration - the display cannot be
@@ -78,6 +90,7 @@ bool diatom_proto_listen(const char *path)
 	 * the tree since 08d33b4: git show
 	 * 08d33b4^:docs/spikes/2026-08-24-display-handoff.md). */
 	unlink(path);
+	if (staged) unlink(tmp);
 
 	g_listen = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (g_listen < 0) {
@@ -86,13 +99,15 @@ bool diatom_proto_listen(const char *path)
 	}
 	memset(&addr, 0, sizeof addr);
 	addr.sun_family = AF_UNIX;
-	snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s", staged ? tmp : path);
 
 	if (bind(g_listen, (struct sockaddr *)&addr, sizeof addr) != 0 ||
-	    listen(g_listen, 1) != 0) {
+	    listen(g_listen, 1) != 0 ||
+	    (staged && rename(tmp, path) != 0)) {
 		log_(DIATOM_LOG_ERROR, "proto: bind/listen %s: %s", path, strerror(errno));
 		close(g_listen);
 		g_listen = -1;
+		if (staged) unlink(tmp);
 		return false;
 	}
 	fcntl(g_listen, F_SETFL, O_NONBLOCK);
@@ -111,6 +126,8 @@ void diatom_proto_close(void)
 
 bool diatom_proto_active(void)     { return g_listen >= 0; }
 bool diatom_proto_connected(void)  { return g_conn   >= 0; }
+
+static pthread_mutex_t g_send_mx = PTHREAD_MUTEX_INITIALIZER;
 
 void diatom_proto_send(const char *fmt, ...)
 {
@@ -134,8 +151,12 @@ void diatom_proto_send(const char *fmt, ...)
 	/* MSG_NOSIGNAL: a launcher that died mid-write must not take Diatom with
 	 * it. The write fails, the next poll reports the hangup, and the game
 	 * keeps running - which is the whole point of a separate process. */
+	/* One line at a time whoever sends it: the frame loop's thread and the
+	 * loading picture's (loading.h) both may */
+	pthread_mutex_lock(&g_send_mx);
 	if (send(g_conn, buf, (size_t)n, MSG_NOSIGNAL) < 0 && errno != EAGAIN)
 		log_(DIATOM_LOG_WARN, "proto: send: %s", strerror(errno));
+	pthread_mutex_unlock(&g_send_mx);
 }
 
 /* The crash path. Async-signal-safe, which rules out the send above: vsnprintf
@@ -183,6 +204,7 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "FLUSH"))   out->kind = DIATOM_MSG_FLUSH;
 	else if (!strcmp(field, "SETIDLE")) out->kind = DIATOM_MSG_SETIDLE;
 	else if (!strcmp(field, "RESUME"))  out->kind = DIATOM_MSG_RESUME;
+	else if (!strcmp(field, "RESUMING")) out->kind = DIATOM_MSG_RESUMING;
 	else if (!strcmp(field, "RESET"))   out->kind = DIATOM_MSG_RESET;
 	else if (!strcmp(field, "SAVE"))    out->kind = DIATOM_MSG_SAVE;
 	else if (!strcmp(field, "LOAD"))    out->kind = DIATOM_MSG_LOAD;
@@ -284,6 +306,13 @@ static void parse_line(char *line, diatom_msg *out)
 		 * can outrun a line (cheats.h) */
 		else if (!strcmp(field, "cheats"))
 			snprintf(out->cheats, sizeof out->cheats, "%s", v);
+		/* RUN's and RESUMING's loading picture (loading.h): where the
+		 * launcher writes it when asked, how long the load may take before
+		 * it is asked for, and how long it takes to come in */
+		else if (!strcmp(field, "loading"))
+			snprintf(out->loading, sizeof out->loading, "%s", v);
+		else if (!strcmp(field, "loadhold")) out->load_hold = (int)strtol(v, NULL, 10);
+		else if (!strcmp(field, "loadin"))   out->load_in = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "console")) out->console = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "screens")) out->screens = (int)strtol(v, NULL, 10);
 		else if (!strcmp(field, "frameskip"))

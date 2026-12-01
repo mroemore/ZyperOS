@@ -19,9 +19,23 @@
  * long copy: so this touches no file after it starts (its every page locked
  * in RAM, mlockall, so not even a page of its own code is read back from the
  * card), runs at a real-time priority (SCHED_FIFO) above anything the copy
- * or a game runs, and has 50 s to spare at each pet. And never the
- * launcher's main loop: a launcher that stops is the launcher's own
- * watchdog's (ZyperOS's src/wdog.h), which restarts it cleanly first.
+ * or a game runs, and has 50 s to spare at each pet.
+ *
+ * And the launcher, where it says it is alive: ZyperOS's launcher writes a
+ * heartbeat into BEAT (a count, in RAM) while its main loop comes round or
+ * holds a long task on purpose (ZyperOS's src/wdog.h), and its launch.sh
+ * takes the file away once the launcher has ended. A launcher that stops
+ * in its loop is its own watchdog's first, which restarts the handheld at
+ * 120 s. One stuck in the kernel with every thread of it (a wait on the
+ * GPU, its way out) was nobody's: the screen stayed as it was, and the
+ * kernel's log went with the power when POWER was held. So a heartbeat
+ * unchanged for BEAT_S: the blocked tasks into the kernel's log (sysrq w),
+ * and no more petting, so the watchdog's first stage panics within
+ * WATCHDOG_S and pstore keeps the whole log for crashlog (a W). That is a
+ * record of the fault and a restart, not a cure. No file is no launcher on
+ * purpose (a port, USB Drive, a power-off, a start before the launcher's
+ * loop, a launcher from before the heartbeat): petted as before. Reading
+ * it touches no card: /run is RAM.
  *
  *   hwdog -b   from init's first sysinit line: in the background at once
  *   hwdog      from a respawn line: waits for the device while another
@@ -56,15 +70,20 @@
 
 #define DEVICE     "/dev/watchdog"
 #define KMSG       "/dev/kmsg"
+#define BEAT       "/run/zyperos-heartbeat"     /* ZyperOS's WDOG_BEAT */
+#define SYSRQ      "/proc/sysrq-trigger"
 #define WATCHDOG_S 60
 #define PET_S      10
+#define BEAT_S     150       /* past the launcher's own restart, 120 s */
 #define WAIT_S     5         /* between two tries while another hwdog has it */
 #define RT_PRIO    10
 
 static volatile sig_atomic_t g_stop;
-/* ZyperOS's tools/hwdog-check.sh: a file for the device and one for the
- * kernel's log, from the environment, in a build for it only */
-static const char *g_device = DEVICE, *g_kmsg = KMSG;
+/* ZyperOS's tools/hwdog-check.sh: a file for the device, the kernel's log,
+ * the heartbeat and sysrq, and shorter times, from the environment, in a
+ * build for it only */
+static const char *g_device = DEVICE, *g_kmsg = KMSG, *g_beat = BEAT, *g_sysrq = SYSRQ;
+static unsigned g_pet_s = PET_S, g_beat_s = BEAT_S;
 
 static void on_term(int sig)
 {
@@ -104,6 +123,61 @@ static void forever(void)
 	for (;;) pause();
 }
 
+static unsigned mono_s(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (unsigned)t.tv_sec;
+}
+
+/* The launcher's heartbeat: its file's start in `v`, or false for no file */
+static bool beat_read(char *v, size_t size)
+{
+	int fd = open(g_beat, O_RDONLY | O_CLOEXEC);
+	ssize_t n;
+
+	if (fd < 0) return false;
+	n = read(fd, v, size - 1);
+	close(fd);
+	v[n > 0 ? n : 0] = '\0';
+	return true;
+}
+
+/* Whether the launcher's heartbeat has stood still for g_beat_s, looked at
+ * once a pet. A new file, or a file again after none, starts the count. */
+static bool beat_stopped(void)
+{
+	static char last[32];
+	static bool watching, said;
+	static unsigned since;
+	char v[32];
+	unsigned now = mono_s();
+
+	if (!beat_read(v, sizeof v)) {
+		watching = false;
+		return false;
+	}
+	if (!watching || strcmp(v, last)) {
+		if (!said) say("watching the launcher's heartbeat, %s: %u s unchanged is a stuck launcher", g_beat, g_beat_s);
+		said = true;
+		watching = true;
+		snprintf(last, sizeof last, "%s", v);
+		since = now;
+		return false;
+	}
+	return now - since >= g_beat_s;
+}
+
+static void sysrq(char what)
+{
+	int fd = open(g_sysrq, O_WRONLY | O_CLOEXEC);
+
+	if (fd < 0) return;
+	if (write(fd, &what, 1) < 0) { /* the panic still comes */ }
+	close(fd);
+}
+
 int main(int argc, char **argv)
 {
 	const char *test = getenv("zytest");
@@ -116,6 +190,10 @@ int main(int argc, char **argv)
 #ifdef HWDOG_CHECK
 	if (getenv("HWDOG_DEVICE")) g_device = getenv("HWDOG_DEVICE");
 	if (getenv("HWDOG_KMSG")) g_kmsg = getenv("HWDOG_KMSG");
+	if (getenv("HWDOG_BEAT")) g_beat = getenv("HWDOG_BEAT");
+	if (getenv("HWDOG_SYSRQ")) g_sysrq = getenv("HWDOG_SYSRQ");
+	if (getenv("HWDOG_PET_S")) g_pet_s = (unsigned)atoi(getenv("HWDOG_PET_S"));
+	if (getenv("HWDOG_BEAT_S")) g_beat_s = (unsigned)atoi(getenv("HWDOG_BEAT_S"));
 #endif
 
 	if (background && test && !strncmp(test, "hang", 4)) {
@@ -159,14 +237,23 @@ int main(int argc, char **argv)
 		timeout = 0;
 		ioctl(fd, WDIOC_GETTIMEOUT, &timeout);
 	}
-	say("%s armed%s: %d s, petted every %d s", g_device, waited ? ", taken over" : "", timeout, PET_S);
+	say("%s armed%s: %d s, petted every %u s", g_device, waited ? ", taken over" : "", timeout, g_pet_s);
 	if (test && !strncmp(test, "stall", 5)) {
 		say("zytest=stall: never petted from here: the chip resets in %d s (a test)", timeout);
 		forever();
 	}
 	while (!g_stop) {
+		if (beat_stopped()) {
+			say("the launcher's heartbeat has not changed for %u s: its blocked tasks below (sysrq w), "
+			    "and %s no longer petted, so its first stage panics within %d s and pstore keeps this",
+			    g_beat_s, g_device, timeout);
+			sysrq('w');
+			/* For good: a shutdown's TERM no longer stops it, and the
+			 * respawned hwdog never gets the device */
+			forever();
+		}
 		ioctl(fd, WDIOC_KEEPALIVE, 0);
-		nap(PET_S);
+		nap(g_pet_s);
 	}
 	/* A shutdown: stopped, so its wait on the card is never cut short */
 	if (write(fd, "V", 1) != 1) say("the magic close failed (%s)", strerror(errno));

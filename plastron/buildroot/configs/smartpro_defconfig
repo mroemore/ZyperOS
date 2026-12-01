@@ -36,10 +36,15 @@ BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
 # one and sets TZ itself. The hardware clock keeps UTC, as on the Pixel 2.
 BR2_TARGET_TZ_INFO=y
 # BR2_TARGET_GENERIC_GETTY is not set
-BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_PX2_PATH)/board/brick/patches"
+# ZyperOS's patches to Buildroot's packages first, as the Pixel 2 has them
+# (board/zyperos/patches): SDL2 finding a pad of buttons alone, as the
+# Brick's is, and the keyboard PortMaster's gptokeyb makes for a port, with
+# no udev. Then the Brick's own: SDL2's pvrfb video and its GLES 2 shaders.
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_PX2_PATH)/board/zyperos/patches $(BR2_EXTERNAL_PX2_PATH)/board/brick/patches"
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_PX2_PATH)/board/brick/rootfs-overlay"
-# udhcpd for the USB link: see the fragment
-BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PX2_PATH)/board/brick/busybox.fragment"
+# udhcpd for the USB link: see the fragment; then the ports' applets (pgrep,
+# pkill...), board/zyperos/ports-busybox.fragment, the same on every board
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PX2_PATH)/board/brick/busybox.fragment $(BR2_EXTERNAL_PX2_PATH)/board/zyperos/ports-busybox.fragment"
 # A shell over the USB cable, as on the Pixel 2: dropbear, with the
 # developer's key in a development build (post-build.sh) and none in a
 # release, so nobody can log in to one. /etc/init.d/usbgadget starts it
@@ -54,6 +59,16 @@ BR2_PLASTRON_DEVICE="smartpro"
 # ZyperOS's boot animation from the moment the framebuffer exists until
 # ZyperOS's first frame (splash-fb.c, inittab's first line, /etc/init.d/splash)
 BR2_PACKAGE_SPLASH=y
+# on the framebuffer, with its own frames and pictures at its panel's
+# 1280x720, no Beard frames yet (package/splash/Config.in)
+BR2_PACKAGE_SPLASH_FB=y
+BR2_PACKAGE_SPLASH_FRAMES="smartpro/frames.bin"
+BR2_PACKAGE_SPLASH_FRAMES_LIGHT=""
+BR2_PACKAGE_SPLASH_PICTURES="smartpro"
+BR2_PACKAGE_SPLASH_SLOW="smartpro"
+# The battery and ZyperOS's Side Lights on the LEDs (package/gauge, its
+# board's /etc/default/gauge, and kernel patch 0046's frame)
+BR2_PACKAGE_GAUGE=y
 # The kernel modules (the GPU's, the gamepad's) and the two startup tools, in
 # /usr/lib/brick, where /etc/init.d/brick loads and runs them
 BR2_PACKAGE_BRICK_KMODS=y
@@ -73,6 +88,18 @@ BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
 BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 # The XR829's firmware, closed, from outside the repository (see its package)
 BR2_PACKAGE_XR829_FIRMWARE=y
+# Wi-Fi File Transfer's hotspot, NES Player 2's and the Link Cable's
+# (src/hotspot.c), as on the Pixel 2 (board/zyperos/zyperos.config): hostapd
+# makes the XR829 an access point over nl80211, busybox's udhcpd (the
+# fragment) gives the addresses. The XR829's driver has an access point:
+# its wiphy lists NL80211_IFTYPE_AP and its own mac80211 (xr829_mac) gives
+# cfg80211 start_ap, the beacons and the stations, the firmware a WSM start
+# in AP mode (wlan/ap.c). Nothing beyond WPA2-PSK on one fixed channel.
+BR2_PACKAGE_HOSTAPD=y
+BR2_PACKAGE_HOSTAPD_DRIVER_NL80211=y
+# BR2_PACKAGE_HOSTAPD_DRIVER_HOSTAP is not set
+# BR2_PACKAGE_HOSTAPD_ACS is not set
+# BR2_PACKAGE_HOSTAPD_VLAN is not set
 # curl, which ZyperOS's online features run (src/net.c: scraping,
 # RetroAchievements), over OpenSSL; ZyperOS brings its own CA bundle
 BR2_PACKAGE_LIBCURL=y

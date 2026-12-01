@@ -2,8 +2,10 @@
 # menu's row on a Game Boy or Game Boy Color game on Gambatte, the page it opens over the
 # paused game (Host and Join, waiting for the other handheld, the hosts found, linked), and the
 # notices over the game as the link is made, lost or left; the code the host shows and the
-# joiner types. Pixel 2 is the handheld's name and
-# is never translated, and never broken: a no-break space between its two words. Its keys are keyhint.txt's, its Needs Wi-Fi menu.txt's.
+# joiner types. The two can be a Pixel 2 and a Brick (1.1.1): a line for
+# either says "handheld" in this language's word, never a model. Pixel 2,
+# where a line names it, is the handheld's name and is never translated, and
+# never broken: a no-break space between its two words. Its keys are keyhint.txt's, its Needs Wi-Fi menu.txt's.
 
 [link.row]
 note = The in-game menu's row on a Game Boy or Game Boy Color game on Gambatte, the heading of the page it opens and of its notices: two handhelds linked as by the Game Boy's link cable, over Wi-Fi. A name: as Nintendo's cable, without "Game".
@@ -28,15 +30,15 @@ ja = ホスト
 it = Ospita
 
 [link.host_line]
-note = The small line on the Host tile, under link.host. Pixel 2 is the handheld's name, never translated.
-en = The other Pixel 2 joins this one.
-zh-Hans = 另一台 Pixel 2 加入这台。
-es = El otro Pixel 2 se une a este.
-pt-BR = O outro Pixel 2 entra neste.
-fr = L'autre Pixel 2 rejoint celui-ci.
-de = Der andere Pixel 2 verbindet sich mit diesem.
-ja = もう一台の Pixel 2 がこちらに参加します。
-it = L'altro Pixel 2 si unisce a questo.
+note = The small line on the Host tile, under link.host. The other one can be a Pixel 2 or a Brick (1.1.1), so a handheld, never a model.
+en = The other handheld joins this one.
+zh-Hans = 另一台掌机加入这台。
+es = La otra consola se une a esta.
+pt-BR = O outro portátil entra neste.
+fr = L'autre console rejoint celle-ci.
+de = Der andere Handheld verbindet sich mit diesem.
+ja = もう一台の本体がこちらに参加します。
+it = L'altra console si unisce a questa.
 
 [link.join]
 note = A tile on the Link Cable page: this handheld finds the other one, which hosts, and joins it. One word, a tile's name.
@@ -51,36 +53,36 @@ it = Unisciti
 
 [link.join_line]
 note = The small line on the Join tile, under link.join.
-en = Find a Pixel 2 that hosts.
-zh-Hans = 寻找正在主持的 Pixel 2。
-es = Busca un Pixel 2 anfitrión.
-pt-BR = Encontre um Pixel 2 hospedando.
-fr = Trouvez un Pixel 2 qui héberge.
-de = Einen hostenden Pixel 2 finden.
-ja = ホストしている Pixel 2 を探します。
-it = Trova un Pixel 2 che ospita.
+en = Find a handheld that hosts.
+zh-Hans = 寻找正在主持的掌机。
+es = Busca una consola anfitriona.
+pt-BR = Encontre um portátil hospedando.
+fr = Trouvez une console qui héberge.
+de = Einen hostenden Handheld finden.
+ja = ホストしている本体を探します。
+it = Trova una console che ospita.
 
 [link.adapters]
-note = The line under the Host and Join tiles: the link is over Wi-Fi, and the Pixel 2 has Wi-Fi only through a USB Wi-Fi adapter, so both need one.
-en = Each handheld needs a Wi-Fi adapter in.
-zh-Hans = 两台掌机都需要插入 Wi-Fi 适配器。
-es = Cada consola necesita un adaptador Wi-Fi conectado.
-pt-BR = Cada portátil precisa de um adaptador Wi-Fi conectado.
-fr = Chaque console doit avoir un adaptateur Wi-Fi branché.
-de = Jeder Handheld braucht einen eingesteckten WLAN-Adapter.
-ja = どちらの本体にも Wi-Fi アダプターが必要です。
-it = Ogni console deve avere un adattatore Wi-Fi inserito.
+note = The line under the Host and Join tiles: the link is over Wi-Fi, which a Brick has built in and a Pixel 2 has only through a USB Wi-Fi adapter. Pixel 2 is the handheld's name, never translated, with a no-break space. Two lines at most under the tiles.
+en = Each needs Wi-Fi. A Pixel 2 needs a Wi-Fi adapter in.
+zh-Hans = 两台都需要 Wi-Fi。Pixel 2 需要插入 Wi-Fi 适配器。
+es = Cada una necesita Wi-Fi. Un Pixel 2 necesita un adaptador Wi-Fi conectado.
+pt-BR = Cada um precisa de Wi-Fi. Um Pixel 2 precisa de um adaptador Wi-Fi conectado.
+fr = Chacune a besoin du Wi-Fi. Un Pixel 2 doit avoir un adaptateur Wi-Fi branché.
+de = Jeder braucht WLAN. Ein Pixel 2 braucht einen eingesteckten WLAN-Adapter.
+ja = どちらも Wi-Fi が必要です。Pixel 2 には Wi-Fi アダプターが必要です。
+it = Ognuna ha bisogno del Wi-Fi. Un Pixel 2 deve avere un adattatore Wi-Fi inserito.
 
 [link.waiting]
 note = The large line of the page while this handheld hosts and the other has not joined yet. No full stop: a heading-like line.
-en = Waiting for the other Pixel 2
-zh-Hans = 正在等待另一台 Pixel 2
-es = Esperando al otro Pixel 2
-pt-BR = Aguardando o outro Pixel 2
-fr = En attente de l'autre Pixel 2
-de = Warte auf den anderen Pixel 2
-ja = もう一台の Pixel 2 を待っています
-it = In attesa dell'altro Pixel 2
+en = Waiting for the other handheld
+zh-Hans = 正在等待另一台掌机
+es = Esperando a la otra consola
+pt-BR = Aguardando o outro portátil
+fr = En attente de l'autre console
+de = Warte auf den anderen Handheld
+ja = もう一台の本体を待っています
+it = In attesa dell'altra console
 
 [link.this_one]
 note = Under link.waiting: this handheld's name as the other one lists it, %s "Pixel 2 7F2A".
@@ -117,14 +119,14 @@ it = Avvio della rete
 
 [link.looking]
 note = The large line of the Join page while no host is found yet. No full stop.
-en = Looking for a Pixel 2 that hosts
-zh-Hans = 正在寻找主持的 Pixel 2
-es = Buscando un Pixel 2 anfitrión
-pt-BR = Procurando um Pixel 2 hospedando
-fr = Recherche d'un Pixel 2 qui héberge
-de = Suche einen hostenden Pixel 2
-ja = ホストしている Pixel 2 を探しています
-it = Ricerca di un Pixel 2 che ospita
+en = Looking for a handheld that hosts
+zh-Hans = 正在寻找主持的掌机
+es = Buscando una consola anfitriona
+pt-BR = Procurando um portátil hospedando
+fr = Recherche d'une console qui héberge
+de = Suche einen hostenden Handheld
+ja = ホストしている本体を探しています
+it = Ricerca di una console che ospita
 
 [link.then_host]
 note = Under link.looking: what to do on the other handheld first. Link Cable and Host are link.row and link.host as they read in this language.
@@ -139,14 +141,14 @@ it = Sull'altro: Cavo Link, poi Ospita.
 
 [link.pick]
 note = The large line of the Join page once hosts are found, over the list of them. No full stop.
-en = Choose the Pixel 2 to join
-zh-Hans = 选择要加入的 Pixel 2
-es = Elige el Pixel 2 al que unirte
-pt-BR = Escolha o Pixel 2 para entrar
-fr = Choisissez le Pixel 2 à rejoindre
-de = Wähle den Pixel 2 zum Beitreten
-ja = 参加する Pixel 2 を選んでください
-it = Scegli il Pixel 2 a cui unirti
+en = Choose the handheld to join
+zh-Hans = 选择要加入的掌机
+es = Elige la consola a la que unirte
+pt-BR = Escolha o portátil para entrar
+fr = Choisissez la console à rejoindre
+de = Wähle den Handheld zum Beitreten
+ja = 参加する本体を選んでください
+it = Scegli la console a cui unirti
 
 [link.joining]
 note = The large line while this handheld joins the host's network and says hello, %s its name "Pixel 2 7F2A". No full stop.
@@ -260,36 +262,36 @@ it = L'adattatore Wi-Fi non si è avviato. Riprova.
 
 [link.fail_join]
 note = Under the tiles when this handheld could not join the host's network: most likely the code was typed wrong.
-en = Could not join that Pixel 2. Check the code and try again.
-zh-Hans = 无法加入那台 Pixel 2。请检查代码后重试。
-es = No se pudo unir a ese Pixel 2. Revisa el código e inténtalo de nuevo.
-pt-BR = Não foi possível entrar nesse Pixel 2. Confira o código e tente de novo.
-fr = Impossible de rejoindre ce Pixel 2. Vérifiez le code et réessayez.
-de = Beitritt zu diesem Pixel 2 fehlgeschlagen. Prüfe den Code und versuche es erneut.
-ja = その Pixel 2 に参加できませんでした。コードを確認して、もう一度お試しください。
-it = Impossibile unirsi a quel Pixel 2. Controlla il codice e riprova.
+en = Could not join that handheld. Check the code and try again.
+zh-Hans = 无法加入那台掌机。请检查代码后重试。
+es = No se pudo unir a esa consola. Revisa el código e inténtalo de nuevo.
+pt-BR = Não foi possível entrar nesse portátil. Confira o código e tente de novo.
+fr = Impossible de rejoindre cette console. Vérifiez le code et réessayez.
+de = Beitritt zu diesem Handheld fehlgeschlagen. Prüfe den Code und versuche es erneut.
+ja = その本体に参加できませんでした。コードを確認して、もう一度お試しください。
+it = Impossibile unirsi a quella console. Controlla il codice e riprova.
 
 [link.fail_answer]
 note = Under the tiles when this handheld joined the host's network and the host did not answer (its Link Cable page closed, or its game is not on Gambatte). Two lines at most under the tiles.
-en = That Pixel 2 did not answer. Keep its page open and try again.
-zh-Hans = 那台 Pixel 2 没有回应。请让它的页面保持打开，然后重试。
-es = Ese Pixel 2 no respondió. Deja su página abierta e inténtalo de nuevo.
-pt-BR = Esse Pixel 2 não respondeu. Deixe a página dele aberta e tente de novo.
-fr = Ce Pixel 2 n'a pas répondu. Laissez sa page ouverte et réessayez.
-de = Dieser Pixel 2 antwortet nicht. Lass seine Seite offen und versuche es erneut.
-ja = その Pixel 2 が応答しません。画面を開いたまま、もう一度お試しください。
-it = Quel Pixel 2 non ha risposto. Lascia aperta la sua pagina e riprova.
+en = That handheld did not answer. Keep its page open and try again.
+zh-Hans = 那台掌机没有回应。请让它的页面保持打开，然后重试。
+es = Esa consola no respondió. Deja su página abierta e inténtalo de nuevo.
+pt-BR = Esse portátil não respondeu. Deixe a página dele aberta e tente de novo.
+fr = Cette console n'a pas répondu. Laissez sa page ouverte et réessayez.
+de = Dieser Handheld antwortet nicht. Lass seine Seite offen und versuche es erneut.
+ja = その本体が応答しません。画面を開いたまま、もう一度お試しください。
+it = Quella console non ha risposto. Lascia aperta la sua pagina e riprova.
 
 [link.fail_busy]
 note = Under the tiles when the host is already linked with a third handheld.
-en = That Pixel 2 is linked with another one.
-zh-Hans = 那台 Pixel 2 已与另一台联机。
-es = Ese Pixel 2 ya está enlazado con otro.
-pt-BR = Esse Pixel 2 já está conectado a outro.
-fr = Ce Pixel 2 est déjà relié à un autre.
-de = Dieser Pixel 2 ist schon mit einem anderen verbunden.
-ja = その Pixel 2 はほかの本体と通信中です。
-it = Quel Pixel 2 è già collegato a un altro.
+en = That handheld is linked with another one.
+zh-Hans = 那台掌机已与另一台联机。
+es = Esa consola ya está enlazada con otra.
+pt-BR = Esse portátil já está conectado a outro.
+fr = Cette console est déjà reliée à une autre.
+de = Dieser Handheld ist schon mit einem anderen verbunden.
+ja = その本体はほかの本体と通信中です。
+it = Quella console è già collegata a un'altra.
 
 [link.fail_game]
 note = Under the tiles when the game would not take the link's settings (the emulator refused them).
@@ -326,25 +328,36 @@ it = Codice mostrato su %s
 
 [link.fail_code]
 note = Under the tiles when what was typed for the code is not four digits.
-en = A code is four digits, as the other Pixel 2 shows it.
-zh-Hans = 代码是 4 位数字，与另一台 Pixel 2 上显示的一致。
-es = Un código tiene cuatro dígitos, como lo muestra el otro Pixel 2.
-pt-BR = O código tem quatro dígitos, como o outro Pixel 2 mostra.
-fr = Un code compte quatre chiffres, comme l'affiche l'autre Pixel 2.
-de = Ein Code hat vier Ziffern, wie der andere Pixel 2 ihn zeigt.
-ja = コードは 4 桁の数字で、もう一台の Pixel 2 に表示されています。
-it = Un codice ha quattro cifre, come lo mostra l'altro Pixel 2.
+en = A code is four digits, as the other handheld shows it.
+zh-Hans = 代码是 4 位数字，与另一台掌机上显示的一致。
+es = Un código tiene cuatro dígitos, como lo muestra la otra consola.
+pt-BR = O código tem quatro dígitos, como o outro portátil mostra.
+fr = Un code compte quatre chiffres, comme l'affiche l'autre console.
+de = Ein Code hat vier Ziffern, wie der andere Handheld ihn zeigt.
+ja = コードは 4 桁の数字で、もう一台の本体に表示されています。
+it = Un codice ha quattro cifre, come lo mostra l'altra console.
 
 [link.cable_line]
-note = Under the Host and Join tiles when another device is on the USB-C cable: the link goes over the cable, with no code, and the one that chooses Join powers the other.
-en = On the USB-C cable: no code. Join gives the other one power.
-zh-Hans = 通过 USB-C 线连接：无需代码。加入的一方为另一台供电。
-es = Por el cable USB-C: sin código. Unirse le da energía al otro.
-pt-BR = Pelo cabo USB-C: sem código. Quem entra alimenta o outro.
-fr = Par le câble USB-C : pas de code. Rejoindre alimente l'autre.
-de = Über das USB-C-Kabel: kein Code. Beitreten versorgt den anderen mit Strom.
-ja = USB-C ケーブルで接続：コード不要。参加する側がもう一台に給電します。
-it = Con il cavo USB-C: nessun codice. Chi si unisce alimenta l'altro.
+note = Under the Host and Join tiles on the end of the USB-C cable that gives the power (the other one sees nothing on its port until it is fed): the link goes over the cable, with no code, and this one must choose Join before the other one can choose Host. Join and Host are link.join and link.host as they read in this language.
+en = On the USB-C cable: no code. Join here first, then Host on the other.
+zh-Hans = 通过 USB-C 线连接：无需代码。先在这里加入，再在另一台上主持。
+es = Por el cable USB-C: sin código. Primero Unirse aquí, luego Anfitrión en el otro.
+pt-BR = Pelo cabo USB-C: sem código. Primeiro Entrar aqui, depois Hospedar no outro.
+fr = Par le câble USB-C : pas de code. D'abord Rejoindre ici, puis Héberger sur l'autre.
+de = Über das USB-C-Kabel: kein Code. Erst hier Beitreten, dann auf dem anderen Hosten.
+ja = USB-C ケーブルで接続：コード不要。先にこちらで参加し、次にもう一台でホストします。
+it = Con il cavo USB-C: nessun codice. Prima Unisciti qui, poi Ospita sull'altro.
+
+[link.cable_line_host]
+note = Under the Host and Join tiles on the end of the USB-C cable that the other one powers (it chose Join): the link goes over the cable, with no code, and this one hosts. Host is link.host as it reads in this language.
+en = On the USB-C cable: no code. Choose Host here.
+zh-Hans = 通过 USB-C 线连接：无需代码。请在这里选择主持。
+es = Por el cable USB-C: sin código. Elige Anfitrión aquí.
+pt-BR = Pelo cabo USB-C: sem código. Escolha Hospedar aqui.
+fr = Par le câble USB-C : pas de code. Choisissez Héberger ici.
+de = Über das USB-C-Kabel: kein Code. Hier Hosten wählen.
+ja = USB-C ケーブルで接続：コード不要。こちらでホストを選んでください。
+it = Con il cavo USB-C: nessun codice. Scegli Ospita qui.
 
 [link.then_join_cable]
 note = Under link.this_one while this handheld hosts on the USB-C cable (no code): what to do on the other. Link Cable and Join are link.row and link.join as they read in this language.
@@ -380,15 +393,26 @@ ja = 通信中は、この本体がもう一台に給電します。
 it = Questo alimenta l'altro finché sono collegati.
 
 [link.fail_cable]
-note = Under the tiles when the link over the USB-C cable did not come: the other one was not on Host, or both chose Join, or it is no Pixel 2. Two lines at most.
-en = No link on the cable. Choose Host on the other Pixel 2, then Join here.
-zh-Hans = 线缆上没有连接。请先在另一台 Pixel 2 上选择主持，再在这里加入。
-es = No hay enlace por el cable. Elige Anfitrión en el otro Pixel 2 y luego Unirse aquí.
-pt-BR = Sem conexão pelo cabo. Escolha Hospedar no outro Pixel 2 e depois Entrar aqui.
-fr = Aucune liaison par le câble. Choisissez Héberger sur l'autre Pixel 2, puis Rejoindre ici.
-de = Keine Verbindung per Kabel. Erst Hosten auf dem anderen Pixel 2, dann hier Beitreten.
-ja = ケーブルで通信できません。もう一台の Pixel 2 でホストを選び、こちらで参加してください。
-it = Nessun collegamento sul cavo. Scegli Ospita sull'altro Pixel 2, poi Unisciti qui.
+note = Under the tiles when the link over the USB-C cable did not come, on the end that the other one powers (or with nothing seen on the port): the other one must choose Join first, then this one Host. Join and Host are link.join and link.host as they read in this language. Two lines at most.
+en = No link on the cable. Choose Join on the other Pixel 2, then Host here.
+zh-Hans = 线缆上没有连接。请先在另一台 Pixel 2 上选择加入，再在这里主持。
+es = No hay enlace por el cable. Elige Unirse en el otro Pixel 2 y luego Anfitrión aquí.
+pt-BR = Sem conexão pelo cabo. Escolha Entrar no outro Pixel 2 e depois Hospedar aqui.
+fr = Aucune liaison par le câble. Choisissez Rejoindre sur l'autre Pixel 2, puis Héberger ici.
+de = Keine Verbindung per Kabel. Erst Beitreten auf dem anderen Pixel 2, dann hier Hosten.
+ja = ケーブルで通信できません。もう一台の Pixel 2 で参加を選び、こちらでホストしてください。
+it = Nessun collegamento sul cavo. Scegli Unisciti sull'altro Pixel 2, poi Ospita qui.
+
+[link.fail_cable_join]
+note = Under the tiles when the link over the USB-C cable did not come, on the end that gives the power: this one must choose Join first, then the other one Host. Join and Host are link.join and link.host as they read in this language. Two lines at most.
+en = No link on the cable. Choose Join here, then Host on the other Pixel 2.
+zh-Hans = 线缆上没有连接。请先在这里选择加入，再在另一台 Pixel 2 上主持。
+es = No hay enlace por el cable. Elige Unirse aquí y luego Anfitrión en el otro Pixel 2.
+pt-BR = Sem conexão pelo cabo. Escolha Entrar aqui e depois Hospedar no outro Pixel 2.
+fr = Aucune liaison par le câble. Choisissez Rejoindre ici, puis Héberger sur l'autre Pixel 2.
+de = Keine Verbindung per Kabel. Hier Beitreten, dann Hosten auf dem anderen Pixel 2.
+ja = ケーブルで通信できません。こちらで参加を選び、もう一台の Pixel 2 でホストしてください。
+it = Nessun collegamento sul cavo. Scegli Unisciti qui, poi Ospita sull'altro Pixel 2.
 
 [link.gambatte_heading]
 note = The heading of the question the Link Cable row asks on a Game Boy or Game Boy Color game running on mGBA (Tarik's decision, 2026-11-27): the link runs on Gambatte, so the game starts again on it. A heading in Title Case, the action, never a question. Gambatte is a core's name, never translated.

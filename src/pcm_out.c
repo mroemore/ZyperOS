@@ -15,6 +15,7 @@ static void say(pcm_out *o, const char *msg)
 
 #ifdef __linux__
 #include <alsa/asoundlib.h>
+#include <errno.h>
 
 bool pcm_out_open(pcm_out *o, const char *dev)
 {
@@ -39,6 +40,30 @@ bool pcm_out_open(pcm_out *o, const char *dev)
 	 * DAC's mixed device may run at the DAC's own rate. */
 	r = snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
 	                       2, (unsigned)o->rate, 1, o->buffer_us);
+	/* A Bluetooth headset's PCM is a bare `type bluealsa` (sd/zyperos/
+	 * bt-alsa.sh), with no rate converter to allow: one running at 44.1 kHz
+	 * refuses 48 here. Through `plug:` it converts, as MP4's own output
+	 * does for the same headset (src/mp4d/pcm.c). Only on that refusal:
+	 * busy stays busy. */
+	if (r == -EINVAL && strcmp(dev, "default") && strncmp(dev, "plug:", 5)) {
+		char plug[160];
+
+		snd_pcm_close(pcm);
+		snprintf(plug, sizeof plug, "plug:%s", dev);
+		r = snd_pcm_open(&pcm, plug, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
+		if (r >= 0 && (r = snd_pcm_nonblock(pcm, 0)) < 0) snd_pcm_close(pcm);
+		if (r < 0)
+			pcm = NULL;
+		else
+			r = snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE,
+			                       SND_PCM_ACCESS_RW_INTERLEAVED, 2, (unsigned)o->rate,
+			                       1, o->buffer_us);
+		if (r >= 0) {
+			snprintf(msg, sizeof msg, "%s: %s is not at %d Hz; ALSA converts it",
+			         o->who, dev, o->rate);
+			say(o, msg);
+		}
+	}
 	if (r >= 0) r = snd_pcm_get_params(pcm, &size, &period);
 	/* set_params starts a stream only once its whole buffer is full, and a
 	 * sound may be shorter than that: it would wait for the next one to be
@@ -55,7 +80,7 @@ bool pcm_out_open(pcm_out *o, const char *dev)
 	if (r < 0) {
 		snprintf(msg, sizeof msg, "%s: set up %s at %d Hz: %s", o->who, dev, o->rate,
 		         snd_strerror(r));
-		snd_pcm_close(pcm);
+		if (pcm) snd_pcm_close(pcm);
 		say(o, msg);
 		return false;
 	}
@@ -63,6 +88,7 @@ bool pcm_out_open(pcm_out *o, const char *dev)
 	         o->who, dev, o->rate, (unsigned long)size, (unsigned long)period);
 	say(o, msg);
 	o->pcm = pcm;
+	o->held = size;
 	return true;
 }
 
@@ -117,6 +143,7 @@ bool pcm_out_open(pcm_out *o, const char *dev)
 		return false;
 	}
 	SDL_PauseAudioDevice(o->dev, 0);
+	o->held = (unsigned long)o->ahead + have.samples;
 	return true;
 }
 

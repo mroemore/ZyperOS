@@ -46,11 +46,13 @@ static volatile sig_atomic_t g_stall;
 static wdog_cfg              g_cfg;
 static pthread_t             g_thread, g_hands_thread;
 static bool                  g_started;
-static atomic_uint           g_darks, g_lights, g_reboots;
+static atomic_uint           g_darks, g_lights, g_reboots, g_beats;
+static int                   g_beat_fd = -1;
 
 wdog_seen wdog_done(void)
 {
-	return (wdog_seen){ atomic_load(&g_darks), atomic_load(&g_lights), atomic_load(&g_reboots) };
+	return (wdog_seen){ atomic_load(&g_darks), atomic_load(&g_lights), atomic_load(&g_reboots),
+	                    atomic_load(&g_beats) };
 }
 
 void wdog_feed(void)
@@ -134,13 +136,37 @@ static void say(const char *line)
 	hand(HAND_LINE, line);
 }
 
-static void sysrq(char what)
+/* One key to the kernel's SysRq. A kernel without CONFIG_MAGIC_SYSRQ has no
+ * trigger file, and then there is no restart: said in the log, never silent
+ * (a Smart Pro's said "a restart" and ran on, 2026-11-30). True when the
+ * kernel took the key. */
+static bool sysrq(char what)
 {
-	int fd = open(g_cfg.sysrq, O_WRONLY | O_APPEND | O_CLOEXEC);
+	int fd = open(g_cfg.sysrq, O_WRONLY | O_APPEND | O_CLOEXEC), e;
+	char line[300];
 
-	if (fd < 0) return;
-	if (write(fd, &what, 1) < 0) { /* nothing more to try */ }
-	close(fd);
+	if (fd >= 0 && write(fd, &what, 1) == 1) {
+		close(fd);
+		return true;
+	}
+	e = errno;
+	if (fd >= 0) close(fd);
+	snprintf(line, sizeof line, "watchdog: no restart: sysrq %c to %s: %s", what, g_cfg.sysrq, strerror(e));
+	say(line);
+	return false;
+}
+
+/* The heartbeat for hwdog (wdog.h): a count, one write over the last in
+ * place, the same width each time, into a file in RAM (/run) */
+static void beat(void)
+{
+	char n[16];
+	unsigned b;
+
+	if (g_beat_fd < 0) return;
+	b = atomic_fetch_add(&g_beats, 1) + 1;
+	snprintf(n, sizeof n, "%010u\n", b);
+	if (pwrite(g_beat_fd, n, 11, 0) < 0) { /* hwdog then sees it stop: a restart, said */ }
 }
 
 /* ---- the watchdog ---------------------------------------------------- */
@@ -161,6 +187,7 @@ static void *wdog_run(void *arg)
 		fed = atomic_load_explicit(&g_fed, memory_order_relaxed);
 		v = wdog_judge(now, fed, atomic_load(&g_held) > 0, &g_cfg);
 		if (v == WDOG_FINE) {
+			beat();
 			if (dark) {
 				char line[160];
 
@@ -195,8 +222,7 @@ static void *wdog_run(void *arg)
 			         (now - fed) / 1000);
 			say(line);
 			atomic_fetch_add(&g_reboots, 1);
-			sysrq('s');
-			nap_ms(g_cfg.sync_ms);
+			if (sysrq('s')) nap_ms(g_cfg.sync_ms);
 			sysrq('b');
 			break;              /* a check's restart is a file; a handheld's is the end */
 		}
@@ -218,10 +244,15 @@ bool wdog_start(const wdog_cfg *c, void (*backlight)(bool on, const char *why))
 	if (c) {
 		g_cfg = *c;
 	} else {
-		g_cfg = (wdog_cfg){ WDOG_DARK_MS, WDOG_REBOOT_MS, 1000, 3000, "/proc/sysrq-trigger", NULL, 0 };
+		g_cfg = (wdog_cfg){ WDOG_DARK_MS, WDOG_REBOOT_MS, 1000, 3000, "/proc/sysrq-trigger", NULL, 0,
+		                    WDOG_BEAT };
 	}
 	if (backlight) g_cfg.backlight = backlight;
 	if (!g_cfg.tick_ms) g_cfg.tick_ms = 1000;
+	/* Kept open: the thread's write is then one call that waits on nothing
+	 * the stuck loop could hold */
+	if (g_cfg.beat && g_beat_fd < 0)
+		g_beat_fd = open(g_cfg.beat, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	atomic_store(&g_fed, mono_ms());
 	atomic_store(&g_run, true);
 	if (pthread_create(&g_hands_thread, NULL, hands_run, NULL)) return false;

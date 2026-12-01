@@ -79,6 +79,11 @@ the splash plays the one the card's Appearance asks for (ZyperOS's DESIGN.md
 
     scripts/make-splash-frames.py --light path/to/build/boot-frames-light
 
+With --brick too it writes the Brick's frames-brick-light.bin, from the same
+Beard frames at their own 1024x768, for splash-fb.c:
+
+    scripts/make-splash-frames.py --brick --light path/to/build/boot-frames-light
+
 --r36s turns the Pixel's frames and first-start pictures back to the
 landscape 640x480 they were scaled to, which is how the R36S's panel scans
 (no quarter turn). Written under package/splash/r36s/. The bar then fills
@@ -138,7 +143,7 @@ def main():
         with open(os.path.join(video, "loop.txt")) as f:
             loop = int(f.read().split()[0])
     if brick:
-        W, H, OUT = 1024, 768, os.path.join(PACKAGE, "frames-brick.bin")
+        W, H, OUT = 1024, 768, os.path.join(PACKAGE, "frames-brick-light.bin" if light else "frames-brick.bin")
         vf = "fps=%d" % fps
     elif smartpro:
         W, H, OUT = 1280, 720, os.path.join(PACKAGE, "smartpro", "frames.bin")

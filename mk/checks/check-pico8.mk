@@ -7,7 +7,7 @@ CHECKS += check-pico8
 #| and its picture (src/p8draw.h): every Display mode's rect Diatom's own for a 128 x 128 picture
 #| (diatom/src/scale.c) on both a 640 x 480 and a 1024 x 768 window, the Pixel 2's table, none or
 #| an unknown word Original Shape, `P8_NEG_OK` 0 drawing Zoomed as Sharp Pixels and Edges Cut as
-#| Original Shape, and sd/pixel2/PICO-8.sh run on a scratch card with a stand-in `pico8_64` for
+#| Original Shape, and sd/zyperos/PICO-8.sh run on a scratch card with a stand-in `pico8_64` for
 #| every mode, none and an unknown word, on a turned 480x640 panel and a landscape one, with
 #| `NEG_OK` as it ships (which is `P8_NEG_OK`) and at 0: `-draw_rect` and `-pixel_perfect` as
 #| p8_draw_rect says, and 640 x 480 with no panel mode to read

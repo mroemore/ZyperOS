@@ -22,8 +22,5 @@ CONFIG_FEATURE_SEAMLESS_GZ=y
 CONFIG_NTPD=y
 CONFIG_TIMEOUT=y
 
-# pkill and pgrep: PortMaster's gptokeyb closes a port with "pkill -f <name>"
-# when SELECT + START is pressed, and without them it exited and left the
-# game running, with nothing to close it
-CONFIG_PGREP=y
-CONFIG_PKILL=y
+# pgrep and pkill, and the other applets the ports run, are the ports' part:
+# board/zyperos/ports-busybox.fragment, listed after this one

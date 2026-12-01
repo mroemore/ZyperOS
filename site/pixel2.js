@@ -63,6 +63,9 @@ export async function mount(canvas, { motionAllowed = () => true, screenSource =
 	const bounds = new THREE.Box3().setFromObject(model);
 	const centre = bounds.getCenter(new THREE.Vector3());
 	const height = bounds.getSize(new THREE.Vector3()).y;
+	// How wide it is for its height: a wide handheld (the Smart Pro) is framed
+	// by its width when no frame is given
+	const wide = bounds.getSize(new THREE.Vector3()).x / height;
 	const heightMm = height * 1000;
 	model.scale.multiplyScalar(1 / height);
 	model.position.copy(centre).multiplyScalar(-1 / height);
@@ -92,22 +95,37 @@ export async function mount(canvas, { motionAllowed = () => true, screenSource =
 		const aspect = w / h;
 		// Fixed framing keeps the upright product centred during rotation.
 		const halfHeight = frameMm ? frameMm / heightMm / 2
-			: screenSource ? Math.max(0.56, 0.45 / aspect) : Math.max(0.64, 0.55 / aspect);
+			: screenSource ? Math.max(0.56, 0.45 / aspect, 0.55 * wide / aspect) : Math.max(0.64, 0.55 / aspect, 0.6 * wide / aspect);
 		camera.left = -halfHeight * aspect; camera.right = halfHeight * aspect;
 		camera.top = halfHeight; camera.bottom = -halfHeight;
 		camera.updateProjectionMatrix(); renderDirty = true; draw();
 	}
 
 	// Named display mesh lets the physical model remain independent of OS art.
+	// Its texture is a canvas of the screen's own shape (4:3, or the Smart
+	// Pro's 16:9), and every picture is drawn into it whole, centred: a
+	// picture of another shape keeps its own, with black beside it.
 	const display = model.getObjectByName("Screen");
-	const screen = screenSource || document.createElement("canvas");
-	if (!screenSource) { screen.width = 1024; screen.height = 768; }
-	const context = screenSource ? null : screen.getContext("2d");
+	let screenShape = 4 / 3;
+	if (display) {
+		display.geometry.computeBoundingBox();
+		const size = display.geometry.boundingBox.getSize(new THREE.Vector3());
+		if (size.x > 0 && size.y > 0) screenShape = size.x / size.y;
+	}
+	const screen = document.createElement("canvas");
+	screen.width = 1024; screen.height = Math.round(1024 / screenShape);
+	const context = screen.getContext("2d");
+	function drawWhole(picture, w, h) {
+		context.fillStyle = "#090c0c"; context.fillRect(0, 0, screen.width, screen.height);
+		const scale = Math.min(screen.width / w, screen.height / h);
+		context.drawImage(picture, (screen.width - w * scale) / 2, (screen.height - h * scale) / 2, w * scale, h * scale);
+	}
 	const texture = new THREE.CanvasTexture(screen);
 	texture.colorSpace = THREE.SRGBColorSpace;
 	texture.flipY = false; // glTF UV convention
 	texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 	if (screenSource) {
+		context.imageSmoothingEnabled = false;
 		texture.minFilter = THREE.NearestFilter;
 		texture.magFilter = THREE.NearestFilter;
 		texture.generateMipmaps = false;
@@ -128,9 +146,10 @@ export async function mount(canvas, { motionAllowed = () => true, screenSource =
 	const available = first ? [first] : [];
 	let shot = 0;
 	function showShot() {
-		if (!screenSource) {
-			context.fillStyle = "#090c0c"; context.fillRect(0, 0, screen.width, screen.height);
-			if (available.length) context.drawImage(available[shot % available.length], 0, 0, 1024, 768);
+		if (screenSource) drawWhole(screenSource, screenSource.width, screenSource.height);
+		else if (available.length) {
+			const picture = available[shot % available.length];
+			drawWhole(picture, picture.naturalWidth, picture.naturalHeight);
 		}
 		texture.needsUpdate = true; renderDirty = true; draw();
 	}

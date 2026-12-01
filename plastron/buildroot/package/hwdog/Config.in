@@ -6,4 +6,8 @@ config BR2_PACKAGE_HWDOG
 	  step on, every 10 s with a 60 s timeout, locked in RAM and at a
 	  real-time priority, so a long copy to a slow card never makes it
 	  late. A kernel that stops is reset. Stopped by a shutdown's TERM.
+	  While ZyperOS's launcher runs it writes a heartbeat into
+	  /run/zyperos-heartbeat; unchanged for 150 s, this lists the
+	  blocked tasks (sysrq w) and stops petting, so the watchdog's
+	  pre-timeout panic keeps the log in pstore and restarts.
 	  zytest=hang or zytest=stall on the kernel's line tests the chain.

@@ -1,7 +1,7 @@
 config BR2_PACKAGE_SPLASH
 	bool "splash"
-	select BR2_PACKAGE_LIBDRM if BR2_PLASTRON_DEVICE != "brick" && BR2_PLASTRON_DEVICE != "smartpro"
-	select BR2_PACKAGE_ZLIB if BR2_PLASTRON_DEVICE = "brick" || BR2_PLASTRON_DEVICE = "smartpro"
+	select BR2_PACKAGE_LIBDRM if !BR2_PACKAGE_SPLASH_FB
+	select BR2_PACKAGE_ZLIB if BR2_PACKAGE_SPLASH_FB
 	help
 	  ZyperOS's boot animation, from the moment the panel lights until
 	  ZyperOS takes the display over - which it does as soon as it is
@@ -9,5 +9,53 @@ config BR2_PACKAGE_SPLASH
 	  panel dark (see board/px2/boot.cmd), so this is also the first
 	  thing to light it.
 
-	  On the TrimUI Brick (BR2_PLASTRON_DEVICE "brick") it is splash-fb, which draws
-	  on the framebuffer instead, from the moment it exists.
+	  Each handheld's defconfig (or its board's fragment) says how it
+	  draws and which pictures are its panel's, below; the GKD Pixel 2's
+	  are the defaults.
+
+if BR2_PACKAGE_SPLASH
+
+config BR2_PACKAGE_SPLASH_FB
+	bool "draw on the framebuffer (splash-fb.c)"
+	help
+	  The handheld's display is a framebuffer, not DRM: splash-fb.c,
+	  which draws on it from the moment it exists. The TrimUI Brick's
+	  and the Smart Pro's, on Allwinner's 4.9 kernel. Off, splash.c
+	  draws through DRM, as on the GKD Pixel 2 and the R36S.
+
+config BR2_PACKAGE_SPLASH_FRAMES
+	string "the boot animation's frames"
+	default "frames.bin"
+	help
+	  The panel's frames, a file under package/splash, made by
+	  scripts/make-splash-frames.py: frames.bin is the Pixel 2's
+	  480x640, frames-brick.bin the Brick's 1024x768.
+
+config BR2_PACKAGE_SPLASH_FRAMES_LIGHT
+	string "Beard's frames"
+	default "frames-light.bin"
+	help
+	  The frames for a card whose Appearance asks for Beard (splash.c
+	  and splash-fb.c, theme_light), a file under package/splash. Empty
+	  where there are none yet at the panel's size: the animation is
+	  then the frames above whatever the choice.
+
+config BR2_PACKAGE_SPLASH_PICTURES
+	string "the panel's pictures"
+	default ""
+	help
+	  The folder under package/splash with the panel's pictures, empty
+	  for the package's own (the Pixel 2's and the Brick's): through
+	  DRM the first start's line and bar (first-start*.bin), on a
+	  framebuffer the picture for a card without the closed files
+	  (closed-missing*.bin, ZyperOS's tools/genclosed.py).
+
+config BR2_PACKAGE_SPLASH_SLOW
+	string "a slow start's lines"
+	default "px2"
+	help
+	  The folder under package/splash/slow with a slow start's lines
+	  (ZyperOS's src/slowline.h) and the tester's view's letters, at the
+	  panel's scale: px2 for 640x480, the Pixel 2's and the R36S's.
+
+endif

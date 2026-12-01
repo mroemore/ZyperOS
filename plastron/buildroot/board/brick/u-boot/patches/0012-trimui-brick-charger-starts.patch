@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico
+Subject: [PATCH] The TrimUI Brick starts when a charger is plugged in while it
+ is off, and boot.scr is told why: SPL leaves the PMIC's power-on reason
+ (REG 20) in the RTC's general purpose register 5, and a start the cable
+ alone made boots to ZyperOS's charging screen (zycharge=1), as the
+ Pixel 2 does. TRIMUI_CHARGER_STARTS, the Brick's defconfig only: the
+ Smart Pro, on these patches too, still powers off again (patch 0009)
+
+---
+--- a/arch/arm/mach-sunxi/Kconfig
++++ b/arch/arm/mach-sunxi/Kconfig
+@@ -1273,6 +1273,17 @@
+ 
+ endif # SPL_SUNXI_LED_STATUS
+ 
++config TRIMUI_CHARGER_STARTS
++	bool "A charger alone starts the TrimUI Brick, and boot.scr is told"
++	depends on AXP717_POWER && MACH_SUN50I_A133
++	help
++	  The PMIC powers the handheld on when a charger is plugged in while
++	  it is off. With this, SPL lets that start go on and leaves the
++	  PMIC's power-on reason (REG 20) in the RTC's general purpose
++	  register 5 for boot.scr, which starts the system on its charging
++	  screen. Without it, a start the charger alone made powers off again
++	  at once.
++
+ source "board/sunxi/Kconfig"
+ 
+ endif
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -614,14 +614,30 @@
+ 		pmic_bus_write(0x26, 0x1c);
+ 		/*
+ 		 * Plugging in a charger powers the Brick on: the PMIC's factory
+-		 * setting, which no register changes. When the cable was the only
+-		 * reason this time (REG 20: bit 2 VBUS insert, bit 0 the power key;
+-		 * 0 after a restart, which isn't a power-on), it powers off again
+-		 * (REG 27 bit 0), and the battery charges with the Brick off.
++		 * setting, which no register changes. Why it started this time is
++		 * REG 20 (bit 2 VBUS insert, bit 0 the power key; 0 after a
++		 * restart, which isn't a power-on).
++		 *
++		 * With TRIMUI_CHARGER_STARTS (the Brick's), the start goes on and
++		 * boot.scr decides: REG 20 goes into the RTC's general purpose
++		 * register 5 (0x07000114), under 0x5a43 in the top half, at every
++		 * start, so it is never an older start's. A start the cable alone
++		 * made boots with zycharge=1 (board/brick/boot-prelude.cmd), and
++		 * ZyperOS shows its charging screen, as on the Pixel 2. Linux keeps
++		 * register 6 for its reboot word (the device tree's gpr_cur_pos)
++		 * and touches no other.
++		 *
++		 * Without it (the Smart Pro's, for now), a start the cable alone
++		 * made powers off again (REG 27 bit 0), and the battery charges
++		 * with the handheld off.
+ 		 */
+ 		u8 source;
+ 
+-		if (!pmic_bus_read(0x20, &source) && (source & 0x05) == 0x04) {
++		if (pmic_bus_read(0x20, &source))
++			source = 0;
++		if (IS_ENABLED(CONFIG_TRIMUI_CHARGER_STARTS)) {
++			writel(0x5a430000 | source, 0x07000114);
++		} else if ((source & 0x05) == 0x04) {
+ 			pmic_bus_setbits(0x27, 0x01);
+ 			for (;;)
+ 				;
+--- a/configs/trimui-brick_defconfig
++++ b/configs/trimui-brick_defconfig
+@@ -56,3 +56,4 @@
+ CONFIG_REGEX=y
+ CONFIG_SPL_CRC8=y
+ CONFIG_TOOLS_MKEFICAPSULE=y
++CONFIG_TRIMUI_CHARGER_STARTS=y

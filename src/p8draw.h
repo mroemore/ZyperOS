@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Where your PICO-8 draws its 128 x 128 screen on the panel for each Display
- * mode (DESIGN.md 11.55): the rect sd/pixel2/PICO-8.sh hands pico8_64 as
+ * mode (DESIGN.md 11.55): the rect sd/zyperos/PICO-8.sh hands pico8_64 as
  * -draw_rect, and whether it draws unfiltered (-pixel_perfect 1).
  *
  * The rect is the one Diatom gives a 128 x 128 picture in that mode

@@ -27,11 +27,11 @@ game's own screen (SAVE's preview=, the frame as Diatom has it).
         second, bye at the end. In a window: Enter is START, arrows the
         d-pad, Z and X are B and A. Ctrl-C ends it.
 
-The core is GBLINK_CORE, or build-native/gblink/gambatte_libretro.{dylib,so}
-(tools/gblink-core.sh). Diatom is diatom/build/gblink/diatom (make
+The core is GBLINK_CORE, or build-native/gblink/gambatte_libretro.{dylib,so},
+or the one tools/gblink-core.sh built into this user's cache. Diatom is diatom/build/gblink/diatom (make
 check-gblink builds it there).
 """
-import argparse, os, select, shutil, signal, socket, struct, subprocess, sys, tempfile, time
+import argparse, os, random, select, shutil, signal, socket, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -44,7 +44,29 @@ GAME_PORT, BEAT_PORT = "56400", 56399          # src/link.h
 MODE = {"off": "Not Connected", "server": "Network Server", "client": "Network Client"}
 
 
-def opt_lines(role, addr):
+def free_port():
+    """A game port free on 127.0.0.1 now, for a core's server of this run's:
+    one of the 21 Gambatte offers (56400 to 56420, its option's values,
+    which Diatom holds a SETOPT to), tried in a random order. Gambatte's
+    server listens on the port it is given and says none back, so the port
+    is found first. Two runs at once (two worktrees' gates) then do not
+    share one: with 56400 for both, one run's client met the other's server
+    and its own server could not bind"""
+    ports = list(range(56400, 56421))
+    random.shuffle(ports)
+    for port in ports:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+        finally:
+            s.close()
+    raise SystemExit("gblink: no game port free in 56400 to 56420")
+
+
+def opt_lines(role, addr, port=GAME_PORT):
     """src/link.c's link_opt_lines: the port, the address's twelve digits
     and the mode last; off is the mode alone"""
     out = []
@@ -52,7 +74,7 @@ def opt_lines(role, addr):
         octs = [int(x) for x in addr.split(".")]
         assert len(octs) == 4 and all(0 <= o <= 255 for o in octs), addr
         digits = "".join(f"{o:03d}" for o in octs)
-        out.append(f"SETOPT\tkey=gambatte_gb_link_network_port\tvalue={GAME_PORT}")
+        out.append(f"SETOPT\tkey=gambatte_gb_link_network_port\tvalue={port}")
         out += [f"SETOPT\tkey=gambatte_gb_link_network_server_ip_{k + 1}\tvalue={d}"
                 for k, d in enumerate(digits)]
     out.append(f"SETOPT\tkey=gambatte_gb_link_mode\tvalue={MODE[role]}")
@@ -60,11 +82,12 @@ def opt_lines(role, addr):
 
 
 def default_core():
+    """GBLINK_CORE, or build-native/gblink's, or the one in this user's cache
+    (tools/gblink-core.sh --path)"""
     if os.environ.get("GBLINK_CORE"): return os.environ["GBLINK_CORE"]
-    for ext in ("dylib", "so"):
-        p = os.path.join(ROOT, "build-native", "gblink", f"gambatte_libretro.{ext}")
-        if os.path.exists(p): return p
-    return None
+    r = subprocess.run(["sh", os.path.join(ROOT, "tools", "gblink-core.sh"), "--path"],
+                       stdout=subprocess.PIPE, text=True)
+    return r.stdout.strip() or None
 
 
 def read_bmp(path):
@@ -149,12 +172,12 @@ class Diatom:
         self.send(f"RUN\tcore={core}\trom={rom}\tpreview={self.tmp}/pause.bmp")
         return self.wait("RUNNING", 10) is not None
 
-    def link(self, role, addr):
+    def link(self, role, addr, port=GAME_PORT):
         """As the launcher does it: over the paused game"""
         self.send("PAUSE")
         if not self.wait("PAUSED", 5): return False
         ok = True
-        for l in opt_lines(role, addr):
+        for l in opt_lines(role, addr, port):
             self.send(l)
             ok = ok and (self.wait("OPTSET", 3) or "").endswith(l.split("\t")[1][4:])
         self.send("RESUME")
@@ -211,8 +234,9 @@ def check(args):
     try:
         for d in sides: d.wait("READY", 5)
         ck(all(d.run(core, rom) for d in sides), "both games run")
-        ck(srv.link("server", "127.0.0.1"), "the server's 14 options taken (Network Server, 127.0.0.1)")
-        ck(cli.link("client", "127.0.0.1"), "the client's 14 options taken (Network Client, 127.0.0.1)")
+        port = free_port()
+        ck(srv.link("server", "127.0.0.1", port), f"the server's 14 options taken (Network Server, 127.0.0.1:{port})")
+        ck(cli.link("client", "127.0.0.1", port), f"the client's 14 options taken (Network Client, 127.0.0.1:{port})")
 
         # A
         end, vs, vc = time.time() + 30, None, None

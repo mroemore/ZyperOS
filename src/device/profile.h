@@ -76,6 +76,9 @@ typedef enum { DEV_WIFI_NONE, DEV_WIFI_ADAPTER, DEV_WIFI_BUILTIN } dev_wifi;
 typedef struct device_profile {
 	const char *id;          /* "pixel2": --device, the build's DEVICE */
 	const char *name;        /* "GKD Pixel 2", as people call it */
+	/* "Pixel 2": the model alone, as one handheld names another (the Link
+	 * Cable's "Pixel 2 7F2A"); src/link.h's LINK_MODEL_MAX bytes at most */
+	const char *short_name;
 	/* About's thanks for its kernel: who made it ("ROCKNIX"), and the short
 	 * name it is "the %s kernel" of ("Pixel 2"), in the thanks' own words */
 	struct { const char *by, *of; } kernel;
@@ -96,6 +99,9 @@ typedef struct device_profile {
 	 * (src/device/<id>_input.h), which src/inengine.h reads and nothing
 	 * else */
 	dev_input         input;
+	/* Its pad as SDL knows it, for your PICO-8's mapping line (src/p8pad.h,
+	 * the same table's: src/device/<id>_input.h); { NULL } for none */
+	dev_sdl_pad       sdl_pad;
 	const dev_button *buttons;
 	int               n_buttons;
 	/* Its 3D drawing for the tutorial and the Controls tab (td_model.h),
@@ -120,6 +126,10 @@ typedef struct device_profile {
 	 * alone, and the step's buzz (plat_rumble_buzz) */
 	bool rumble;
 	bool player2;            /* NES Player 2 was built and tried on it */
+	bool link_wifi;          /* the Link Cable over Wi-Fi, the same */
+	/* ...and over one USB-C cable between two of it: a port that can be the
+	 * host for the other (usbrole) and the gadget at 10.42.0.1 (link.h) */
+	bool link_cable;
 	bool usb_shared_port;    /* one port for the computer and accessories */
 	/* A gamma table between the frame and the panel, per channel, that
 	 * MENU > Display > Screen Colors sets (src/panelgamma.h): the Pixel 2's VOP */
@@ -226,8 +236,9 @@ const td_model *dev_tutorial_model(const device_profile *p, const dev_chords *c)
  * everything that needs it (src/sys_menu.h) */
 bool plat_has_bluetooth(void);
 /* Whether Diatom draws its old screens here, the shaders a GPU draws (the
- * CRT, scanlines, the LCD grid; src/app.h SHADERS' gpu): on the Pixel 2,
- * whose pass is a GPU's; not on the Brick, whose is the CPU's */
+ * CRT, scanlines, the LCD grid; src/app.h SHADERS' gpu): on the Pixel 2 and
+ * the Brick, whose pass is a GPU's; not on a released Smart Pro, whose is
+ * the CPU's */
 bool plat_gpu_shaders(void);
 /* Whether a game whose core draws with the GPU can run here (the profile's
  * gpu_frames): the systems that need it (config/systems.cfg's needs lines)
@@ -241,22 +252,32 @@ bool plat_speaker_mono(void);
  * Brick's side switch. Where it has none the switch is never read. */
 bool plat_has_mute_switch(void);
 /* Whether the handheld has a rumble motor ZyperOS runs (the profile's
- * rumble): the Pixel 2's, on PWM0 through the joypad's force feedback. Not
- * the Brick's yet: its motor (GPIO 227 on the bldo3 rail) waits for the
- * tester's buzz (the Brick parity plan's item 14). */
+ * rumble): the Pixel 2's, on PWM0 through the joypad's force feedback, and
+ * the Brick's, GPIO 227 on the bldo3 rail run as a duty cycle
+ * (diatom/port/brick_motor.h). Not the R36S's or the Smart Pro's. */
 bool plat_has_rumble(void);
 /* Whether brightness is FUNCTION with the volume keys, the device having no
  * brightness keys of its own. What MENU > Controls calls them (controls.h). */
 bool plat_brightness_on_volume(void);
 /* Whether the device shows the battery on lights of its own, L2 with R2
  * flashing the level there outside a game (the Pixel 2's four side lights,
- * which plastron's gauge drives). What MENU > Controls says. */
+ * and the TrimUI Brick's LEDs as four lights, which plastron's gauge
+ * drives). What MENU > Controls says. */
 bool plat_battery_lights(void);
 /* Whether NES Player 2 (src/p2.h) is offered here: a device whose own
- * hotspot (a USB Wi-Fi adapter, hostapd) and cable link (the USB network
- * gadget) it was built and tried on, the Pixel 2. Nothing in a game's menu
- * says it elsewhere. */
+ * hotspot (hostapd on a USB Wi-Fi adapter or the board's radio) and cable
+ * link (the USB network gadget) it was built and tried on, the Pixel 2 and
+ * the Brick. Nothing in a game's menu says it elsewhere. */
 bool plat_player2(void);
+/* Whether the Game Boy's Link Cable over Wi-Fi (src/link.h) is offered here
+ * (the profile's link_wifi): its own fact, so Player 2 can come to a device
+ * before the link does. The Pixel 2's and the Brick's. */
+bool plat_link_wifi(void);
+/* Whether the Link Cable can also go over one USB-C cable between two of
+ * these (the profile's link_cable): the Pixel 2's port can be the host for
+ * the other one; the Brick's has no USB host, so its link is the Wi-Fi's
+ * alone and its port is never read for one. */
+bool plat_link_cable(void);
 /* Whether MENU > Display offers Screen Colors (the profile's screen_colors):
  * Night Light, Contrast and the looks, made by the display's own gamma table */
 bool plat_screen_colors_here(void);

@@ -38,17 +38,26 @@ Format, little-endian ("TSPN"), read by the splash's slowline.h:
     "TSPN", u16 version (1), u16 scale in thousandths, u16 lines, u16 0
     per line: u8 id, u8 segments, u16 height, u16 ascent (the baseline
       from its top), u16 width (all its segments), in the handheld's pixels
-    per segment: u8 ink (0 the line's own, 1 text-dim), u8 0, u16 width,
-      u32 length, then that many bytes of zlib: width x height coverage
+    per segment: u8 ink (0 the line's own, 1 text-dim), u8 slot (0 a
+      picture; 1 or 2 a template's first or second number, which has no
+      picture: width and length 0), u16 width, u32 length, then that many
+      bytes of zlib: width x height coverage
 The ids: 0 the first line (boot.slow), 1 to 5 the steps (mount, format,
 check, switch, launch), each its words and then its code; 6 the help
-(boot.stuck).
+(boot.stuck). Then the card's check (C3, DESIGN.md 11.20, "Checking the
+card"): 7 to 9 the time it has taken (boot.check_s, check_min_s,
+check_h_min) at label; 10 and 11 the time left (boot.check_left_s,
+check_left_min) and 12 and 13 its notes (boot.check_almost, check_long) at
+meta, a template's words as pictures and its numbers as slots; 14 to 23 the
+digits 0 to 9 at label and 24 to 33 at meta, in the language's face, each
+as wide as its widest, so a time that ticks keeps its line still.
 
 Beside them, each handheld's glyphs.bin: the tester's view's ASCII letters
 (tools/genclosed.py's format), TESTER units tall, drawn at the handheld's own
 pixel size, so the view looks the same on every panel.
 """
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -70,6 +79,16 @@ SCALES = {"px2": 0.625, "brick": 1.0, "smartpro": 720 / 768}
 STAGES = (("C1", "boot.stage_mount"), ("C2", "boot.stage_format"), ("C3", "boot.stage_check"),
           ("U1", "boot.stage_switch"), ("L1", "boot.stage_launch"))
 DOT = " · "
+# The card's check: its templates, (id, size, string), whose numbers the
+# splash puts in; its notes; and the digits, (first id, size), 0 to 9
+TEMPLATES = ((7, LABEL, "boot.check_s"), (8, LABEL, "boot.check_min_s"), (9, LABEL, "boot.check_h_min"),
+             (10, META, "boot.check_left_s"), (11, META, "boot.check_left_min"))
+NOTES = ((12, "boot.check_almost"), (13, "boot.check_long"))
+DIGITS = ((14, LABEL), (24, META))
+# The most digits each template's numbers have (slowline.h's slow_check_view:
+# 59 s; 59 min 59 s; 99 h 59 min; 40 s; 999 min), for the width they reach
+WIDEST = {7: (2, 0), 8: (2, 2), 9: (2, 2), 10: (2, 0), 11: (3, 0)}
+NUMBER = re.compile(r"%(?:([12])\$)?d")
 # The tester's view's letters, in units: the Pixel 2's 22 px (glyphs.bin's)
 TESTER = 35.2
 
@@ -85,22 +104,67 @@ def font_for(code, size):
     return ImageFont.truetype(os.path.join(ROOT, "res", "fonts", name), size)
 
 
-def lines(code):
-    """(id, size, [(ink, text, face code)]) for a language: the code after a
-    step is Lexend's in every language, as the launcher's codes are"""
-    s = strings(code)
-    out = [(0, LABEL, [(0, s("boot.slow"), code)])]
-    for n, (c, sid) in enumerate(STAGES):
-        out.append((n + 1, META, [(0, s(sid), code), (1, DOT + c, "en")]))
-    out.append((6, META, [(0, s("boot.stuck"), code)]))
+def template(text):
+    """A template's pieces in order: (0, words), and (1 or 2, None) for its
+    first or second number (%d, or %1$d and %2$d); empty words left out"""
+    out, pos, n = [], 0, 0
+    for m in NUMBER.finditer(text):
+        if text[pos:m.start()]:
+            out.append((0, text[pos:m.start()]))
+        n += 1
+        out.append((int(m.group(1)) if m.group(1) else n, None))
+        pos = m.end()
+    if text[pos:]:
+        out.append((0, text[pos:]))
     return out
 
 
-def strip(text, face, size, scale, ascent, height):
-    """One segment's coverage: drawn at units, brought down to pixels"""
-    w = max(1, int(round(face.getlength(text))))
+def lines(code):
+    """(id, size, [(ink, text, face code, slot)], cell) for a language: the
+    code after a step is Lexend's in every language, as the launcher's codes
+    are; a slot is a template's number, with no text; `cell`: a digit, drawn
+    in the middle of the width of its size's widest"""
+    s = strings(code)
+    out = [(0, LABEL, [(0, s("boot.slow"), code, 0)], False)]
+    for n, (c, sid) in enumerate(STAGES):
+        out.append((n + 1, META, [(0, s(sid), code, 0), (1, DOT + c, "en", 0)], False))
+    out.append((6, META, [(0, s("boot.stuck"), code, 0)], False))
+    for lid, size, sid in TEMPLATES:
+        out.append((lid, size, [(0, t, code, k) for k, t in template(s(sid))], False))
+    for lid, sid in NOTES:
+        out.append((lid, META, [(0, s(sid), code, 0)], False))
+    for first, size in DIGITS:
+        for d in range(10):
+            out.append((first + d, size, [(0, str(d), code, 0)], True))
+    return out
+
+
+def cell_of(face):
+    """A digit's width at a face and size: the widest of the ten, in units"""
+    return max(1, int(round(max(face.getlength(str(d)) for d in range(10)))))
+
+
+def units(lid, size, segs, cell):
+    """A line's width in units, a template's with its widest numbers"""
+    w = 0
+    for _, t, fc, k in segs:
+        face = font_for(fc, size)
+        if k:
+            w += WIDEST[lid][k - 1] * cell_of(face)
+        elif cell:
+            w += cell_of(face)
+        else:
+            w += face.getlength(t)
+    return w
+
+
+def strip(text, face, size, scale, ascent, height, cell=False):
+    """One segment's coverage: drawn at units, brought down to pixels; a
+    digit in the middle of its cell"""
+    w = cell_of(face) if cell else max(1, int(round(face.getlength(text))))
     im = Image.new("L", (w, height), 0)
-    ImageDraw.Draw(im).text((0, ascent), text, font=face, fill=255, anchor="ls")
+    x = (w - face.getlength(text)) / 2 if cell else 0
+    ImageDraw.Draw(im).text((x, ascent), text, font=face, fill=255, anchor="ls")
     if scale == 1.0:
         return im
     return im.resize((max(1, int(round(w * scale))), max(1, int(round(height * scale)))), Image.LANCZOS)
@@ -109,19 +173,23 @@ def strip(text, face, size, scale, ascent, height):
 def encode(code, scale):
     """A language's file at a scale; exits on a line past LINE_MAX"""
     out = []
-    for lid, size, segs in lines(code):
-        faces = [font_for(fc, size) for _, _, fc in segs]
+    for lid, size, segs, cell in lines(code):
+        faces = [font_for(fc, size) for _, _, fc, _ in segs]
         asc = max(f.getmetrics()[0] for f in faces)
         desc = max(f.getmetrics()[1] for f in faces)
-        width = sum(f.getlength(t) for f, (_, t, _) in zip(faces, segs))
+        width = units(lid, size, segs, cell)
         if width > LINE_MAX:
             sys.exit("genbootslow: %s's line %d is %d units wide, past %d: %s"
-                     % (code, lid, width, LINE_MAX, "".join(t for _, t, _ in segs)))
-        pics = [strip(t, f, size, scale, asc, asc + desc) for f, (_, t, _) in zip(faces, segs)]
-        h = pics[0].height
-        head = struct.pack("<BBHHH", lid, len(pics), h, int(round(asc * scale)), sum(p.width for p in pics))
+                     % (code, lid, width, LINE_MAX, "".join(t or "%d" for _, t, _, _ in segs)))
+        pics = [None if k else strip(t, f, size, scale, asc, asc + desc, cell)
+                for f, (_, t, _, k) in zip(faces, segs)]
+        h = next(p.height for p in pics if p)
+        head = struct.pack("<BBHHH", lid, len(pics), h, int(round(asc * scale)), sum(p.width for p in pics if p))
         body = b""
-        for (ink, _, _), p in zip(segs, pics):
+        for (ink, _, _, k), p in zip(segs, pics):
+            if k:
+                body += struct.pack("<BBHI", ink, k, 0, 0)
+                continue
             data = zlib.compress(p.tobytes(), 9)
             body += struct.pack("<BBHI", ink, 0, p.width, len(data)) + data
         out.append(head + body)
@@ -148,8 +216,8 @@ def widest():
     out = {}
     for code in i18n.CODES:
         w = 0
-        for lid, size, segs in lines(code):
-            w = max(w, sum(font_for(fc, size).getlength(t) for _, t, fc in segs))
+        for lid, size, segs, cell in lines(code):
+            w = max(w, units(lid, size, segs, cell))
         out[code] = int(w)
     return out
 
@@ -181,13 +249,15 @@ def read_lines(path):
 def expected(code, scale):
     """The lines encode() draws, as read_lines() gives them, without drawing"""
     out = []
-    for lid, size, segs in lines(code):
-        faces = [font_for(fc, size) for _, _, fc in segs]
+    for lid, size, segs, cell in lines(code):
+        faces = [font_for(fc, size) for _, _, fc, _ in segs]
         asc = max(f.getmetrics()[0] for f in faces)
         desc = max(f.getmetrics()[1] for f in faces)
         w = 0
-        for f, (_, t, _) in zip(faces, segs):
-            u = max(1, int(round(f.getlength(t))))
+        for f, (_, t, _, k) in zip(faces, segs):
+            if k:
+                continue
+            u = cell_of(f) if cell else max(1, int(round(f.getlength(t))))
             w += u if scale == 1.0 else max(1, int(round(u * scale)))
         h = asc + desc if scale == 1.0 else max(1, int(round((asc + desc) * scale)))
         out.append((lid, len(segs), h, w))

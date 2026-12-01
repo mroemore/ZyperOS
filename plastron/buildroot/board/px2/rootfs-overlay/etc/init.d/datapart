@@ -20,6 +20,9 @@ DATA_LABEL=PIXEL2
 CHECK_CPU_MAX=
 # Where on the mounted partition the repair's report goes
 CHECK_LOG=.plastron/card-check.txt
+# What tells the boot screen how far the repair is, where the image has a
+# splash to show it (its package's cardcheck.sh): read on that path only
+CARDCHECK=/usr/share/splash/cardcheck.sh
 [ -r /etc/default/datapart ] && . /etc/default/datapart
 # A disk whose name ends in a digit numbers its partitions after a p
 # (mmcblk0p3), any other straight after its name (vda3)
@@ -95,22 +98,34 @@ create() {
 #
 # What fsck.exfat said and did goes into CHECK_LOG once the partition is
 # mounted (report, below): it is what tells which file a repair took away.
+#
+# On a full card it takes minutes (141,000 files took a player's 237 s) and
+# prints nothing as it goes, so the boot screen shows how far it is: the
+# splash's cardcheck.sh tells the splash its process and how much the card's
+# last check read, which it keeps on the boot partition (partition 1). The
+# check is run in the background and waited for, only so its process is
+# known; it is the same check.
 repair() {
-	local cpu_max=/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq cpu_was= t0 t1 rest rc
+	local cpu_max=/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq cpu_was= t0 t1 rest rc pid cc=
 	flags=$(od -An -tu1 -j106 -N1 $DATA)
 	[ $(( flags & 2 )) -eq 0 ] && return
 	stage C3
 	echo "datapart: $DATA was not unmounted cleanly; checking it" > /dev/kmsg
+	[ -r $CARDCHECK ] && . $CARDCHECK && cardcheck_begin $DATA ${PART}1 && cc=1
 	if [ -n "$CHECK_CPU_MAX" ] && [ -w $cpu_max ] && read -r cpu_was < $cpu_max; then
 		echo "$CHECK_CPU_MAX" > $cpu_max
 	fi
 	read -r t0 rest < /proc/uptime
-	fsck.exfat -p $DATA > /tmp/datapart-check 2>&1
+	fsck.exfat -p $DATA > /tmp/datapart-check 2>&1 &
+	pid=$!
+	[ -n "$cc" ] && cardcheck_ask $pid $t0
+	wait $pid
 	rc=$?
 	[ -n "$cpu_was" ] && echo "$cpu_was" > $cpu_max
 	read -r t1 rest < /proc/uptime
 	echo "datapart: fsck.exfat finished with status $rc" > /dev/kmsg
 	echo "status $rc, from ${t0}s to ${t1}s after the kernel started" >> /tmp/datapart-check
+	[ -n "$cc" ] && cardcheck_end $rc $t0 $t1
 }
 
 # The repair's report on the partition, where a computer or the logs a

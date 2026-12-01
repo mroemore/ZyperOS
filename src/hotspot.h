@@ -4,9 +4,10 @@
 
 #include <stdbool.h>
 
-/* Wi-Fi File Transfer's hotspot: when the handheld is on no network and a
- * Wi-Fi adapter is in, the adapter becomes an access point for as long as the
- * transfer screen is open, and a phone joins it by the QR code on the screen.
+/* Wi-Fi File Transfer's hotspot: when the handheld is on no network, its
+ * radio (a USB Wi-Fi adapter on the Pixel 2, the XR829 chip on the Brick)
+ * becomes an access point for as long as the transfer screen is open, and a
+ * phone joins it by the QR code on the screen.
  *
  *   hostapd       the access point, WPA2 with a password made each time
  *                 (plastron's, over nl80211)
@@ -17,7 +18,9 @@
  *                 and the phone opens it in its sign-in sheet (captive.h)
  *
  * The supplicant is stopped for it and comes back as it was when the screen
- * closes, so the Wi-Fi the player had is the Wi-Fi they get back.
+ * closes, so the Wi-Fi the player had is the Wi-Fi they get back. Between
+ * the two the platform has the radio on with no supplicant (plat_wifi_radio:
+ * the Brick's chip goes off with its Wi-Fi).
  *
  * Like wifi.c, a client of programs the system already has, started with
  * fork/execv and never through a shell. On the host build every call fails
@@ -30,7 +33,8 @@ typedef enum {
 	HOTSPOT_FAILED      /* it did not come up; hotspot_stop cleans up */
 } hotspot_state;
 
-/* An adapter is in and the system has hostapd. Two stats, no fork: safe to
+/* A radio is here (plat_has_wifi: an adapter in, or a chip on the board,
+ * on or off) and the system has hostapd. Two stats, no fork: safe to
  * ask every time a menu is built. */
 bool hotspot_available(void);
 

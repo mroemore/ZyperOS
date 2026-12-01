@@ -24,6 +24,13 @@ const listen = TAURI ? TAURI.event.listen : demo().listen;
 // offered()'s
 const DEVICE = { pixel2: "GKD Pixel 2", brick: "TrimUI Brick", smartpro: "TrimUI Smart Pro", r36s: "R36S" };
 const THE = { pixel2: "the GKD Pixel 2", brick: "the TrimUI Brick", smartpro: "the TrimUI Smart Pro", r36s: "the R36S" };
+// The devices this installer's own release carries (config/devices, which
+// tools/release.sh builds an image of each for; cards.rs's test holds this
+// copy to it). Every device stays in config/devices once it is there, so the
+// newest release carries them too: they are offered from the start, before
+// GitHub answers and when it can't be reached, and the release only adds to
+// them (a test kit's Smart Pro image)
+const CARRIED = /* carried-devices */["pixel2", "brick"]/* /carried-devices */;
 // The R36S's boards' groups, in the page's order (r36s.rs's BOARDS)
 const BOARD_GROUPS = { common: "Most common", other: "Other boards", panel: "By panel" };
 // The card's own panel, when no board is picked (r36s.rs's DEFAULT_PANEL)
@@ -44,7 +51,7 @@ const state = {
 	source: "release",
 	release: null,
 	// The devices the release row installs (latest_zyperos): null until it
-	// answers
+	// answers, and while GitHub can't be reached
 	devices: null,
 	releaseError: null,
 	image: null,
@@ -136,12 +143,12 @@ function boardLine(b) {
 	return b ? " Board: " + boardLabel(b) + "." : "";
 }
 
-// The devices to choose from: those the newest release has a card image for
-// (until it answers, or when GitHub can't be reached, the GKD Pixel 2, which
-// every release carries), and a chosen image file's own device. A device with
-// neither is not offered
+// The devices to choose from: those this installer's release carries (known
+// from the start, GitHub or not), those the newest release has a card image
+// for once it answers, and a chosen image file's own device. A device with
+// none of these is not offered
 function offered() {
-	const have = state.devices || ["pixel2"];
+	const have = CARRIED.concat(state.devices || []);
 	return Object.keys(DEVICE).filter((d) => have.includes(d) || (state.image && state.image.device === d));
 }
 

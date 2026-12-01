@@ -4,7 +4,7 @@
  * Lexaloffle's files), Splore's entry on the shelf, and the page's words.
  * And its picture (src/p8draw.h): every Display mode's rect is the one
  * Diatom gives a 128 x 128 picture (diatom/src/scale.c), and
- * sd/pixel2/PICO-8.sh hands that rect and filter to pico8_64 - the script
+ * sd/zyperos/PICO-8.sh hands that rect and filter to pico8_64 - the script
  * run as it is, on a card in a scratch folder, with a stand-in pico8_64
  * that writes down its arguments - on the Pixel 2's turned panel and on a
  * landscape one, with NEG_OK as it ships and turned to 0. No SDL, no device.
@@ -170,7 +170,7 @@ static void put_file(const char *path, const char *text, bool run)
  * and with `neg` for NEG_OK; false when the script no longer says either */
 static bool script_copy(const char *root, const char *out, const char *neg)
 {
-	FILE *in = fopen("sd/pixel2/PICO-8.sh", "r"), *o = fopen(out, "w");
+	FILE *in = fopen("sd/zyperos/PICO-8.sh", "r"), *o = fopen(out, "w");
 	char line[1024];
 	bool card = false, drm = false, negs = false;
 
@@ -208,7 +208,7 @@ static void display_flags(void)
 	static const char *const EXTRA[] = { "", "bogus" };   /* none, and a word no mode has */
 	int pn, m, n = 0;
 
-	printf("the picture, mode by mode (src/p8draw.h, sd/pixel2/PICO-8.sh):\n");
+	printf("the picture, mode by mode (src/p8draw.h, sd/zyperos/PICO-8.sh):\n");
 	/* p8_draw_rect is Diatom's own rect for a 128 x 128 picture */
 	for (pn = 0; pn < 2; pn++)
 		for (m = 0; m < diatom_mode_count; m++) {
@@ -281,7 +281,7 @@ static void display_flags(void)
 
 	/* NEG_OK as it ships is P8_NEG_OK */
 	{
-		FILE *f = fopen("sd/pixel2/PICO-8.sh", "r");
+		FILE *f = fopen("sd/zyperos/PICO-8.sh", "r");
 		char line[256];
 		int ships = -1;
 

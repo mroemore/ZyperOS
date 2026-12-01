@@ -122,4 +122,42 @@ int lights_frame(const struct lights_cfg *c, struct lights_state *s, long now, i
 /* The level as lights, for L2+R2 */
 int lights_level_bits(int pct);
 
+/*
+ * A board's own facts, from its /etc/default/gauge (gauge.c, BOARD): KEY=value
+ * lines, a value in quotes or not. `key`'s value into out (n bytes, always
+ * ended): 1 when the line is there with a value, else 0 and out "". So the
+ * Pixel 2 needs no file, and the TrimUI Brick names its own battery, charger,
+ * setting and LEDs (board/brick/rootfs-overlay/etc/default/gauge).
+ */
+int lights_default(const char *text, const char *key, char *out, unsigned long n);
+
+/*
+ * The four lights on a board whose LEDs are one chain of RGB LEDs written as
+ * a frame (the TrimUI Brick's 23, /sys/class/led/frame from its kernel patch
+ * 0046: a word "RRGGBB" an LED, LED 0 first): which LEDs are each light,
+ * bottom to top, and how bright a lit channel is. The bits above become
+ * colours: the bottom light red (bit 0), green (bit 1) or amber (both), the
+ * three above it green.
+ */
+#define FRAME_LEDS_MAX 64
+#define FRAME_NONE     0xff
+
+struct lights_map {
+	int count;                           /* the LEDs in the chain */
+	unsigned char light[FRAME_LEDS_MAX]; /* each LED's light, 0 to 3, or FRAME_NONE */
+	int level;                           /* a lit channel, 1 to 255 */
+};
+
+/* `groups` is four groups of LEDs, bottom to top, a space between them, each
+ * "A-B" or "A" or "A,B,C" ("0-5 6-11 12-17 18-22"); `count` the LEDs in the
+ * chain (1 to FRAME_LEDS_MAX), `level` a lit channel's value. 0, and the map
+ * all dark, when the groups are not four, name an LED past the chain, or one
+ * LED twice. */
+int lights_map_parse(struct lights_map *m, const char *groups, int count, int level);
+
+/* `bits` (lights_frame's) as the frame's text, every LED's word and a
+ * newline, into out (cap bytes, ended): its length, or 0 when it does not
+ * fit */
+unsigned long lights_frame_text(const struct lights_map *m, int bits, char *out, unsigned long cap);
+
 #endif

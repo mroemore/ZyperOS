@@ -865,7 +865,10 @@ static void details_of(const char *b, const char *e, const char *name, game_meta
 	char v[ES_FIELD_MAX];
 
 	memset(m, 0, sizeof *m);
-	if (field(b, e, "name", v, sizeof v) && strcasecmp(v, name))
+	/* ES's own name for an unscraped file is its stem as it is, which
+	 * lib_title tidies better; the stem in other capitals is a name someone
+	 * gave it ("Airwolf" of an arcade set's airwolf.zip), and kept */
+	if (field(b, e, "name", v, sizeof v) && strcmp(v, name))
 		title_text(v, m->title, sizeof m->title);
 	field(b, e, "desc", m->synopsis, sizeof m->synopsis);
 	/* 19961121T000000, or 1996-11-21, or 1996: the year either way */
@@ -935,7 +938,8 @@ void es_import_free(es_import_list *l)
 	memset(l, 0, sizeof *l);
 }
 
-int es_import(const char *roms, const char *folder, const game_list *list, es_import_list *out)
+int es_import(const char *roms, const char *folder, const game_list *list, es_import_list *out,
+              bool (*keeps_name)(const game_entry *g, void *ctx), void *ctx)
 {
 	db_titles titles;
 	size_t len = 0;
@@ -973,8 +977,28 @@ int es_import(const char *roms, const char *folder, const game_list *list, es_im
 		if (!next_game(buf + off, buf + off + elen, &gs, &ge, &bb, &be)) continue;
 		details_of(bb, be, e->name, &m, &fav);
 		if (!meta_any(&m)) continue;
-		/* a row without a title: a scrape's prose, or a rename's */
-		if (db_game_get(db_lib(), folder, e->file, &have)) continue;
+		/* a row without a title: a scrape's prose, or a rename's. Before
+		 * 2026-11-30 the import read a <name> that was its file's stem in
+		 * other capitals as no name ("Airwolf" of airwolf.zip), and left
+		 * its row without one; that name goes in now where no Rename
+		 * emptied the title (db_game_title_fill), its favorite read already */
+		if (db_game_get(db_lib(), folder, e->file, &have)) {
+			if (m.title[0] && !strcasecmp(m.title, e->name)) {
+				if (!began) began = db_begin(db_lib());
+				if (db_game_title_fill(db_lib(), folder, e->file, m.title,
+				                       keeps_name && keeps_name(e, ctx))) {
+					char mine[8];
+
+					rows++;
+					/* on the shelf at once, where it is what the shelf
+					 * shows: not under the player's name or File Name */
+					if (out && !lib_names_file() &&
+					    !db_user_title(db_lib(), folder, e->file, mine, sizeof mine))
+						got_add(out, e->file, m.title, false);
+				}
+			}
+			continue;
+		}
 		if (!began) began = db_begin(db_lib());
 		if (!db_game_set(db_lib(), folder, e->file, &m)) continue;
 		rows++;

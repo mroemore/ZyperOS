@@ -22,3 +22,23 @@
 # It was a host for good on 2026-11-27 (test.2), a device for good on
 # 2026-11-28 (test.3 and test.4): with the hold, the host default again.
 ROLE=host
+
+# What the port's facts in the log add for test.6 (package/usbrole,
+# log_facts), read only. In test.5 (2026-11-29) a Wi-Fi adapter on the port
+# never showed (the host port's lines D+ 0 D- 0, as with nothing powered on
+# it) and a Mac on a USB-A to USB-C cable never saw the gadget, its pull-up on
+# and D+ high. The PHY's OTG port works with no driver (the lines follow the
+# pull-up), and the stock tree for my R36S-V21 has it disabled too, so turning
+# it on is not the fix it looked like; first what the hardware says:
+# - the regulators: vcc_host, the OTG port's own 5 V switch on GPIO0_B7 and
+#   the controller's vbus-supply (on in host mode) since test.7; usb_midu,
+#   the RK817's boost; and otg_switch, the RK817's switch out of its charger
+#   input, the controller's vbus-supply until test.6, which on the R36S feeds
+#   the DC side and not this port (the device tree,
+#   rk3326-gameconsole-r36s-zyperos.dts, says why), now off as unused;
+# - the RK3326's USB2 PHY's OTG port from its GRF registers at this base
+#   (status at +0x120: the ID pin, B-valid, A-valid, the lines; control at
+#   +0x100): whether the board grounds ID, whether the port's own 5 V or a
+#   computer's reaches the PHY, and whether the lines move at a plug.
+FACTS_REGULATORS="vcc_host usb_midu otg_switch"
+FACTS_PX30_USB2PHY=0xff2c0000

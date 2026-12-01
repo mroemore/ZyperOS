@@ -23,6 +23,7 @@
  *
  * Links tools/pkkeys.c, src/db.c and SQLite, and NOT SDL. */
 #include "../src/db.h"
+#include "../src/device/brick_input.h"
 #include "../src/device/pixel2_levels.h"
 #include "../src/eqdsp.h"
 #include "../src/keyrepeat.h"
@@ -579,6 +580,74 @@ static void the_menu_tap(void)
 	ck(!pkkeys_menu_tapped(&r.k), "MENU pressed, a resync, MENU let go: no tap");
 }
 
+/* ---- the Brick's keys: its own table ---------------------------------------
+ *
+ * MENU is BTN_MODE there, and its brightness keys are its own, F1 and F2
+ * (BTN_THUMBL, BTN_THUMBR): a step of the backlight whatever MENU does, held
+ * repeating on the launcher's clock, the boost's hold on F2 at the top as on
+ * MENU+VOL+; MENU tapped alone is the menu; the volume keys the volume. */
+#define BRICK_MENU 0x13c   /* BTN_MODE */
+#define BRICK_F1   0x13d   /* BTN_THUMBL: brightness down */
+#define BRICK_F2   0x13e   /* BTN_THUMBR: brightness up */
+static const dev_input BRICK_IN = BRICK_INPUT;
+
+static void the_brick(void)
+{
+	rig r;
+	pk_key e[2];
+
+	rig_init(&r, 4, 7);
+	pkkeys_use(&r.k, &BRICK_IN);
+	tap(&r, BRICK_F2, 80);
+	ck(r.n == 1 && r.step[0].kind == PK_BRIGHT && r.step[0].dir == 1 && r.l.bright == 8 && r.l.vol == 4,
+	   "brick: F2, the backlight up a rung; brightness %d", r.l.bright);
+	tap(&r, BRICK_F1, 80);
+	ck(r.l.bright == 7 && r.l.vol == 4 && !pkkeys_menu_tapped(&r.k), "brick: F1, down a rung, no menu");
+	tap(&r, PK_KEY_VOLUMEUP, 80);
+	ck(r.l.vol == 5 && r.l.bright == 7, "brick: VOL+, the volume; volume %d", r.l.vol);
+
+	/* Held: the launcher's repeat, as a volume key's */
+	rig_init(&r, 4, 2);
+	pkkeys_use(&r.k, &BRICK_IN);
+	e[0] = ev(r.now * 1000, BRICK_F2, 1);
+	pass(&r, e, 1, r.now * 1000 + 100);
+	run_to(&r, r.now + REPEAT_DELAY_MS + 2 * REPEAT_RATE_MS + 10);
+	e[0] = ev(r.now * 1000, BRICK_F2, 0);
+	pass(&r, e, 1, r.now * 1000 + 100);
+	ck(r.n == 4 && r.step[1].held && r.l.bright == 6 && pkkeys_wait(&r.k, r.now) < 0,
+	   "brick: F2 held, a step and three repeats, then nothing held; brightness %d, %d steps", r.l.bright, r.n);
+
+	/* MENU by its own code: a tap alone is the menu; F2 under it a step of
+	 * the backlight still, and MENU then opens nothing */
+	rig_init(&r, 4, 7);
+	pkkeys_use(&r.k, &BRICK_IN);
+	tap(&r, BRICK_MENU, 120);
+	ck(pkkeys_menu_tapped(&r.k) && r.n == 0, "brick: MENU (BTN_MODE) alone, the menu");
+	tap(&r, PK_BTN_MENU, 120);
+	ck(!pkkeys_menu_tapped(&r.k), "brick: the Pixel 2's MENU code is nothing there");
+	e[0] = ev(r.now * 1000, BRICK_MENU, 1);
+	pass(&r, e, 1, r.now * 1000 + 100);
+	tap(&r, BRICK_F2, 80);
+	e[0] = ev(r.now * 1000, BRICK_MENU, 0);
+	pass(&r, e, 1, r.now * 1000 + 100);
+	ck(r.l.bright == 8 && !pkkeys_menu_tapped(&r.k), "brick: MENU+F2, the backlight, and no menu");
+
+	/* The boost's hold is F2's at the top, as MENU+VOL+ on the Pixel 2 */
+	rig_init(&r, 4, PK_BRIGHT_MAX);
+	pkkeys_use(&r.k, &BRICK_IN);
+	e[0] = ev(r.now * 1000, BRICK_F2, 1);
+	pass(&r, e, 1, r.now * 1000 + 100);
+	ck(pkkeys_up_held(&r.k, PK_BRIGHT) && !pkkeys_up_held(&r.k, PK_VOLUME),
+	   "brick: F2 held is the backlight's up, for the boost; not the volume's");
+	e[0] = ev(r.now * 1000, BRICK_F2, 0);
+	pass(&r, e, 1, r.now * 1000 + 100);
+	ck(!pkkeys_up_held(&r.k, PK_BRIGHT), "brick: F2 let go, nothing held");
+	/* And on the Pixel 2's table F1 and F2 are no keys at all */
+	rig_init(&r, 4, 7);
+	tap(&r, BRICK_F2, 80);
+	ck(r.n == 0 && r.l.bright == 7, "pixel2: BTN_THUMBR is nothing");
+}
+
 /* ---- the steps and the log ------------------------------------------------------ */
 
 static void the_log(void)
@@ -661,7 +730,7 @@ static void the_database(bool boost)
 	/* portkeys opens it as main() does and loads the levels */
 	rig_init(&r, -1, -1);
 	ck(sqlite3_open_v2(path, &r.db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK, "db: portkeys opens it");
-	pk_levels_load(r.db, bl, &r.l);
+	pk_levels_load(r.db, bl, bright_ladder, &r.l);
 	ck(r.l.vol == 4 && r.l.bright == 7, "db: portkeys loads 4 and 7; got %d and %d", r.l.vol, r.l.bright);
 	if (boost) {
 		pk_boost_init(&bo, share);
@@ -710,11 +779,11 @@ static void the_database(bool boost)
 		fclose(f);
 	}
 	sqlite3_open_v2(path, &r.db, SQLITE_OPEN_READWRITE, NULL);
-	pk_levels_load(r.db, bl, &r.l);
+	pk_levels_load(r.db, bl, bright_ladder, &r.l);
 	ck(r.l.bright == 9, "db: no brightness saved, the panel at %d: rung 9; got %d", bright_ladder[9] + 3, r.l.bright);
 	sqlite3_close(r.db);
 	unlink(bl);
-	pk_levels_load(NULL, bl, &r.l);
+	pk_levels_load(NULL, bl, bright_ladder, &r.l);
 	ck(r.l.vol == -1 && r.l.bright == BRIGHT_MAX / 2, "db: none at all: volume untouched, brightness the middle; got %d, %d",
 	   r.l.vol, r.l.bright);
 
@@ -918,7 +987,7 @@ static bool rig_boost(rig *r, pk_boost *bo, const scratch *sc)
 {
 	rig_init(r, -1, -1);
 	if (sqlite3_open_v2(sc->db, &r->db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) return false;
-	pk_levels_load(r->db, "/nonexistent", &r->l);
+	pk_levels_load(r->db, "/nonexistent", bright_ladder, &r->l);
 	pk_boost_init(bo, sc->share);
 	r->bo = bo;
 	r->now = 10000;
@@ -1325,9 +1394,9 @@ static void the_screenshot_feel(void)
 					ck(f.voice == want_voice,
 					   "feel: UI Sounds %s, the shutter in voice %d (-1 none); got %d",
 					   sounds[b] ? sounds[b] : "(none)", want_voice, f.voice);
-					ck(f.device && !strcmp(f.device, uisound_device(&st)),
+					ck(f.device && !strcmp(f.device, uisound_device(&st, false)),
 					   "feel: %s, the shutter on %s, as the launcher's own sounds; got %s",
-					   dac ? "a DAC in" : wired ? "headphones" : "the speaker", uisound_device(&st),
+					   dac ? "a DAC in" : wired ? "headphones" : "the speaker", uisound_device(&st, false),
 					   f.device ? f.device : "(none)");
 					ck(f.left == wl && f.right == wr,
 					   "feel: Audio Channels %s on %s, sides %d %d; got %d %d",
@@ -1892,6 +1961,7 @@ int main(void)
 	the_clock();
 	the_resync();
 	the_menu_tap();
+	the_brick();
 	the_log();
 	the_database(false);
 	the_database(true);

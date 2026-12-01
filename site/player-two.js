@@ -12,9 +12,15 @@
   const canvases = [...section.querySelectorAll('[data-p2-screen]')];
   const screens = canvases.map(canvas => canvas.getContext('2d'));
   const handheld = section.querySelector('.p2-handheld');
-  const modelCanvas = section.querySelector('[data-p2-model-view]');
   const handheldScreen = section.querySelector('[data-p2-screen="handheld"]');
-  let modelView = null, modelFailed = false;
+  // The handheld the hero picked (site/devices.json, in #device-data): each
+  // one has its poster and canvas here (mk/site_devices.py), the chosen one
+  // shown. Its model loads the first time it is chosen while the section is
+  // in view; one that fails leaves its poster and the plain game screen.
+  const deviceList = JSON.parse(document.querySelector('#device-data')?.textContent || '{"devices":[]}').devices;
+  const chosen = () => document.querySelector('input[name="device"]:checked')?.value || deviceList[0]?.id;
+  const views = new Map();
+  let modelView = null, modelWanted = false;
   const frame = document.createElement('canvas');
   frame.width = 320; frame.height = 240;
   const ctx = frame.getContext('2d');
@@ -176,26 +182,41 @@
     }
   }
 
-  function modelFallback() {
-    modelFailed = true; modelView = null;
+  function modelFallback(id = chosen()) {
+    views.set(id, 'failed');
+    section.querySelector(`.p2-device[data-model="${id}"] [data-p2-model-view]`)?.setAttribute('aria-hidden', 'true');
+    if (id !== chosen()) return;
+    modelView = null;
     handheld.dataset.p2Model = 'fallback';
-    modelCanvas?.setAttribute('aria-hidden', 'true');
   }
   async function loadModel() {
-    if (!modelCanvas || !handheldScreen) return;
+    const id = chosen();
+    const canvas = section.querySelector(`.p2-device[data-model="${id}"] [data-p2-model-view]`);
+    if (!canvas || !handheldScreen) return;
+    const known = views.get(id);
+    modelView = known && known !== 'failed' && known !== 'loading' ? known : null;
+    handheld.dataset.p2Model = modelView ? 'ready' : known === 'failed' ? 'fallback' : 'loading';
+    if (modelView) { modelView.updateScreen(); return; }
+    if (known) return;
+    views.set(id, 'loading');
+    canvas.addEventListener('webglcontextlost', () => modelFallback(id));
     try {
+      const d = deviceList.find(item => item.id === id) || {};
       const { mount } = await import('./pixel2.js');
-      const view = await mount(modelCanvas, {
-        screenSource: handheldScreen, turntable: false, interactive: false,
+      const view = await mount(canvas, {
+        glb: d.glb, studio: d.studio, screenSource: handheldScreen, turntable: false, interactive: false,
         pose: { pitch: 0.035, yaw: -0.28, roll: -0.015 }
       });
-      if (modelFailed) return;
+      if (views.get(id) === 'failed') return;
+      views.set(id, view);
+      canvas.removeAttribute('aria-hidden');
+      if (id !== chosen()) return;
       modelView = view;
       modelView.updateScreen();
       handheld.dataset.p2Model = 'ready';
-      modelCanvas.removeAttribute('aria-hidden');
-    } catch { modelFallback(); }
+    } catch { modelFallback(id); }
   }
+  document.querySelectorAll('input[name="device"]').forEach(input => input.addEventListener('change', () => { if (modelWanted) loadModel(); }));
 
   function press(source, input) {
     const alreadyHeld = inputIs(input);
@@ -260,14 +281,11 @@
   section.querySelectorAll('.p2-game-fallback').forEach(fallback => { fallback.hidden = true; });
   canvases.forEach(canvas => { canvas.hidden = false; });
   fresh();
-  if (modelCanvas) {
-    modelCanvas.addEventListener('webglcontextlost', modelFallback);
-    if ('IntersectionObserver' in window) {
-      const modelObserver = new IntersectionObserver(entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return;
-        modelObserver.disconnect(); loadModel();
-      }, { rootMargin: '300px' });
-      modelObserver.observe(handheld);
-    } else loadModel();
-  }
+  if ('IntersectionObserver' in window) {
+    const modelObserver = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      modelObserver.disconnect(); modelWanted = true; loadModel();
+    }, { rootMargin: '300px' });
+    modelObserver.observe(handheld);
+  } else { modelWanted = true; loadModel(); }
 })();

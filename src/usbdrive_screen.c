@@ -645,7 +645,7 @@ static void replug_on(unsigned plug);
 
 static void phone_said_on(unsigned plug);
 /* The plug answered Phone, 0 none: only its tethering is acted on by itself
- * (phone_link_due) */
+ * (phone_link_follow) */
 static unsigned g_phone_plug;
 
 static void replug_off(void);
@@ -779,9 +779,9 @@ void usb_power_ask(app *a, unsigned plug)
 		return;
 	}
 	/* A phone: powered, so it is on the handheld's bus as a device, and
-	 * asked for its USB tethering, until the cable comes out or File
-	 * Transfer opens on its network (phone_link_follow); an iPhone's own
-	 * message once it is seen (power_follow) */
+	 * asked for its USB tethering, until the cable comes out or its
+	 * network has an address (phone_link_follow); an iPhone's own message
+	 * once it is seen (power_follow) */
 	if (choice == UP_PHONE) {
 		plat_usb_power_grant(plug);
 		g_phone_plug = plug;
@@ -858,25 +858,36 @@ static void replug_off(void)
 	redraw_now();
 }
 
-/* A phone's USB tethering (phonelink.h), looked at twice a second while
- * the port powers the plug the player answered Phone for: true once a link,
- * when it has its address and File Transfer is not on (`xfer_on`), so the
- * shelf opens it there. The phone message goes then: its words are done.
- * Only for that plug: a network device on a plug answered USB Accessory, or
- * powered by Automatic, is never given a lease or a File Transfer by itself
- * (anything can say it is a USB network). MENU's USB File Transfer opens
- * on the phone's link again once it has its address. */
-bool phone_link_due(bool xfer_on)
+/* A phone's USB tethering (phonelink.h), looked at twice a second from the
+ * shelf while the port powers the plug the player answered Phone for: its
+ * interface named, brought up and its lease asked for (plat_phone_link), and
+ * once a link, when it has its address, the phone message goes: its words
+ * are done. File Transfer does not open by itself on it (#481: "it shouldn't
+ * pop up when a phone is only sharing its connection"): the top bar's link
+ * mark says the handheld is online through the phone, and MENU's USB File
+ * Transfer opens on the link while it has its address. Only for that plug:
+ * a network device on a plug answered USB Accessory, or powered by
+ * Automatic, is never given a lease by itself (anything can say it is a USB
+ * network). The link mark comes and goes with the route out
+ * (net_via_phone), so a frame is asked for when that changes: a shelf at
+ * rest draws nothing until something does. */
+void phone_link_follow(void)
 {
 	static unsigned looked;
 	static char last[64];
 	static bool acted;                  /* plat_phone_link set it up */
+	static bool via;                    /* the route out was the phone's */
 	unsigned now = plat_now_ms();
 	char ifname[32], ip[64];
 	usb_power p = { 0 };
 
-	if (looked && now - looked < 500u) return false;
+	if (looked && now - looked < 500u) return;
 	looked = now ? now : 1;
+	if (net_via_phone() != via) {
+		via = !via;
+		fprintf(stderr, "usb: %s\n", via ? "online through the phone" : "no longer online through the phone");
+		redraw_now();
+	}
 	if (!g_phone_plug || !plat_usb_power(&p) || !p.host || p.plug != g_phone_plug) {
 		/* not the phone's plug, or the port no host: none is looked for
 		 * (the scan is for the host's devices); the phone just gone, its
@@ -887,16 +898,15 @@ bool phone_link_due(bool xfer_on)
 		}
 		if (last[0]) phonelink_new(last, NULL, NULL);
 		if (g_phone_plug && p.known && p.plug != g_phone_plug) g_phone_plug = 0;
-		return false;
+		return;
 	}
 	acted = true;
 	if (!plat_phone_link(true, ifname, sizeof ifname, ip, sizeof ip)) ifname[0] = ip[0] = '\0';
-	if (!phonelink_new(last, ifname, ip) || xfer_on) return false;
+	if (!phonelink_new(last, ifname, ip)) return;
 	fprintf(stderr, "usb: the phone shared its network: %s on %s\n", ip, ifname);
 	ulog_note("phone network");
 	if (g_replug.on && (g_replug.say == USBPOWER_SAY_PHONE || g_replug.say == USBPOWER_SAY_IPHONE))
 		replug_off();
-	return true;
 }
 
 bool usb_questions(app *a)

@@ -247,3 +247,71 @@ int ur_request_held(const char *text)
 
 	return pid > 0 && (kill((pid_t)pid, 0) == 0 || errno == EPERM);
 }
+
+int ur_default(const char *text, const char *key, char *out, unsigned long n)
+{
+	size_t len = strlen(key);
+
+	if (!n) return 0;
+	out[0] = '\0';
+	for (const char *l = text; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+		const char *v, *end;
+		unsigned long k = 0;
+
+		if (strncmp(l, key, len) || l[len] != '=') continue;
+		v = l + len + 1;
+		end = strchr(v, '\n');
+		if (!end) end = v + strlen(v);
+		if (end > v && (*v == '"' || *v == '\'')) {
+			char q = *v++;
+
+			if (end > v && end[-1] == q) end--;
+		}
+		while (v < end && k + 1 < n) out[k++] = *v++;
+		out[k] = '\0';
+		return k > 0;
+	}
+	return 0;
+}
+
+void ur_regulator_line(const char *state, const char *microvolts, const char *users,
+                       char *out, unsigned long n)
+{
+	int k;
+
+	if (!n) return;
+	k = snprintf(out, n, "%s%s%s%s%s%s%s",
+	             state ? state : "",
+	             state && (microvolts || users) ? ", " : "",
+	             microvolts ? microvolts : "", microvolts ? " uV" : "",
+	             microvolts && users ? ", " : "",
+	             users ? users : "",
+	             users ? (strcmp(users, "1") ? " users" : " user") : "");
+	if (k <= 0 || !out[0]) snprintf(out, n, "-");
+}
+
+void ur_usb2phy_line(long status, long control, char *out, unsigned long n)
+{
+	unsigned long used = 0;
+	int k;
+
+	if (!n) return;
+	out[0] = '\0';
+	if (status >= 0)
+		k = snprintf(out, n, "ID %s, B-valid %ld, A-valid %ld, lines D+ %ld D- %ld (status 0x%08lx)",
+		             (status >> 6) & 1 ? "high (B)" : "grounded (A)", (status >> 9) & 1,
+		             (status >> 10) & 1, (status >> 4) & 1, (status >> 5) & 1,
+		             (unsigned long)status);
+	else
+		k = snprintf(out, n, "status unread");
+	if (k > 0) used = (unsigned long)k < n ? (unsigned long)k : n - 1;
+	if (used + 1 >= n) return;
+	if (control < 0)
+		snprintf(out + used, n - used, "; control unread");
+	else if (!(control & 0xffff))
+		snprintf(out + used, n - used, "; control 0x0000 (the controller's own)");
+	else if ((control & 0xffff) == 0x1d1)
+		snprintf(out + used, n - used, "; control 0x01d1 (suspended by the PHY's driver)");
+	else
+		snprintf(out + used, n - used, "; control 0x%04lx", (unsigned long)control & 0xffff);
+}

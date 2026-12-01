@@ -54,7 +54,7 @@ int sys_menu_zyperos_rows(const sys_ui *u, pm_row *out)
 		if (u->no_wifi && !u->cable_xfer && r == PM_XFER) continue;
 		if (u->no_bt && r == PM_BT) continue;
 		if (u->no_developer && r == PM_DEVELOPER) continue;
-		if (!u->update && r == PM_UPDATE) continue;
+		if (!u->update && (r == PM_UPDATE || r == PM_CHANNEL)) continue;
 		if (u->no_lights && r == PM_LIGHTS) continue;
 		if (u->no_charge_limit && r == PM_CHARGE) continue;
 		if (u->no_usb_power && r == PM_USB) continue;
@@ -89,7 +89,7 @@ pm_tab sys_menu_tab_of(pm_row r)
 	case PM_DEVELOPER:
 		return PT_CONNECTIONS;
 	case PM_CLOCK: case PM_HOURS: case PM_LANGUAGE: case PM_HOTKEYS: case PM_POWER: case PM_SLEEP:
-	case PM_CHARGE: case PM_LIGHTS: case PM_STORAGE: case PM_UPDATE:
+	case PM_CHARGE: case PM_LIGHTS: case PM_STORAGE: case PM_UPDATE: case PM_CHANNEL:
 		return PT_SYSTEM;
 	case PM_ABOUT: case PM_CONTROLS: case PM_TOUR:
 		return PT_ABOUT;
@@ -331,6 +331,7 @@ static const unsigned char PM_SOUND[PM_ROWS] = {
 	[PM_HOURS]      = MENU_SND_RING,
 	[PM_DEVELOPER]  = MENU_SND_RING,
 	[PM_USB]        = MENU_SND_RING,
+	[PM_CHANNEL]    = MENU_SND_RING,
 	/* A pick is heard as reward, or deny with nothing to pick */
 	[PM_RANDOM]     = MENU_SND_OWN,
 };
@@ -772,6 +773,9 @@ int sys_menu_build(const sys_ui *u, menu_row *out, menu_bufs *b,
 	/* How the card is used (src/storage.h): its value the room left */
 	full[PM_STORAGE]      = (menu_row){ T(S_STORAGE_TITLE), u->storage, true };
 	full[PM_UPDATE]       = (menu_row){ T(S_SYSMENU_UPDATE), u->update, true };
+	/* Stable or Test, turned over by left, right and A; Test asks first */
+	full[PM_CHANNEL]      = (menu_row){ T(S_UPDATE_CHANNEL),
+	                                   u->update_test ? T(S_UPDATE_CHANNEL_TEST) : T(S_UPDATE_CHANNEL_STABLE), true };
 	full[PM_ABOUT]        = (menu_row){ T(S_SYSMENU_ABOUT), NULL, true  };
 	/* Any game by its name, typed (src/search.h) */
 	full[PM_SEARCH]       = (menu_row){ T(S_SYSMENU_SEARCH), NULL, true  };

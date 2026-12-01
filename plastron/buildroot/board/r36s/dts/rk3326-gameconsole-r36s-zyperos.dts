@@ -49,13 +49,83 @@
 };
 
 /*
- * The OTG port a USB host from the controller's probe, its 5 V (the RK817's
- * otg_switch, the controller's vbus-supply) on, as ArkOS has it: a Wi-Fi
- * adapter works from the boot on. rk3326.dtsi's default
- * too; said here because the R36S's port is a host by design
- * (etc/default/usbrole, ROLE=host) and a device only while File Transfer
- * holds it (the launcher's src/usbport.h).
+ * The OTG port's 5 V: its own switch, turned on by GPIO0_B7, as the R36S
+ * maker's own tree has it for board R36S-V22 2024-12-18 2534 and 2535
+ * (vcc_host, regulator-fixed, gpio0 RK_PB7 active high, vin vccsys, the
+ * controller's vbus-supply; djparentx/dArkOSen-R36S at
+ * 28f5427f7ae953ee6e813618705baf569fef0f27, boot/dtb/r36s/) and dArkOSRE
+ * gives board R36S-V21 2024-12-18 2551 and 2552 (southoz/dArkOSRE-R36 at
+ * 3f372c85aa53a26b265c3dc0c2661ec0fae5faf0, files/BOOT/dtb/r36s/), and as
+ * the Odroid Go the R36S copies has it in mainline (rk3326-odroid-go.dtsi,
+ * vcc_host on gpio0 RK_PB7).
+ *
+ * ROCKNIX's tree gives the controller the RK817's otg_switch instead, as the
+ * Pixel 2's tree does. On the Pixel 2 that is right: one USB-C port both
+ * charges and is the OTG port, and otg_switch drives 5 V out of the RK817's
+ * charger input. The R36S charges from its own DC port, so otg_switch drives
+ * the RK817's input on the DC side and never the OTG connector: on board
+ * R36S-V21 2024-12-18 2604 (test.6, 2026-11-29) otg_switch and usb_midu were
+ * on and the RK817 read 5 V on its input, but the PHY's A-valid stayed 0 and
+ * a Wi-Fi adapter got no power, and a Mac's 5 V on the OTG port did not reach
+ * the RK817's input. The stock trees never turn otg_switch on either (their
+ * BSP charger turns it off at its start, and only the PHY's otg-port, disabled
+ * on every R36S tree, could turn it on), so it is left with no user here and
+ * the kernel turns it off as an unused regulator.
+ *
+ * Not always on, so dwc2 turns it on as a host and off before the device
+ * role (File Transfer, src/usbport.h; make check-usbhold), where a computer
+ * gives the port its 5 V.
+ */
+/ {
+	vcc_host: regulator-vcc-host {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_host";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&gpio0 RK_PB7 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vcc_host_en>;
+		vin-supply = <&vccsys>;
+	};
+};
+
+&pinctrl {
+	usb {
+		vcc_host_en: vcc-host-en {
+			rockchip,pins = <0 RK_PB7 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+/*
+ * GPIO0_B7 is PWM0's pin too (px30.dtsi's pwm0_pin), and ROCKNIX's tree gives
+ * PWM0 to the joypad for a rumble motor with no strength (rumble-boost 0).
+ * The R36S has no motor (docs/devices/r36s.md, "The hardware"). Left on, the
+ * PWM's probe would take the pin back from the GPIO and turn the port's 5 V
+ * off, by probe order alone. The stock trees for board R36S-V22 2534 and
+ * 2535 have both on the pin; here the pin is the 5 V's alone. Without
+ * pwm-names the joypad has no rumble (rocknix-singleadc-joypad's has_rumble).
+ */
+&pwm0 {
+	status = "disabled";
+};
+
+&joypad {
+	/delete-property/ pwms;
+	/delete-property/ pwm-names;
+	/delete-property/ rumble-boost-weak;
+	/delete-property/ rumble-boost-strong;
+};
+
+/*
+ * The OTG port a USB host from the controller's probe, its 5 V (vcc_host,
+ * above) on, as ArkOS has it: a Wi-Fi adapter works from the boot on.
+ * rk3326.dtsi's default too; said here because the R36S's port is a host by
+ * design (etc/default/usbrole, ROLE=host) and a device only while File
+ * Transfer holds it (the launcher's src/usbport.h).
  */
 &usb20_otg {
+	vbus-supply = <&vcc_host>;
 	role-switch-default-mode = "host";
 };

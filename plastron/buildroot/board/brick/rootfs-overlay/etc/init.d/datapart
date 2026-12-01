@@ -40,13 +40,28 @@ clock_once() {
 # flag for good once it has mounted a dirty volume, however cleanly it is
 # unmounted after. The flag is one bit of the boot sector, so a clean boot
 # pays for reading one byte: bit 1 of exFAT's VolumeFlags (byte 106).
+#
+# The boot screen shows how far the check is, as on the Pixel 2: the splash's
+# cardcheck.sh tells the splash its process and how much the card's last
+# check measured, which it keeps on the boot partition (GPT name boot). Run
+# in the background and waited for, only so its process is known.
+CARDCHECK=${CARDCHECK:-/usr/share/splash/cardcheck.sh}
 repair() {
+	local t0 t1 rest rc pid cc=
 	state=$(od -An -tu1 -j106 -N1 $1)
 	[ $(( state & 2 )) -eq 0 ] && return
 	stage C3
 	echo "datapart: $1 was not unmounted cleanly; checking it" > /dev/kmsg
-	fsck.exfat -p $1 > /dev/null 2>&1
-	echo "datapart: fsck.exfat finished with status $?" > /dev/kmsg
+	[ -r $CARDCHECK ] && . $CARDCHECK && cardcheck_begin $1 "$(part boot)" && cc=1
+	read -r t0 rest < /proc/uptime
+	fsck.exfat -p $1 > /dev/null 2>&1 &
+	pid=$!
+	[ -n "$cc" ] && cardcheck_ask $pid $t0
+	wait $pid
+	rc=$?
+	echo "datapart: fsck.exfat finished with status $rc" > /dev/kmsg
+	read -r t1 rest < /proc/uptime
+	[ -n "$cc" ] && cardcheck_end $rc $t0 $t1
 }
 
 # A card partition's device, by its GPT name

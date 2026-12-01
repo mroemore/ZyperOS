@@ -10,14 +10,16 @@
  *
  * The output is ALSA's "default", opened by name as the interface sounds'
  * is (src/pcm_out.c, which both use): the system's dmix, so the music mixes
- * with the sounds of a press without either knowing. At the mix's own 48 kHz,
- * every track converted to it here (bgm_rs, src/bgm.h), so ALSA's plug has
- * nothing to convert. On the desktop build it is SDL's default audio device
+ * with the sounds of a press without either knowing; on a Bluetooth headset
+ * the launcher holds, its place in the launcher's own mix beside those
+ * sounds (src/pcm_share.h), the headset being one program's at a time. At
+ * the mix's own 48 kHz, every track converted to it here (bgm_rs,
+ * src/bgm.h), so ALSA's plug has nothing to convert. On the desktop build it is SDL's default audio device
  * instead. */
 #include "bgm.h"
 #include "eqdsp.h"
 #include "bgm_dec.h"
-#include "pcm_out.h"
+#include "pcm_share.h"
 
 #include <SDL.h>
 #include <stdio.h>
@@ -79,11 +81,11 @@ static struct {
 /* ---- the output ------------------------------------------------------------- */
 
 /* On the desktop build, SDL's queue holds as much as ALSA's buffer would. */
-static pcm_out g_pcm = {
+static pcm_share g_pcm = { .out = {
 	.who = "bgm", .rate = BGM_OUT_RATE, .buffer_us = BGM_LATENCY_US,
 	.samples = 1024, .ahead = (int)((long long)BGM_OUT_RATE * BGM_LATENCY_US / 1000000),
 	.poll_ms = 5, .tail_ms = 30,
-};
+} };
 
 /* ---- the thread ---------------------------------------------------------------- */
 
@@ -143,7 +145,7 @@ static void close_output(player *p, bool drain)
 {
 	p->open = false;
 	SDL_UnlockMutex(g.lock);
-	pcm_out_close(&g_pcm, drain);
+	pcm_share_close(&g_pcm, drain);
 	SDL_LockMutex(g.lock);
 }
 
@@ -317,7 +319,7 @@ static void fade_out(player *p)
 		p->gain = g1;
 		left -= n;
 		SDL_UnlockMutex(g.lock);
-		pcm_out_write(&g_pcm, g_out, n);
+		pcm_share_write(&g_pcm, g_out, n);
 		SDL_LockMutex(g.lock);
 	}
 	p->gain = 0;
@@ -386,7 +388,7 @@ static int run(void *unused)
 
 			snprintf(dev, sizeof dev, "%s", g.want);
 			SDL_UnlockMutex(g.lock);
-			ok = pcm_out_open(&g_pcm, dev);
+			ok = pcm_share_open(&g_pcm, dev);
 			SDL_LockMutex(g.lock);
 			if (!ok) {
 				p.retry_at = SDL_GetTicks() + BGM_RETRY_MS;
@@ -415,7 +417,7 @@ static int run(void *unused)
 		else if (g.mono) bgm_mono(g_out, n);
 		p.gain = g1;
 		SDL_UnlockMutex(g.lock);
-		n = pcm_out_write(&g_pcm, g_out, n) ? 0 : -1;
+		n = pcm_share_write(&g_pcm, g_out, n) ? 0 : -1;
 		SDL_LockMutex(g.lock);
 		if (n < 0) {
 			close_output(&p, false);

@@ -17,7 +17,8 @@ deployment asset goes in site/models/brick.glb.
 
 The poster is drawn at the Pixel 2 poster's scale (8.807 px a millimetre:
 its 109 mm frame over 960 px), in the same pose, light and camera, so the
-page can stand the two side by side, true to size.
+page can stand the two side by side, true to size. --render also draws the
+music section's picture the same way, its Now Playing on the screen.
 """
 import math
 import sys
@@ -403,4 +404,10 @@ if '--render' in sys.argv:
     thumb=bpy.data.images.load(str(ROOT/'site/models/brick-poster.png'))
     thumb.scale(thumb.size[0]//4,thumb.size[1]//4)
     thumb.filepath_raw=str(ROOT/'site/models/brick-thumb.png'); thumb.file_format='PNG'; thumb.save()
+    # The music section's picture, as the Pixel 2's: the same pose and
+    # scale, its own Now Playing (res/readme/brick/nowplaying.png) on the screen
+    image.image=bpy.data.images.load(str(ROOT/'res/readme/brick/nowplaying.png'))
+    scene.render.filepath=str(OUT/'music.png')
+    bpy.ops.render.render(write_still=True)
+    bpy.data.images['Render Result'].save_render(str(ROOT/'site/models/brick-music.png'))
 print('Brick asset:',ROOT/'site/models/brick.glb')

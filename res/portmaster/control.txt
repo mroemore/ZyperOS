@@ -1,9 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 #
-# PortMaster's control.txt for ZyperOS on the GKD Pixel 2. Every port sources
-# it first, for where things are ($directory, $controlfolder), how to run its
-# helpers ($ESUDO, $GPTOKEYB) and the controller (get_controls).
+# PortMaster's control.txt for ZyperOS, on every handheld that runs ports.
+# Every port sources it first, for where things are ($directory,
+# $controlfolder), how to run its helpers ($ESUDO, $GPTOKEYB) and the
+# controller (get_controls). What a handheld is (its name, its chip, its
+# screen, its terminal) is its own file, sd/<device>/portmaster.txt in
+# ZyperOS's tree, which mk/payload.sh puts in ZyperOS/portmaster/device.txt
+# and this sources.
 #
 # launch.sh copies this over Roms/Ports/PortMaster/control.txt before each
 # port runs: PortMaster's own install and updates write one for whichever
@@ -13,7 +17,6 @@
 # the card is exFAT, which matches names without regard to case, so the
 # /roms/ports every port names is the shelf's Roms/Ports.
 
-CUR_TTY=/dev/tty0
 directory="roms"
 controlfolder="/$directory/ports/PortMaster"
 
@@ -26,31 +29,29 @@ ESUDOKILL2="-1"
 export SDL_GAMECONTROLLERCONFIG_FILE="$controlfolder/gamecontrollerdb.txt"
 SDLDBFILE="${SDL_GAMECONTROLLERCONFIG_FILE}"
 
-# SDL 2.32 passes over a display it can't become DRM master of, and
-# PortMaster's own window starts SDL while PortMaster's splash (a LOVE
-# program) still holds the display: "No available video device", and
-# PortMaster closed at once (found in QEMU, 2026-11-08). SDL takes master
-# itself when it makes its window, which PortMaster does once its splash has
-# gone. Nothing else holds the display while a port runs (plastron's splash
-# --still lets go of it after its one picture), so for a port it changes
-# nothing.
-export SDL_KMSDRM_REQUIRE_DRM_MASTER=0
 SDLDBUSERFILE="${HOME}/.config/SDL-GameControllerDB/gamecontrollerdb.txt"
 [ ! -f "${SDLDBUSERFILE}" ] && SDLDBUSERFILE="${controlfolder}/gamecontrollerdb.txt"
 
-# The Pixel 2's buttons come from ROCKNIX's joypad driver, which reports the
-# standard gamepad codes (BTN_SOUTH, BTN_DPAD_UP, ...) and no axes. SDL maps
-# such a pad by itself (plastron's SDL2 is patched to see a pad with no axes
-# at all), so there is no database line to pick out: an empty file, and SDL's
-# own mapping. No sticks.
+# The handheld's own file (sd/<device>/portmaster.txt), first: its terminal
+# (CUR_TTY), its pad's name for PortMaster (PM_PARAM_DEVICE), what its video
+# needs said, and pm_device, its facts, for after device_info.txt below
+source /mnt/SDCARD/ZyperOS/portmaster/device.txt
+
+# Both pads report the standard gamepad codes (BTN_SOUTH, BTN_DPAD_UP, ...)
+# and no axes: the Pixel 2's from ROCKNIX's joypad driver, the Brick's from
+# plastron's brick-pad, which sends the Pixel 2's codes. SDL maps such a pad
+# by itself (plastron's SDL2 is patched to see a pad with no axes at all), so
+# there is no database line to pick out: an empty file, and SDL's own
+# mapping. No sticks.
 #
-# The hotkey is SELECT, not guide: SDL's own mapping takes guide only from
-# BTN_MODE, and MENU here is BTN_TRIGGER_HAPPY1. SELECT + START closes a port.
+# The hotkey is SELECT, not guide: MENU is ZyperOS's in-game menu (portkeys),
+# BTN_TRIGGER_HAPPY1 on the Pixel 2, which SDL's mapping takes for no guide,
+# and BTN_MODE on the Brick. SELECT + START closes a port.
 get_controls() {
   ANALOGSTICKS=0
   LOWRES="N"
   DEVICE=""
-  param_device="gkd-pixel2"
+  param_device="$PM_PARAM_DEVICE"
   export HOTKEY="back"
   export SDL_GAMECONTROLLERCONFIG_FILE="/tmp/gamecontrollerdb.txt"
   : > /tmp/gamecontrollerdb.txt
@@ -61,21 +62,15 @@ source $controlfolder/device_info.txt
 source $controlfolder/funcs.txt
 
 # device_info.txt guesses from /etc/os-release and the device tree; these it
-# can't know or gets wrong here.
+# can't know or gets wrong here: ZyperOS, and the handheld as its own file
+# says it (DEVICE_NAME and the rest, pm_device below)
 CFW_NAME="ZyperOS"
 CFW_VERSION="$(cat /mnt/SDCARD/ZyperOS/VERSION 2> /dev/null || echo Unknown)"
-DEVICE_NAME="GKD Pixel 2"
-DEVICE_CPU="RK3326"
 DEVICE_ARCH="aarch64"
 DEVICE_HAS_AARCH64="Y"
 DEVICE_HAS_ARMHF="N"
-DEVICE_RAM=1
-DISPLAY_WIDTH=640
-DISPLAY_HEIGHT=480
-ASPECT_X=4
-ASPECT_Y=3
 ANALOG_STICKS=0
-DISPLAY_ORIENTATION=0
+pm_device
 
 GPTOKEYB2="$ESUDO env LD_PRELOAD=$controlfolder/libinterpose.${DEVICE_ARCH}.so $controlfolder/gptokeyb2 $ESUDOKILL2"
 GPTOKEYB="$ESUDO $controlfolder/gptokeyb $ESUDOKILL"

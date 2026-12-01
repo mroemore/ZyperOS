@@ -64,8 +64,24 @@ bool up_path_ok(const char *p);
 /* The reserved top-level names in a ZyperOS folder, never in a manifest:
  * .files, .update, .ready, .trial, .staged. */
 bool up_path_reserved(const char *p);
-/* 0.10.0 > 0.9.2; 0.2.0-beta.1 < 0.2.0. Returns <0, 0, >0. */
+/* 0.10.0 > 0.9.2; 0.2.0-beta.1 < 0.2.0; 1.1.1-rc.10 > 1.1.1-rc.9 (a
+ * suffix's parts compared as semver's are: numbers as numbers). Returns
+ * <0, 0, >0. */
 int up_version_cmp(const char *a, const char *b);
+
+/* The update channel's pick (update/channel.c, docs/updates.md "Channels"):
+ * from GitHub's release list (its JSON), the newest release candidate and
+ * the newest stable release that carry `asset` (this device's list), by
+ * tag; "" for none. Drafts, test cards (test/v...), kits and anything not
+ * tagged v<a.b.c> or v<a.b.c>-rc.<n> are passed by. */
+typedef struct {
+	char rc[64], stable[64];
+	int releases;           /* how many the list had */
+} up_pick;
+bool up_releases_pick(const char *json, size_t len, const char *asset, up_pick *out, char *err, size_t errn);
+/* 1 a stable release's tag (v1.1.0), 2 a release candidate's (v1.1.1-rc.3),
+ * 0 anything else */
+int up_tag_kind(const char *tag);
 /* The key id of a raw Ed25519 public key: the first 8 bytes of its SHA-256,
  * in hex. Used for the manifest's sign line and the key's file name. */
 bool up_key_id(const char *pem_path, char out[17]);
@@ -86,6 +102,7 @@ typedef struct {
 	char slot[4], other[32];/* the slot that runs, the other slot's version */
 	int files_done, files_total;
 	uint64_t need;          /* state space: the free room it needs, its margin in */
+	char channel[8];        /* "test" on the Test channel, else empty */
 	char message[160];
 } up_status;
 void up_status_write(up_status *s);

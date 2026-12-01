@@ -1,0 +1,86 @@
+name: New device
+description: Bring ZyperOS to a handheld it does not run on yet, or say you have it running.
+title: "New device: <maker and model>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Read [docs/porting.md](https://github.com/tarikbc/ZyperOS/blob/main/docs/porting.md) first: it says what a port needs, step by step, and which handheld to copy. Every hardware fact needs a source (the stock firmware, upstream Linux, another firmware at a named commit, or a measurement on a unit), so say where each answer below comes from.
+  - type: input
+    id: handheld
+    attributes:
+      label: Handheld
+      description: Maker, model and the name on its box.
+      placeholder: Anbernic RG35XX SP
+    validations:
+      required: true
+  - type: input
+    id: soc
+    attributes:
+      label: Chip (SoC)
+      description: The SoC, and the PMIC, GPU and Wi-Fi chip where you know them.
+      placeholder: Rockchip RK3326, RK817, Mali-G31, no Wi-Fi
+    validations:
+      required: true
+  - type: textarea
+    id: boards
+    attributes:
+      label: Board revisions and screens
+      description: The board names printed on the units you know of (a photo helps), the screen's resolution and size, and any clones or revisions that differ.
+    validations:
+      required: true
+  - type: textarea
+    id: stock
+    attributes:
+      label: Stock firmware and other firmwares
+      description: The stock firmware's version, and where its device tree, kernel or scripts can be read. Other firmwares that run on it (ROCKNIX, Knulli, muOS, ArkOS) with a link and a commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: closest
+    attributes:
+      label: Closest handheld ZyperOS runs on
+      description: docs/porting.md, "Pick the device to copy".
+      options:
+        - R36S or GKD Pixel 2 (Rockchip RK3326, mainline kernel)
+        - TrimUI Brick or Smart Pro (Allwinner A133P, Allwinner's 4.9 kernel)
+        - None of them (another chip or kernel)
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works on a ZyperOS card so far
+      description: Tick only what you have seen on a real unit.
+      options:
+        - label: It boots to the launcher
+        - label: The screen (right size and turn)
+        - label: Every key, the sticks too
+        - label: Sound and volume
+        - label: Brightness
+        - label: Battery level and charging
+        - label: Sleep and wake (a lid too, where it has one)
+        - label: Wi-Fi
+        - label: USB (File Transfer, charging)
+        - label: Games in Diatom
+        - label: Rumble
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you did, and what does not work
+      description: Your branch or patches, and what fails, with where you think the cause is.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The start's log (zyperos-setup.txt on the boot partition, .userdata/<id>/logs/zyperos.log on the games partition), dmesg, and evtest or getevent for the keys. Long logs as a file.
+      render: text
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: The rules for a port
+      options:
+        - label: I read CONTRIBUTING.md (root cause, not workarounds) and docs/porting.md
+          required: true
+        - label: I can test on a real unit, or I know someone who can

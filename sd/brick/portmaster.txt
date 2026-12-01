@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+#
+# The TrimUI Brick as PortMaster's control.txt says it (res/portmaster/
+# control.txt, which sources this from ZyperOS/portmaster/device.txt, where
+# mk/payload.sh puts it).
+
+# No console terminal: the Brick's kernel has no virtual terminals
+# (CONFIG_VT is off), so there is no /dev/tty0, and a port script's
+# "> $CUR_TTY" would make a file of that name. Its messages go nowhere, as
+# on TrimUI's own system (PortMaster's mod_TrimUI.txt gives /dev/fd/1).
+CUR_TTY=/dev/null
+
+# The pad's name for PortMaster's helpers (get_controls' param_device)
+PM_PARAM_DEVICE="trimui-brick"
+
+# SDL's video is plastron's pvrfb (sd/brick/device.sh exports it): every
+# window is the panel, 1024 x 768, drawn by the GE8300 through EGL. Nothing
+# more to say for it.
+
+# What device_info.txt guesses, put right. The chip by PortMaster's own name
+# for the A133P (device_info.txt's sun50iw10 is a133plus), with 1 GB.
+pm_device() {
+  DEVICE_NAME="TrimUI Brick"
+  DEVICE_CPU="a133plus"
+  DEVICE_RAM=1
+  DISPLAY_WIDTH=1024
+  DISPLAY_HEIGHT=768
+  ASPECT_X=4
+  ASPECT_Y=3
+  DISPLAY_ORIENTATION=0
+}

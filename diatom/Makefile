@@ -35,7 +35,7 @@ LDFLAGS += $(LZMA_LIBS)
 # Objects live under build/$(PORT)/ so host and cross builds cannot collide:
 # a leftover x86 main.o in a device link fails late and confusingly.
 BUILD := build/$(PORT)
-SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/screens.c src/chord.c src/stick.c src/hw.c src/now.c src/emumeter.c src/corefail.c src/player2.c src/statefile.c src/pace.c src/flipwatch.c src/fdsdisk.c src/sgb.c src/border.c port/$(PORT).c
+SRC   := src/main.c src/cheevos.c src/cheats.c src/core.c src/env.c src/scale.c src/audio.c src/save.c src/proto.c src/options.c src/zip.c src/levels.c src/screens.c src/chord.c src/stick.c src/hw.c src/now.c src/emumeter.c src/corefail.c src/player2.c src/statefile.c src/pace.c src/flipwatch.c src/fdsdisk.c src/sgb.c src/border.c src/loadpic.c src/loading.c port/$(PORT).c
 # Expanded where it is used, not here: a port's block below adds its own files
 # to SRC (the Pixel 2's bar, port/osdbar.c), and := took the list before they
 # were in it, so they were never built and the link failed.
@@ -77,75 +77,13 @@ LZ4_DIR := vendor/lz4
 LZ4_OBJ := $(BUILD)/$(LZ4_DIR)/lz4.o
 $(LZ4_OBJ): CFLAGS := -std=gnu11 -O3 -MMD -MP
 
-ifeq ($(PORT),desktop)
-  # sdl2-config ships with SDL2 itself; pkg-config is a separate install and is
-  # not always present. Prefer the one that comes with the dependency.
-  SDL_CFLAGS := $(shell sdl2-config --cflags 2>/dev/null || pkg-config --cflags sdl2 2>/dev/null)
-  SDL_LIBS   := $(shell sdl2-config --libs   2>/dev/null || pkg-config --libs   sdl2 2>/dev/null)
-  ifeq ($(strip $(SDL_LIBS)),)
-    $(error SDL2 not found: install it, or put sdl2-config/pkg-config on PATH)
-  endif
-  CFLAGS  += $(SDL_CFLAGS)
-  LDFLAGS += $(SDL_LIBS)
-  # NES player 2's share at the path in DIATOM_P2_SHARE when it is set, so a
-  # test (test/player2.py) never meets a real one. Here only: a device build
-  # writes /tmp/zyperos-p2, where p2d looks, whatever its environment says.
-  CFLAGS  += -DDIATOM_P2_SHARE_ENV
-  # dlopen lives in libc on macOS and on modern glibc; -ldl is harmless where
-  # it exists and absent where it does not. libm is separate on Linux, and
-  # macOS links it anyway: the resampler's cos() failed to link in a Linux
-  # build on 2026-10-01 without it.
-  ifeq ($(shell uname -s),Linux)
-    LDFLAGS += -ldl -lpthread -lm
-    # The test clock's spend (port/desktop.c, DIATOM_TEST_CLOCK), which the
-    # stub core finds by name, and that alone: every symbol exported would
-    # let the program's names stand in for a core's own. A Mac's program
-    # exports its names anyway, and a core's two-level namespace keeps them
-    # apart.
-    LDFLAGS += -Wl,--dynamic-list=port/desktop.dynlist
-  endif
-endif
+# The port's own libraries and the files it links beside port/$(PORT).c, in
+# port/$(PORT).mk: a new handheld's port brings its own, and nothing here
+# names one. A port on another's hardware includes that one's (port/r36s.mk).
+include port/$(PORT).mk
 # The stub's dlsym, in libdl on an older glibc
 ifeq ($(shell uname -s),Linux)
   STUB_LIBS := -ldl
-endif
-
-ifeq ($(PORT),brick)
-  # TrimUI Brick, on plastron. Built inside plastron's Buildroot, as the Pixel
-  # 2's is: it sets CC and puts a pkg-config on PATH that answers for the
-  # device system's own SDL2. The display is fbdev and the sound the codec's
-  # controls, which need no library.
-  PKG_CONFIG ?= pkg-config
-  # The level bar, ZyperOS's own drawing of it (port/osdbar.c), and the theme
-  # file the launcher writes for it to read (port/themefile.c), as on the Pixel 2;
-  # the Screen Colors' table math, which port/panelgamma_sunxi.h puts on the
-  # display (port/panelgamma.c); the FPS readout's drawing (port/hud.c), which
-  # the GPU path's shared drawing links. The GPU path draws with the
-  # PowerVR's EGL and GLES, whose headers and pkg-config files plastron's
-  # pvr-ge8300 package puts in the sysroot.
-  BRICK_PKGS := sdl2 egl glesv2
-  SRC += port/osdbar.c port/themefile.c port/panelgamma.c port/hud.c
-  CFLAGS  += $(shell $(PKG_CONFIG) --cflags $(BRICK_PKGS))
-  LDFLAGS += $(shell $(PKG_CONFIG) --libs $(BRICK_PKGS)) -lm -ldl -lpthread
-endif
-
-ifneq ($(filter pixel2 r36s rg35xxsp,$(PORT)),)
-  # GKD Pixel 2, and the R36S and RG35XX SP, whose ports are the Pixel 2's
-  # with their own keys (port/r36s.c, port/rg35xxsp.c). Built inside
-  # plastron's Buildroot, which sets CC and puts a
-  # pkg-config on PATH that answers for the device system's own
-  # libraries: its SDL2 (audio and the clock), and Mesa's EGL, GLES and GBM
-  # with libdrm for the display.
-  PKG_CONFIG ?= pkg-config
-  PIXEL2_PKGS := sdl2 egl glesv2 gbm libdrm
-  # The level bar, ZyperOS's own drawing of it (port/osdbar.c), and the theme
-  # file the launcher writes for it to read (port/themefile.c); the rumble
-  # motor, through the joypad's force feedback (port/rumble_evdev.c); the
-  # display's gamma table, emptied (port/panelgamma.c); the FPS readout,
-  # ZyperOS's own drawing of it too (port/hud.c)
-  SRC += port/osdbar.c port/themefile.c port/rumble_evdev.c port/panelgamma.c port/hud.c
-  CFLAGS  += $(shell $(PKG_CONFIG) --cflags $(PIXEL2_PKGS))
-  LDFLAGS += $(shell $(PKG_CONFIG) --libs $(PIXEL2_PKGS)) -lm -ldl -lpthread
 endif
 
 .PHONY: all clean check check-seam check-proto check-port check-power \
@@ -182,7 +120,32 @@ $(BUILD)/%.o: %.c
 # backend exists. Cheap to check, so check it.
 # Mechanical checks, each guarding a rule that decays the moment nothing fails
 # when it is broken: check-seam has held since day one for exactly that reason.
-check: check-seam check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-border-e2e check-pace check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-hotkeys check-coreend check-rtc check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-states check-statereads check-cheats check-shotfeel
+check: check-seam check-options check-copies check-corefacts check-rates check-cheevos check-screens check-chord check-fdsdisk check-sgb check-fdssgb check-border check-border-e2e check-pace check-emumeter check-corefail check-corefail-e2e check-flipwatch check-stick check-bounds check-zipmethods check-rumble check-statefile check-proto check-port check-power check-power-e2e check-flipwatch-e2e check-fastforward check-lateskip check-stateplane check-resident check-hotkeys check-coreend check-rtc check-cardframe check-now check-hudspeed check-displaylock check-rumble-e2e check-player2 check-states check-statereads check-cheats check-shotfeel check-loadpic check-loading
+
+# A game's loading picture (src/loadpic.h): the launcher's file read, one the
+# wrong size or for another request refused, and its frames - the load-in
+# from what the panel showed, the bar filled by a zip's progress and its
+# sweep's ends, the sprite's frame and the stage's words - read back pixel by
+# pixel; files cut short anywhere refused, nothing read past them, under
+# ASan and UBSan. Offline: src/loadpic.c alone.
+LOADPIC_TEST := $(BUILD)/loadpic-test
+
+check-loadpic: $(LOADPIC_TEST)
+	@./$(LOADPIC_TEST)
+
+$(LOADPIC_TEST): test/loadpic_test.c src/loadpic.c src/loadpic.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+	      -fno-omit-frame-pointer -Isrc -o $@ test/loadpic_test.c src/loadpic.c -lm
+
+# The loading picture end to end (test/loading.py): a stub core whose load
+# takes longer than the hold asks for the picture, a stand-in launcher writes
+# it, the frames reach the desk's frame file, and the game's first frame
+# follows; a load inside the hold has its LOADING before its RUNNING and no
+# picture work past it (the log says none was done, counted, not timed). And
+# a resume's, RESUMING before a LOAD.
+check-loading: all stub
+	@python3 test/loading.py $(BIN) $(STUB)
 
 # Does a RetroAchievements address reach the byte it names? Offline, needs no
 # core and no ROM, and links only cheevos.c plus the vendored runtime - so it
@@ -228,6 +191,21 @@ $(CHORD_TEST): test/chord_test.c src/chord.c src/chord.h include/diatom_port.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O2 \
 	      -Iinclude -Isrc -o $@ test/chord_test.c src/chord.c
+
+# OPTIONS lines (src/options.c): a list longer than a line carries on in
+# OPTMORE lines, whole values only (Gambatte's Internal Palette ended in "Sp",
+# half a value, before), libretro's 128 values with their labels all arrive,
+# and a value SETOPT could not take back is not offered. Offline:
+# src/options.c alone.
+OPTIONS_TEST := $(BUILD)/options-test
+
+check-options: $(OPTIONS_TEST)
+	@./$(OPTIONS_TEST)
+
+$(OPTIONS_TEST): test/options_test.c src/options.c src/diatom.h
+	@mkdir -p $(BUILD)
+	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O1 -g $(BOUNDS_SAN) \
+	      -Iinclude -Isrc -o $@ test/options_test.c src/options.c
 
 # A Famicom Disk System disk, as FCEUmm says what L1 and R1 did
 # (src/fdsdisk.h): the core's own words, each side of a two-disk game, read
@@ -390,7 +368,7 @@ check-bounds: $(BOUNDS_TEST)
 $(BOUNDS_TEST): test/bounds_test.c src/zip.c src/proto.c src/diatom.h
 	@mkdir -p $(BUILD)
 	$(CC) -std=gnu11 -Wall -Wextra -Wno-unused-parameter -O1 -g $(BOUNDS_SAN) \
-	      -Iinclude -Isrc $(LZMA_CFLAGS) -o $@ test/bounds_test.c src/zip.c src/proto.c -lz $(LZMA_LIBS)
+	      -Iinclude -Isrc $(LZMA_CFLAGS) -o $@ test/bounds_test.c src/zip.c src/proto.c -lz $(LZMA_LIBS) -lpthread
 
 # Zipped games by each method a zip tool offers (src/zip.c): stored, Deflate
 # and LZMA read whole, bzip2 refused rather than its readme handed over.

@@ -7,18 +7,25 @@
 # /work/brick-kernel/images: Image, the device tree (brick.dtb, from
 # board/brick/dts) and the modules stripped of debug info.
 #
-# Or another board on the Brick's (its argument, brick when none): the TrimUI
-# Smart Pro's is the Brick's patches, then board/smartpro/linux/patches (its
-# smartpro_defconfig and panels), its device tree (smartpro.dtb, from
-# board/smartpro/dts), in /work/smartpro-kernel.
+# Or another board on the A133's kernel (its argument, brick when none): one
+# whose flavor says SOC=a133 (buildroot/board/<board>/*.flavor,
+# scripts/flavor.sh). The TrimUI Smart Pro's is the Brick's patches, then
+# board/smartpro/linux/patches (its smartpro_defconfig and panels), its
+# device tree (smartpro.dtb, from board/smartpro/dts), in
+# /work/smartpro-kernel.
 #
-#   sh build-brick-kernel.sh [brick|smartpro]
+#   sh build-brick-kernel.sh [board]
 set -eu
 DEV=${1:-brick}
-case $DEV in
-brick|smartpro) ;;
-*) echo "build-brick-kernel: no board $DEV (brick or smartpro)" >&2; exit 2 ;;
-esac
+. /src/scripts/flavor.sh
+soc=
+for f in "$PLASTRON_BOARDS/$DEV"/*.flavor; do
+	[ -f "$f" ] && soc=$(flavor_get "$f" SOC)
+done
+if [ "$soc" != a133 ]; then
+	echo "build-brick-kernel: no board $DEV on the A133's kernel (no buildroot/board/$DEV/*.flavor with SOC=a133)" >&2
+	exit 2
+fi
 
 # The base: the kernel tree as Creality published it (CrealityTech/
 # sonic_pad_os 7f37a7f, lichee/linux-4.9), less 11 closed binaries the Brick

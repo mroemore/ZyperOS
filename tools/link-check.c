@@ -111,7 +111,19 @@ static int  f_join_poll(char *addr, unsigned n)
 	return g_join;
 }
 static void f_join_end(void) { say("join end"); }
-static int  f_udp_open(const char *addr, int port) { say("udp %s %d", addr ? addr : "*", port); return g_sock_next; }
+/* The next g_udp_fails opens fail, as a bind to an address not on the
+ * machine yet does (the cable's gadget before its address) */
+static int  g_udp_fails;
+static int  f_udp_open(const char *addr, int port)
+{
+	if (g_udp_fails > 0) {
+		g_udp_fails--;
+		say("no udp %s %d", addr ? addr : "*", port);
+		return -1;
+	}
+	say("udp %s %d", addr ? addr : "*", port);
+	return g_sock_next;
+}
 static bool f_udp_send(int s, const char *addr, int port, const char *buf, unsigned len)
 {
 	(void)s;
@@ -225,18 +237,55 @@ static void names(void)
 		CHECK(!strcmp(link_self_name(), "Pixel 2 1C2D"));
 		link_use(NULL, "00:c0:ca:b1:7f:2a");
 	}
-	link_ssid("7F2A", s, sizeof s);
-	CHECK(!strcmp(s, "ZyperOS-Link-7F2A"));
-	CHECK(strlen(s) < 32);
-	link_name("7F2A", name, sizeof name);
+	/* The model in the name and in the network's, so a joiner lists a
+	 * Brick as a Brick (1.1.1): "Pixel 2 7F2A" on ZyperOS-Link-Pixel 2 7F2A */
+	link_name("Pixel 2", "7F2A", name, sizeof name);
 	CHECK(!strcmp(name, "Pixel 2 7F2A"));
-	CHECK(link_name_of_ssid("ZyperOS-Link-7F2A", name, sizeof name) && !strcmp(name, "Pixel 2 7F2A"));
-	/* File Transfer's network, a home's, a longer or a lower-case one: no host */
+	link_ssid(name, s, sizeof s);
+	CHECK(!strcmp(s, "ZyperOS-Link-Pixel 2 7F2A"));
+	CHECK(link_name_of_ssid("ZyperOS-Link-Pixel 2 7F2A", name, sizeof name) && !strcmp(name, "Pixel 2 7F2A"));
+	link_name("Brick", "0C11", name, sizeof name);
+	CHECK(!strcmp(name, "Brick 0C11"));
+	CHECK(link_name_of_ssid("ZyperOS-Link-Brick 0C11", name, sizeof name) && !strcmp(name, "Brick 0C11"));
+	/* The longest model there is still fits WPA2's 32 */
+	link_name("Smart Pro", "7F2A", name, sizeof name);
+	link_ssid(name, s, sizeof s);
+	CHECK(!strcmp(s, "ZyperOS-Link-Smart Pro 7F2A") && strlen(s) <= 32);
+	CHECK(link_name_of_ssid(s, name, sizeof name) && !strcmp(name, "Smart Pro 7F2A"));
+	{
+		char m15[LINK_MODEL_MAX + 2];
+
+		memset(m15, 'M', sizeof m15 - 1);
+		m15[sizeof m15 - 1] = '\0';
+		link_name("ABCDEFGHIJKLMN", "7F2A", name, sizeof name);
+		link_ssid(name, s, sizeof s);
+		CHECK(strlen(s) <= 32 && link_name_of_ssid(s, name, sizeof name));
+		/* A model of none, too long or with a tab: "ZyperOS" */
+		link_name(m15, "7F2A", name, sizeof name);
+		CHECK(!strcmp(name, "ZyperOS 7F2A"));
+		link_name(NULL, "7F2A", name, sizeof name);
+		CHECK(!strcmp(name, "ZyperOS 7F2A"));
+		link_name("Pix\tel", "7F2A", name, sizeof name);
+		CHECK(!strcmp(name, "ZyperOS 7F2A"));
+	}
+	/* File Transfer's network, a home's, one with no model, a longer tail,
+	 * a lower-case one, no space, a tab: no host */
 	CHECK(!link_name_of_ssid("ZyperOS-7F2A", name, sizeof name));
-	CHECK(!link_name_of_ssid("ZyperOS-Link-7F2A9", name, sizeof name));
-	CHECK(!link_name_of_ssid("ZyperOS-Link-7f2a", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link-7F2A", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link- 7F2A", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link-Pixel 2 7F2A9", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link-Pixel 2 7f2a", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link-Brick7F2A", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link-Bri\tck 7F2A", name, sizeof name));
+	CHECK(!link_name_of_ssid("ZyperOS-Link-ABCDEFGHIJKLMNO 7F2A", name, sizeof name));
 	CHECK(!link_name_of_ssid("Home", name, sizeof name));
 	CHECK(!link_name_of_ssid(NULL, name, sizeof name));
+	/* This handheld's model, said by its profile: a Brick names itself
+	 * and its network so, and the Pixel 2 again after */
+	link_use_model("Brick");
+	CHECK(!strcmp(link_self_name(), "Brick 7F2A"));
+	link_use_model("Pixel 2");
+	CHECK(!strcmp(link_self_name(), "Pixel 2 7F2A"));
 	/* A code as typed, as the host made it: four digits */
 	CHECK(link_code_typed("4821", p1, sizeof p1) && !strcmp(p1, "4821"));
 	CHECK(link_code_typed("48 21", p1, sizeof p1) && !strcmp(p1, "4821"));
@@ -332,13 +381,13 @@ static void host_side(void)
 	 * the first one was made from the name, so anyone could) */
 	g_codes = 0;
 	CHECK(link_host("Tetris"));
-	CHECK(at("hotspot ZyperOS-Link-7F2A zyperlink4821") == 0);
+	CHECK(at("hotspot ZyperOS-Link-Pixel 2 7F2A zyperlink4821") == 0);
 	CHECK(!strcmp(link_code(), "4821"));
 	link_stop();
 	CHECK(!strcmp(link_code(), ""));
 	reset_log();
 	CHECK(link_host("Tetris"));
-	CHECK(at("hotspot ZyperOS-Link-7F2A zyperlink0093") == 0);
+	CHECK(at("hotspot ZyperOS-Link-Pixel 2 7F2A zyperlink0093") == 0);
 	snprintf(pass, sizeof pass, "%s", link_code());
 	CHECK(!strcmp(pass, "0093"));
 	/* The radio is the link's while it hosts: nothing else listens there */
@@ -457,8 +506,10 @@ static void host_failures(void)
 
 static void join_side(void)
 {
-	static const char *seen[] = { "Home", "ZyperOS-Link-0C11", "ZyperOS-7F2A", "ZyperOS-Link-0C11",
-	                              "ZyperOS-Link-7F2A", "ZyperOS-Link-BEEF" };
+	/* A Pixel 2 and a Brick hosting, File Transfer's, a home's, this
+	 * handheld's own network */
+	static const char *seen[] = { "Home", "ZyperOS-Link-Pixel 2 0C11", "ZyperOS-7F2A", "ZyperOS-Link-Pixel 2 0C11",
+	                              "ZyperOS-Link-Pixel 2 7F2A", "ZyperOS-Link-Brick BEEF" };
 	char want[96], pass[16];
 	int i;
 
@@ -478,7 +529,7 @@ static void join_side(void)
 	CHECK(link_scanned());
 	CHECK(link_host_count() == 2);
 	CHECK(!strcmp(link_host_name(0), "Pixel 2 0C11"));
-	CHECK(!strcmp(link_host_name(1), "Pixel 2 BEEF"));
+	CHECK(!strcmp(link_host_name(1), "Brick BEEF"));
 	/* Scanned again while it is looked at */
 	reset_log();
 	run(3100);
@@ -488,7 +539,7 @@ static void join_side(void)
 	/* The code as the player typed it, as the host made it */
 	CHECK(link_join_pick(0, "73 10"));
 	snprintf(pass, sizeof pass, "%s", "zyperlink7310");
-	snprintf(want, sizeof want, "join ZyperOS-Link-0C11 %s", pass);
+	snprintf(want, sizeof want, "join ZyperOS-Link-Pixel 2 0C11 %s", pass);
 	CHECK(at(want) >= 0);
 	CHECK(link_state_now() == LINK_JOIN_JOINING && !strcmp(link_joining_name(), "Pixel 2 0C11"));
 	/* No hello before an address, nor with the last network's still on */
@@ -654,6 +705,18 @@ static void cable(void)
 	CHECK(link_medium_of(false, true) == LINK_CABLE);
 	CHECK(link_medium_of(false, false) == LINK_NONE);
 
+	/* Which end of the cable this is: the port that wants to give power, or
+	 * gives it, joins; the one fed by the other's port hosts; a Pixel 2 that
+	 * waits for power sees nothing (2026-11-29: two Pixel 2s, one cable) */
+	CHECK(link_cable_side(true, false, false) == LINK_SIDE_GIVES);
+	CHECK(link_cable_side(false, true, false) == LINK_SIDE_GIVES);
+	CHECK(link_cable_side(true, true, true) == LINK_SIDE_GIVES);
+	CHECK(link_cable_side(false, false, true) == LINK_SIDE_TAKES);
+	CHECK(link_cable_side(false, false, false) == LINK_SIDE_NONE);
+	CHECK(link_cable_choice_ok(LINK_SIDE_GIVES, false) && !link_cable_choice_ok(LINK_SIDE_GIVES, true));
+	CHECK(link_cable_choice_ok(LINK_SIDE_TAKES, true) && !link_cable_choice_ok(LINK_SIDE_TAKES, false));
+	CHECK(!link_cable_choice_ok(LINK_SIDE_NONE, true) && !link_cable_choice_ok(LINK_SIDE_NONE, false));
+
 	/* Host */
 	link_stop();
 	reset_log();
@@ -682,6 +745,32 @@ static void cable(void)
 	link_stop();
 	CHECK(at("cable gadget off") >= 0 && logged("hotspot") == 0 && logged("join end") == 0);
 	CHECK(link_medium_now() == LINK_NONE);
+
+	/* Host on a gadget whose address comes after the bind (a release image
+	 * that never bound it since its start has no usb0 before): the beat's
+	 * socket tried again while it waits, and the hello heard once it is */
+	reset_log();
+	g_udp_fails = 3;
+	CHECK(link_host_cable("Tetris"));
+	CHECK(at("no udp 10.42.0.1 56399") >= 0);
+	CHECK(link_state_now() == LINK_HOST_WAITING && link_failure_now() == LINK_FAIL_NONE);
+	run(2000);
+	CHECK(logged("no udp 10.42.0.1 56399") == 3 && at("udp 10.42.0.1 56399") >= 0);
+	CHECK(logged("udp ") == 1);
+	arrive(LINK_MSG_HELLO, "Pixel 2 0C11", "Tetris", "10.42.0.2");
+	run(100);
+	CHECK(link_state_now() == LINK_LINKED);
+	link_stop();
+	/* ...and the cable said to have failed when it never comes */
+	reset_log();
+	g_udp_fails = 1000;
+	CHECK(link_host_cable("Tetris"));
+	run(9000);
+	CHECK(link_state_now() == LINK_HOST_WAITING);
+	run(1500);
+	CHECK(link_failure_now() == LINK_FAIL_CABLE);
+	g_udp_fails = 0;
+	link_stop();
 
 	/* Join */
 	reset_log();
@@ -713,6 +802,42 @@ static void cable(void)
 	link_stop();
 	CHECK(at("cable port end") >= 0 && logged("cable gadget off") == 0);
 
+	/* Join first, as it must be on two Pixel 2s: no limit on the wait for
+	 * the other one's Host while the port gives power, and on the cable the
+	 * address can come before the Host (Developer Mode binds the gadget once
+	 * fed): hellos until the welcome, past the Wi-Fi's ten seconds */
+	g_cable_net = 0;
+	CHECK(link_join_cable("Tetris DX"));
+	run(60000);
+	CHECK(link_state_now() == LINK_JOIN_JOINING && link_failure_now() == LINK_FAIL_NONE);
+	g_cable_net = 1;
+	run(100);
+	CHECK(link_state_now() == LINK_JOIN_ASKING);
+	g_nout = 0;
+	run(30000);
+	CHECK(link_state_now() == LINK_JOIN_ASKING && g_nout >= 55);
+	CHECK(!strcmp(g_out_to, "10.42.0.1:56399") && !strncmp(g_out, "ZLINK1\thello\t", 13));
+	arrive(LINK_MSG_WELCOME, "Pixel 2 0C11", "Tetris", "10.42.0.1");
+	run(100);
+	CHECK(link_state_now() == LINK_LINKED);
+	link_stop();
+	/* The cable out (the port gives no power any more) ends either wait */
+	g_cable_net = 0;
+	link_join_cable("Tetris");
+	run(1000);
+	g_cable_net = -1;
+	run(100);
+	CHECK(link_failure_now() == LINK_FAIL_CABLE);
+	link_stop();
+	g_cable_net = 1;
+	link_join_cable("Tetris");
+	run(100);
+	CHECK(link_state_now() == LINK_JOIN_ASKING);
+	g_cable_net = -1;
+	run(100);
+	CHECK(link_failure_now() == LINK_FAIL_CABLE);
+	link_stop();
+
 	/* Failures: the port may not be the host (the other end gives power:
 	 * both chose Join), the gadget will not bind, no network on the cable */
 	g_cable_host_ok = false;
@@ -728,10 +853,8 @@ static void cable(void)
 	link_stop();
 	g_cable_up_ok = true;
 	g_cable_net = 0;
-	link_join_cable("Tetris");
-	run(30000);
-	CHECK(link_failure_now() == LINK_FAIL_CABLE);
-	link_stop();
+	/* (Over Wi-Fi the join keeps its limit and the host its ten seconds
+	 * to answer: join_failures) */
 	/* And the Wi-Fi's addresses again after the cable */
 	g_hs = HOTSPOT_UP;
 	reset_log();
@@ -784,6 +907,7 @@ int main(void)
 {
 	/* link.c's lines are the launcher's log; the check says only what failed */
 	if (!freopen("/dev/null", "w", stderr)) return 1;
+	link_use_model("Pixel 2");
 	link_use(&FAKE, "00:c0:ca:b1:7f:2a");
 	CHECK(!strcmp(link_self_name(), "Pixel 2 7F2A"));
 	offered();

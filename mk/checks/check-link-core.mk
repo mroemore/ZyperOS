@@ -14,5 +14,5 @@ check-link-core: native
 		echo "check-link-core: skipped, no SDL2"; \
 	else \
 		$(MAKE) --no-print-directory -C diatom $(NATIVE_J) BUILD=build/linkcore all > /dev/null && \
-		python3 tools/link-core-check.py; \
+		GBLINK_CORE=$(GBLINK_CORE_FILE) python3 tools/link-core-check.py; \
 	fi

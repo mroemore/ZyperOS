@@ -965,6 +965,25 @@ mod tests {
         assert_eq!(Device::from_id("r36s"), Some(Device::R36s));
     }
 
+    /// The page offers the devices this installer's release carries from the
+    /// start (app.js's CARRIED): config/devices, the list tools/release.sh
+    /// builds an image for each of, every one a device this installer knows
+    #[test]
+    fn the_page_offers_the_devices_its_release_carries() {
+        let config = include_str!("../../../config/devices");
+        let carried: Vec<&str> =
+            config.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+        assert!(carried.contains(&"pixel2"), "config/devices: {carried:?}");
+        for id in &carried {
+            assert!(Device::from_id(id).is_some(), "config/devices names {id}, which this installer doesn't know");
+        }
+        let js = include_str!("../../ui/app.js");
+        let start = js.find("/* carried-devices */").expect("app.js's CARRIED") + "/* carried-devices */".len();
+        let end = js.find("/* /carried-devices */").expect("its end");
+        let page: Vec<String> = serde_json::from_str(&js[start..end]).unwrap();
+        assert_eq!(page, carried, "app.js's CARRIED is not config/devices");
+    }
+
     #[test]
     fn names_each_device_as_zyperos_does() {
         for d in Device::ALL {

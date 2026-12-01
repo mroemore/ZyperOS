@@ -125,7 +125,7 @@ check-blog:
 	@python3 mk/blog.py --check
 
 # zyperos.com with any number of handhelds (site/devices.json): the site built
-# with made-up ones added (three, then five in all), each at a computer's and
+# with made-up ones added (one, then three more), each at a computer's and
 # a phone's width in headless Chrome, with no error, no sideways scroll and
 # every pick followed. Needs Google Chrome; --shots DIR keeps the heroes.
 check-site-devices:
@@ -281,9 +281,11 @@ VERSION ?= 1.1.0
 # makes the draft GitHub release and pushes the tag, and GitHub adds ZyperOS
 # Installer for macOS, Windows and Linux and publishes it
 # (.github/workflows/release.yml). KIT=brick makes a test kit of those
-# devices instead, at a pre-release version (tools/release.sh --kit).
+# devices instead, at a pre-release version (tools/release.sh --kit). RC=1
+# makes a release candidate, with System Update's files for the Test channel
+# (tools/release.sh --rc, docs/releases/README.md).
 release:
-	@bash tools/release.sh $(if $(KIT),--kit "$(KIT)") $(if $(PUBLISH),--publish)
+	@bash tools/release.sh $(if $(KIT),--kit "$(KIT)") $(if $(RC),--rc) $(if $(PUBLISH),--publish)
 
 # ZyperOS Installer (installer/): its version is ZyperOS's, and its page
 # wears this repository's colors, fonts and Zyper. Its Rust tests run in CI
@@ -912,12 +914,12 @@ build-native/sysupdate-check: tools/sysupdate-check.c src/sysupdate.c src/sysupd
 # Your PICO-8 (src/pico8.c): the zip's rules, a zip copied by hand taken
 # out (zips the check writes itself, never Lexaloffle's files), Splore's entry
 # and the page's words; and its picture (src/p8draw.h): each Display mode
-# Diatom's rect for a 128 x 128 picture, and sd/pixel2/PICO-8.sh, run with a
+# Diatom's rect for a 128 x 128 picture, and sd/zyperos/PICO-8.sh, run with a
 # stand-in pico8_64, handing that rect (-draw_rect) and filter to it
 check-pico8: build-native/pico8-check
 	@./build-native/pico8-check
 
-# Your PICO-8's wget (sd/pixel2/PICO-8-wget.sh, ZyperOS/pico8/bin/wget):
+# Your PICO-8's wget (sd/zyperos/PICO-8-wget.sh, ZyperOS/pico8/bin/wget):
 # Splore's wget calls handed to curl, with HTTPS and the certificates
 # checked, against a stand-in curl and system wget
 check-pico8-wget:
@@ -979,7 +981,7 @@ check-pico8-quit:
 # Your PICO-8's Shader and Border (src/p8fx.h), all but the drawing: the
 # look file, the shaders PICO-8 is offered (the launcher's SHADERS for its
 # shelf) and Next Shader on a scratch database, its picture out of PICO-8's
-# preblit (build-native/p8fx-check); sd/pixel2/PICO-8.sh loading p8fx.so
+# preblit (build-native/p8fx-check); sd/zyperos/PICO-8.sh loading p8fx.so
 # first, with a stand-in pico8_64; and the real launcher in desk mode's dummy
 # window as portkeys starts it over PICO-8: its Display tab's Border, Shader
 # and Strength rows in a game's order, each kept and written for the shim, Your
@@ -1010,7 +1012,7 @@ build-native/mp4hand-check: tools/mp4hand-check.c src/mp4hand.c src/mp4hand.h sr
 
 build-native/pico8-check: tools/pico8-check.c src/pico8.c src/pico8.h src/sysupdate.h src/library.h \
                           src/p8draw.c src/p8draw.h src/dmodefit.c src/dmodefit.h diatom/src/scale.c \
-                          sd/pixel2/PICO-8.sh $(I18N_SRC) FORCE
+                          sd/zyperos/PICO-8.sh $(I18N_SRC) FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -Idiatom/src -Idiatom/include -o $@ tools/pico8-check.c src/pico8.c \
 	      src/p8draw.c src/dmodefit.c diatom/src/scale.c $(I18N_SRC) -lz
@@ -1079,6 +1081,11 @@ check-wifi-watch:
 # line about the battery at the start copied into the start's log
 check-launch-start:
 	@sh tools/launch-start-check.sh
+
+# launch.sh's sweep of a computer's files (card_sweep): only on a card with no
+# mark, or a computer's folder at its top, and never in .userdata or .cheevos
+check-cardsweep:
+	@sh tools/cardsweep-check.sh
 
 # File Transfer's way in and heading: the address first, over the cable as
 # over Wi-Fi, read off the launcher's own shots
@@ -1202,7 +1209,7 @@ build-native/autotheme-check: tools/autotheme-check.c src/theme.c src/theme.h sr
 check-boottheme: build-native/boottheme-check
 	@./build-native/boottheme-check
 
-build-native/boottheme-check: tools/boottheme-check.c src/boottheme.c src/boottheme.h FORCE
+build-native/boottheme-check: tools/boottheme-check.c src/boottheme.c src/boottheme.h src/bootmount.h FORCE
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -O1 -g -o $@ tools/boottheme-check.c src/boottheme.c
 
@@ -1228,7 +1235,7 @@ check-bootbright:
 check-seed-version:
 	@sh tools/seed-version-check.sh
 
-UPDATE_SRC = update/main.c update/manifest.c update/status.c update/slots.c
+UPDATE_SRC = update/main.c update/manifest.c update/status.c update/slots.c update/channel.c
 build-native/zyperos-update: $(UPDATE_SRC) update/update.h FORCE
 	@mkdir -p build-native
 	@if pkg-config --exists libcrypto libcurl zlib 2>/dev/null; then \
@@ -1243,11 +1250,13 @@ build-native/zyperos-update: $(UPDATE_SRC) update/update.h FORCE
 # file only when the database cannot be read - against scratch databases that
 # are missing, empty, not databases or locked. SQLite, no SDL, no device.
 # MENU+START's chord (tools/zychord.h): a second's hold, either order, once
-# per hold, nothing for a tap of both
+# per hold, nothing for a tap of both; and MENU and START from each
+# handheld's input table
 check-zyhome: build-native/zyhome-check
 	@./build-native/zyhome-check
 
-build-native/zyhome-check: tools/zyhome-check.c tools/zychord.h
+build-native/zyhome-check: tools/zyhome-check.c tools/zychord.h src/device/devinput.h src/device/evcode.h \
+                           src/device/pixel2_input.h src/device/brick_input.h src/device/r36s_input.h
 	@mkdir -p build-native
 	@$(CC) -Wall -Wextra -Werror -std=gnu11 -o $@ tools/zyhome-check.c
 
@@ -2022,6 +2031,12 @@ check-spboot:
 check-datapart:
 	@sh tools/datapart-check.sh
 
+# The card's check as the boot screen is told of it (the splash's
+# cardcheck.sh, which each datapart sources): the measure, the splash's
+# line, the total kept on the boot partition for the same card only
+check-cardcheck:
+	@sh tools/cardcheck-check.sh
+
 # The Brick's start checking its closed files against its image's lists: a
 # card without them all can't start ZyperOS, and the splash says so
 check-brick-closed:
@@ -2087,7 +2102,8 @@ design:
 	python3 tools/designdef.py
 
 # The interface sounds' rule (src/uisound.c): which press plays what, where
-# they may be heard - never on a Bluetooth headset - the setting's four
+# they may be heard - a Bluetooth headset only while the launcher holds it -
+# the setting's four
 # positions, the WAVs the launcher reads, and the mix. Plain C, no SDL.
 check-uisound: build-native/uisound-check
 	@./build-native/uisound-check
@@ -2097,6 +2113,19 @@ build-native/uisound-check: tools/uisound-check.c src/uisound.c src/uisound.h \
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/uisound-check.c src/uisound.c src/audioout.c $(I18N_SRC)
+
+# The launcher's own mix (src/pcmmix.c), what a Bluetooth headset hears of
+# the interface sounds and the menu music together while the launcher holds
+# it: a ring per player that wraps and never gives more than it holds, the
+# sum held to 16 bits, and the ramp to silence and back that a mute and a
+# hand-over make, with no step larger than its own. Plain C, no SDL or ALSA.
+check-pcmmix: build-native/pcmmix-check
+	@./build-native/pcmmix-check
+
+build-native/pcmmix-check: tools/pcmmix-check.c src/pcmmix.c src/pcmmix.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/pcmmix-check.c src/pcmmix.c
 
 # Menu music's rules (src/bgm.h): the tracks, from Menu Music and its folders
 # and ZyperOS's own, the settings, the shuffle, the history L2 goes
@@ -2490,9 +2519,12 @@ check-device-compile:
 	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/rg35xxsp.c; \
 	echo "  diatom: each port's power ceilings and thermal zones are its own device's"; \
 	python3 tools/diatom-ports-check.py "$(CC)" "-std=gnu11 -D_GNU_SOURCE $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm)"; \
-	echo "  portkeys: tools/portkeys.c, the Pixel 2's keys, bar and motor over a port, whole"; \
-	$(CC) $$F -Isrc -Idiatom/src -Idiatom/include tools/portkeys.c tools/pkkeys.c tools/pkfeel.c src/menukeys.c src/hotkeys.c \
-		tools/pkshutter.c src/pcm_out.c; \
+	echo "  portkeys: tools/portkeys.c, whole, with each handheld's hardware (tools/pkdev_<backend>.c)"; \
+	for d in pixel2 brick; do \
+		$(CC) $$F -Isrc -Idiatom/src -Idiatom/include -DZYPEROS_PROFILE=device_profile_$$d \
+			tools/portkeys.c tools/pkkeys.c tools/pkfeel.c src/menukeys.c src/hotkeys.c \
+			tools/pkshutter.c src/pcm_out.c tools/pkdev.c tools/pkdev_$$d.c; \
+	done; \
 	echo "  launcher: every src/*.c and src/ds/*.c as a device builds them (mk/cross.mk, no ZYPEROS_DESK),"; \
 	echo "    a call to an undeclared function an error, as plastron's GCC makes it"; \
 	mkdir -p build-native/device-compile; \
@@ -2586,9 +2618,10 @@ check-clock: build-native/clock-check
 # stubbed, against a made-up Diatom on a socket of its own
 # (tools/resident-check.c): SETPLAYER2's answer read while paused, the
 # picture on the way noted, a game's EXIT before it left for the wait
-# loop rather than eaten, and a running game's volume boost said to MP4 at
-# each LEVEL line, none from before its SETLEVEL. SDL for SDL_GetTicks
-# alone; skipped without it.
+# loop rather than eaten, a running game's volume boost said to MP4 at
+# each LEVEL line, none from before its SETLEVEL, and a load's ERROR after
+# its LOADING stopping the loading picture's drawing as a RUNNING does. SDL
+# for SDL_GetTicks alone; skipped without it.
 check-resident:
 	@if command -v sdl2-config > /dev/null 2>&1; then \
 		$(MAKE) --no-print-directory build-native/resident-check && ./build-native/resident-check; \
@@ -3069,6 +3102,17 @@ build-native/coreopts-check: tools/coreopts-check.c src/coreopts.c src/coreopts.
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc \
 	      -o $@ tools/coreopts-check.c src/coreopts.c src/db.c src/atomic.c src/strength.c \
 	      src/device/pixel2_coreopts.c -lsqlite3 -lpthread
+
+# Core Settings page helpers (src/coreopt_defs.h): OPTION parse, no baked-in
+# seed, empty whitelist = all, value cycle, cache round-trip, coreopt.<TAG>.key.
+check-coreopts-page: build-native/coreopts-page-check
+	@./build-native/coreopts-page-check
+
+build-native/coreopts-page-check: tools/coreopts-page-check.c src/coreopt_defs.c src/coreopt_defs.h \
+                                  src/atomic.c src/atomic.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g -Isrc \
+	      -o $@ tools/coreopts-page-check.c src/coreopt_defs.c src/atomic.c
 
 # MP4's settings under its own name (src/mp4keys.h): a handheld's "muse."
 # settings from before 1.1.0 moved under "mp4." at its first start, each
@@ -3591,6 +3635,20 @@ check-cjkface:
 		ZYPEROS_HEADLESS=1 SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software \
 		  ./build-native/cjkface-check; \
 	else echo "skipped: no SDL2 for the CJK face check"; fi
+
+# The four arrows no face has (U+2190 to U+2193, mGBA's palette names):
+# drawn as shapes, each its own way, and measured as one (src/padglyph.h)
+check-textarrows:
+	@if pkg-config --exists sdl2 SDL2_ttf SDL2_image; then \
+		mkdir -p build-native; \
+		$(CC) -std=gnu11 -D_GNU_SOURCE -O1 -g -Wall -Wextra \
+		  $$(pkg-config --cflags sdl2 SDL2_ttf SDL2_image) -Isrc \
+		  -o build-native/textarrows-check tools/textarrows-check.c src/ui.c src/ds/glyph.c src/ds/button.c src/folderart.c src/roundrect.c src/theme.c src/look.c \
+		  src/themefile.c src/linebreak.c src/blur.c src/cardgen.c src/cardart.c src/cardart_draw.c src/sysmark.c $(I18N_SRC) \
+		  $$(pkg-config --libs sdl2 SDL2_ttf SDL2_image) -lm && \
+		ZYPEROS_HEADLESS=1 SDL_VIDEODRIVER=dummy SDL_RENDER_DRIVER=software \
+		  ./build-native/textarrows-check; \
+	else echo "skipped: no SDL2 for the text arrows check"; fi
 
 # MP4's tape labels' handwriting: what Caveat has not, in Lexend or Noto,
 # run by run (ui_hand_face), never boxes

@@ -1,0 +1,102 @@
+#!/bin/sh
+# The DHCP client on the Wi-Fi interface, and its one owner: wpa_cli in action
+# mode, which runs this script on each join and each drop the supplicant
+# reports, one event at a time. /etc/init.d/wpa_supplicant starts it (start)
+# right after the supplicant, which joins nothing until it is attached
+# (wpa_supplicant -W), so no join comes before it; and ends it with Wi-Fi
+# (stop). The Pixel 2's, the R36S's, and the Brick's and the Smart Pro's
+# (their post-build.sh installs this one).
+#
+#   wifi-dhcp IFACE start          wpa_cli -a on this script, in the background
+#   wifi-dhcp IFACE stop           wpa_cli and the DHCP client ended
+#   wifi-dhcp IFACE CONNECTED      from wpa_cli: a join, so a lease
+#   wifi-dhcp IFACE DISCONNECTED   from wpa_cli: a drop, so the lease let go
+#
+# Called by its full path: wpa_cli runs it again by the path it is given.
+#
+# Nothing else starts a DHCP client on the interface. Before, launch.sh's
+# wifi_on and the launcher's wifi_status each started one when they saw a
+# join, each after a look for the other's PID file: at a Smart Pro's start
+# (2026-11-30) both saw the same join in the same millisecond, and wlan0 had
+# two clients, each with a lease.
+#
+# CONNECTED: udhcpc when none runs, with the options the launcher used
+# (-S -t 5 -T 7, no -q: it stays and renews its lease), started by
+# start-stop-daemon, whose -b returns only once the client runs and its PID
+# file is written (busybox's: vfork), so wpa_cli's next event finds it. When
+# one runs, SIGUSR1: from the released state a drop leaves it in, busybox
+# udhcpc asks at once, and for the address it had, so a short drop usually
+# gets the same address back.
+#
+# DISCONNECTED: SIGUSR2, busybox udhcpc's release: the lease let go, the
+# address off the interface, and the client waiting for SIGUSR1. An address
+# belongs to a join. Kept past a drop, a join to another network (a network
+# chosen by hand, the Link Cable's) would show the last network's address as
+# its own until a renew failed; and a client that was still asking for its
+# first lease, or rebinding, ignores SIGUSR1, where a released one never does.
+#
+# wpa_cli runs it for a few other events too (a channel switch, P2P's and
+# mesh's); those are not this script's.
+#
+# The client and wpa_cli are found by their PID files and their names
+# (start-stop-daemon -p and -n), so a PID that one left when it died, by now
+# another program's, is never signalled.
+#
+# The lock: stop holds it while it ends wpa_cli and the client. An event that
+# wpa_cli began just then waits for it, then finds its wpa_cli is no longer
+# the one in the PID file, and does nothing, so no client starts after Wi-Fi
+# is off.
+#
+# WIFI_RUN, where the PID and lock files are, is for tools/wifi-dhcp-check.sh,
+# which runs this on a computer with stand-ins for wpa_cli and
+# start-stop-daemon.
+IFACE=$1
+RUN=${WIFI_RUN:-/var/run}
+DHCP_PID=$RUN/udhcpc.$IFACE.pid
+CLI_PID=$RUN/wpa_cli.$IFACE.pid
+LOCK=$RUN/wifi-dhcp.$IFACE.lock
+
+# SIG to the program NAME whose PID file is FILE; false when it is not running
+signal() { start-stop-daemon -K -q -p "$1" -n "$2" -s "$3"; }
+
+[ -n "$IFACE" ] || {
+	echo "usage: $0 IFACE start|stop|CONNECTED|DISCONNECTED" >&2
+	exit 1
+}
+
+case $2 in
+start)
+	exec wpa_cli -i "$IFACE" -a "$0" -B -P "$CLI_PID"
+	;;
+stop)
+	exec 9> "$LOCK"
+	flock 9
+	signal "$CLI_PID" wpa_cli TERM
+	rm -f "$CLI_PID"
+	signal "$DHCP_PID" udhcpc TERM
+	rm -f "$DHCP_PID"
+	;;
+CONNECTED | DISCONNECTED)
+	exec 9> "$LOCK"
+	flock 9
+	# Only for the wpa_cli that owns the client now (see the lock)
+	[ "$(cat "$CLI_PID" 2> /dev/null)" = "$PPID" ] || exit 0
+	if [ "$2" = DISCONNECTED ]; then
+		signal "$DHCP_PID" udhcpc USR2
+	else
+		# None runs: a PID file left is a dead one's, and -S would take
+		# its PID, if another busybox program has it now, for a client
+		# running. SIGUSR1 and SIGUSR2 ignored, as the client inherits
+		# them: one sent in the moment before it sets its own handlers
+		# is lost, where by default it would end the client. -b closes
+		# the lock's descriptor in the client.
+		signal "$DHCP_PID" udhcpc USR1 || {
+			rm -f "$DHCP_PID"
+			trap '' USR1 USR2
+			start-stop-daemon -S -q -b -m -p "$DHCP_PID" -x /sbin/udhcpc -- \
+				-i "$IFACE" -S -t 5 -T 7 -f -p "$DHCP_PID"
+		}
+	fi
+	;;
+esac
+exit 0

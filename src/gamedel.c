@@ -545,7 +545,7 @@ bool gd_plan_make(const gd_card *card, const gd_game *g,
 				plan_add(p, GD_FILE, "%s/reicast/%s.%s", card->saves, g->file, NV[i]);
 		}
 		/* OpenBOR's, in Saves/openbor where its script starts it
-		 * (sd/pixel2/OpenBOR.sh), under its own Saves/, by the module's name */
+		 * (sd/zyperos/OpenBOR.sh), under its own Saves/, by the module's name */
 		if (ext_is(g->file, "pak") && strstr(core, "OpenBOR")) {
 			static const char *const OB[] = { "sav", "hi", "scr", "cfg", "inp", "controls" };
 

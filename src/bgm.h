@@ -251,8 +251,10 @@ const char *bgm_track(void);
  * so a loop may say it every pass. */
 void bgm_hold(unsigned why, bool held);
 
-/* Where to play: an ALSA device name, NULL for nowhere (a Bluetooth headset,
- * which is one player's at a time - the rule src/uisound.c follows), and
+/* Where to play: an ALSA device name, NULL for nowhere (a Bluetooth headset
+ * a game or MP4 holds, one program's at a time - the rule src/uisound.c
+ * follows; one the launcher holds is shared with its interface sounds,
+ * src/pcm_share.h), and
  * which sides carry it (uisound_sides): one side alone is both channels mixed
  * onto it, for Audio Channels' mono on one side. `mono` with both sides is
  * the two mixed onto both: Audio Channels' mono, and Auto's on one speaker. */

@@ -3,16 +3,20 @@
 
 python3 tools/check-site-devices.py [--shots DIR] [--chrome PATH]
 
-Builds the site twice with made-up handhelds added to the real list (one, so
-three in all, then three, so five), with no other change to the page, and
+Builds the site twice with made-up handhelds added to the real list (one,
+then three), with no other change to the page, and
 opens each build in headless Chrome at a computer's width (1440) and a
 phone's (375). It fails on a script or console error, a picture that does not
 load, any sideways scroll, a pick or a name that does not fit, the hero's
 words under its handheld, or a choice the page does not follow: each pick
-must put its handheld on the stage, its facts and its fact note, its
-captures in the tour, and its button in the install step. --shots keeps a
-picture of each hero. The made-up handhelds reuse the Brick's model and
-captures: they test the page, not a device.
+must put its handheld on the stage, in Player 2's demo and in the music
+section, its facts and its fact note, its captures in the tour in its
+screen's shape, its button in the install step, its own words wherever the
+page has them (no element or mark for another handheld shown), "In testing" under a
+test handheld's name, and its id in the address (?device=, none for the
+first); and ?device=<id> must open the page on it. --shots keeps a picture
+of each hero. The made-up handhelds reuse the Brick's model and captures
+(one of them a test handheld): they test the page, not a device.
 """
 import argparse
 import base64
@@ -85,6 +89,22 @@ CHECK = r"""(async () => {
     const tour = document.querySelector('#tour-image').getAttribute('src');
     if (d.captures && !tour.startsWith(`img/${d.captures}/`)) P.push(`${d.id}: the tour shows ${tour}`);
     if (document.documentElement.scrollWidth > W) P.push(`${d.id}: sideways scroll`);
+    const address = new URLSearchParams(location.search).get('device');
+    if (address !== (d === data[0] ? null : d.id)) P.push(`${d.id}: the address says ?device=${address}`);
+    const marks = [...document.querySelectorAll('.not-yet')]
+      .filter(e => !e.dataset.devices.split(' ').includes(d.id) && getComputedStyle(e).display !== 'none');
+    if (marks.length) P.push(`${d.id}: another handheld's mark shown: ${marks[0].textContent}`);
+    const others = [...document.querySelectorAll('[data-for]')]
+      .filter(e => !e.dataset.for.split(' ').includes(d.id) && getComputedStyle(e).display !== 'none');
+    if (others.length) P.push(`${d.id}: another handheld's part shown: ${others.slice(0, 3).map(e => e.dataset.for + ' ' + e.className + ' ' + e.textContent.trim().slice(0, 40)).join(' | ')}`);
+    for (const [what, selector] of [['Player 2', '.p2-device'], ['the music section', '.music-device']]) {
+      const own = [...document.querySelectorAll(selector)].filter(e => getComputedStyle(e).display !== 'none');
+      if (own.length !== 1 || own[0].dataset.for !== d.id) P.push(`${d.id}: ${what} shows ${own.map(e => e.dataset.for).join(',') || 'nothing'}`);
+    }
+    const frame = document.querySelector('#tour-image').getBoundingClientRect();
+    if (Math.abs(frame.width / frame.height - d.screen[0] / d.screen[1]) > 0.02) P.push(`${d.id}: the tour's frame is ${frame.width}x${frame.height}, not its screen's shape ${d.screen.join('x')}`);
+    const tag = input.closest('.pick').querySelector('.pick-test');
+    if (Boolean(tag) !== Boolean(d.test)) P.push(`${d.id}: its pick ${tag ? 'says' : 'does not say'} In testing`);
   }
   document.getElementById(data[0].id).closest('.pick').click();
   await wait(1500);
@@ -100,7 +120,7 @@ def fakes(count):
         d.update(id=ident, name=name, short=short, size_mm=size, faq=[], lines={}, install="",
                  hidden_systems=["PSP"], hidden_note="one comes later.",
                  missing={"ports": None, "player2": None, "shaders-old": "two of six, for now"},
-                 fact_note="*Made up, for this check.")
+                 fact_note="*Made up, for this check.", test=ident == "testtwo")
         d["facts"] = [{"value": str(40 + len(ident)), "label": "Systems, made up", "note": True},
                       {"value": "Test", "label": "A made-up fact"}, {"value": "1", "label": "Another"}]
         real["devices"].append(d)
@@ -135,13 +155,15 @@ def run(chrome, extra, shots):
     problems = []
     with tempfile.TemporaryDirectory(prefix="zyperos-devices-") as temporary:
         base = Path(temporary)
-        (base / "devices.json").write_text(json.dumps(fakes(extra)))
+        listed = fakes(extra)
+        count = len(listed["devices"])
+        (base / "devices.json").write_text(json.dumps(listed))
         out = base / "site"
         build = subprocess.run(["sh", str(ROOT / "mk/site.sh"), str(out)], cwd=ROOT, text=True,
                                env={**os.environ, "SITE_DEVICES": str(base / "devices.json")},
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if build.returncode:
-            return [f"{2 + extra} handhelds: the site does not build:\n{build.stdout[-2000:]}"]
+            return [f"{count} handhelds: the site does not build:\n{build.stdout[-2000:]}"]
         server = serve(out)
         browser, dt = chrome_session(chrome, base / "chrome")
         try:
@@ -164,14 +186,22 @@ def run(chrome, extra, shots):
                     dt.call("Emulation.setDeviceMetricsOverride", width=width, height=int(clip) + 10, deviceScaleFactor=1, mobile=phone)
                     time.sleep(0.8)
                     shot = dt.call("Page.captureScreenshot", format="png")["data"]
-                    Path(shots, f"hero-{2 + extra}-{width}.png").write_bytes(base64.b64decode(shot))
+                    Path(shots, f"hero-{count}-{width}.png").write_bytes(base64.b64decode(shot))
                     dt.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=phone)
                     time.sleep(0.3)
                 found = dt.call("Runtime.evaluate", returnByValue=True, awaitPromise=True, expression=CHECK)
                 if "exceptionDetails" in found:
-                    problems.append(f"{2 + extra} handhelds at {width}: the check itself failed: {found['exceptionDetails']}")
+                    problems.append(f"{count} handhelds at {width}: the check itself failed: {found['exceptionDetails']}")
                     continue
-                problems += [f"{2 + extra} handhelds at {width}: {p}" for p in found["result"]["value"]]
+                problems += [f"{count} handhelds at {width}: {p}" for p in found["result"]["value"]]
+                # A link with ?device= opens the page on that handheld
+                last = listed["devices"][-1]["id"]
+                dt.call("Page.navigate", url=f"http://127.0.0.1:{server.server_port}/?device={last}&check={width}")
+                time.sleep(2.5)
+                opened = dt.call("Runtime.evaluate", returnByValue=True, expression=
+                                 f"document.getElementById('{last}').checked && document.documentElement.dataset.device")["result"].get("value")
+                if opened != last:
+                    problems.append(f"{count} handhelds at {width}: ?device={last} opened {opened}")
         finally:
             browser.terminate()
             browser.wait(timeout=10)
@@ -193,7 +223,8 @@ def main():
         print("check-site-devices:", p)
     if problems:
         sys.exit(1)
-    print("check-site-devices: 3 and 5 handhelds, at 1440 and 375, every pick followed, no error")
+    real = len(fakes(0)["devices"])
+    print(f"check-site-devices: {real + 1} and {real + 3} handhelds, at 1440 and 375, every pick followed, no error")
 
 
 if __name__ == "__main__":

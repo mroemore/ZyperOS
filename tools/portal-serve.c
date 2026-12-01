@@ -4,7 +4,7 @@
  * a browser and for the README's pictures of it (tools/readme-shots.py).
  *
  *     make build-native/portal-serve
- *     build-native/portal-serve CARD WEB [usb] [update=off|on|ready] [space=FREE/TOTAL] [lang=CODE]
+ *     build-native/portal-serve CARD WEB [usb] [update=off|on|test|ready] [space=FREE/TOTAL] [lang=CODE]
  *                                         [folders=WORD]
  *     build-native/portal-serve CARD WEB games
  *
@@ -189,7 +189,7 @@ static bool card_space(long long *free, long long *total)
 
 /* ---- the update's stand-in ------------------------------------------- */
 
-static const char *g_update;            /* off, on, ready */
+static const char *g_update;            /* off, on, test (on, on the Test channel), ready */
 static char        g_cable[1024];
 static const char *g_state = "idle";
 static long long   g_time = 1;
@@ -249,10 +249,12 @@ static char *update_hook(int op, const char *name, char *path, size_t pn,
 	         "{\"on\":%s,\"why\":%s,\"device\":\"pixel2\",\"installed\":\"0.4.0\",\"system\":\"0.4.0\","
 	         "\"slots\":false,\"running\":%s,\"state\":\"%s\",\"version\":\"0.4.1\",\"kind\":\"folder\","
 	         "\"download\":0,\"done\":%d,\"total\":100,\"files_done\":0,\"files_total\":0,"
-	         "\"message\":\"\",\"result\":\"\",\"time\":%lld,\"battery\":80,\"charging\":true,\"files\":[]}",
+	         "\"message\":\"\",\"result\":\"\",\"time\":%lld,\"battery\":80,\"charging\":true,\"files\":[],"
+	         "\"channel\":\"%s\"}",
 	         on ? "true" : "false",
 	         on ? "\"\"" : "\"This system image has no release key yet, so it cannot check that an update is real. Use the ZyperOS Installer.\"",
-	         running ? "true" : "false", g_state, running ? (int)((time(NULL) - g_work) * 33) : 0, g_time);
+	         running ? "true" : "false", g_state, running ? (int)((time(NULL) - g_work) * 33) : 0, g_time,
+	         strcmp(g_update, "test") ? "stable" : "test");
 	return dup_len(json, len);
 }
 
@@ -276,7 +278,7 @@ int main(int argc, char **argv)
 	struct pollfd in = { .fd = 0, .events = POLLIN };
 
 	if (argc < 3) {
-		fprintf(stderr, "usage: %s CARD WEB [usb] [update=off|on|ready] [space=FREE/TOTAL] [lang=CODE] "
+		fprintf(stderr, "usage: %s CARD WEB [usb] [update=off|on|test|ready] [space=FREE/TOTAL] [lang=CODE] "
 		        "[folders=WORD]\n       %s CARD WEB games\n", argv[0], argv[0]);
 		return 2;
 	}

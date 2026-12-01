@@ -31,7 +31,18 @@
  *
  * Each change is one log line, at CLOCK_MONOTONIC milliseconds and with who
  * asked (MP4's lock going dark or waking, the shelf on the charger, ...), so
- * a log tells a light that never went off from one a press lit again. */
+ * a log tells a light that never went off from one a press lit again.
+ *
+ * AND WHILE DARK, a look at the files every PX2BL_WATCH_MS (px2bl_watch):
+ * r00zxx's Pixel 2 on 1.1.1-rc.4 still showed MP4's lock screen at its
+ * lowest light with this off (a photo, 2026-11-28), where mine goes black.
+ * His test build's log of the day before has the launcher's off and its
+ * reads right after, bl_power 4, and no on until a press. Whether something
+ * turned it on later, or his backlight glows with the PWM at a duty of 0, the
+ * log could not say. The first look says once what the files read then; a
+ * look that finds bl_power or brightness changed behind the launcher says so
+ * and turns it off again. pixel2.c also puts a black frame up before the
+ * light goes off, so a backlight that stays faintly on shows black. */
 #ifndef ZYPEROS_PIXEL2_BACKLIGHT_H
 #define ZYPEROS_PIXEL2_BACKLIGHT_H
 
@@ -50,9 +61,13 @@ typedef struct {
 	int         lit;          /* -1 not said yet, 0 off, 1 on */
 	int         kept;         /* the level to come back to while off, -1 none */
 	unsigned    off_at;       /* when it last went off, ms */
+	unsigned    watched_at;   /* the last look while off (px2bl_watch), ms */
+	bool        watch_said;   /* this dark spell's first look is said */
 } px2bl;
 
-#define PX2BL_INIT(dir) { dir "/brightness", dir "/bl_power", dir "/actual_brightness", -1, -1, 0 }
+#define PX2BL_INIT(dir) { dir "/brightness", dir "/bl_power", dir "/actual_brightness", -1, -1, 0, 0, false }
+
+#define PX2BL_WATCH_MS 2000u
 
 static int px2bl_read(const char *path)
 {
@@ -131,8 +146,38 @@ static void px2bl_set(px2bl *b, bool on, const char *why, unsigned now, FILE *lo
 		        "brightness %d, back at %d\n", why, now, px2bl_read(b->power),
 		        px2bl_read(b->actual), px2bl_read(b->brightness), b->kept);
 	}
-	if (!on && b->lit != 0) b->off_at = now;
+	if (!on && b->lit != 0) {
+		b->off_at = b->watched_at = now;
+		b->watch_said = false;
+	}
 	b->lit = on;
+}
+
+/* While off, called often (each look at the buttons): every PX2BL_WATCH_MS,
+ * what bl_power and brightness read. The first look of a dark spell says it
+ * once; any look that finds either changed behind the launcher says so and
+ * writes off again, the level kept as it was. True when it wrote. */
+static bool px2bl_watch(px2bl *b, unsigned now, FILE *log)
+{
+	int power, bright;
+
+	if (b->lit != 0 || now - b->watched_at < PX2BL_WATCH_MS) return false;
+	b->watched_at = now;
+	power = px2bl_read(b->power);
+	bright = px2bl_read(b->brightness);
+	if (power == 4 && bright == 0) {
+		if (!b->watch_said)
+			fprintf(log, "backlight: still off %u ms later: bl_power 4, brightness 0, "
+			        "actual_brightness %d\n", now - b->off_at, px2bl_read(b->actual));
+		b->watch_said = true;
+		return false;
+	}
+	fprintf(log, "backlight: off %u ms, but bl_power %d, brightness %d: changed behind the "
+	        "launcher, off again\n", now - b->off_at, power, bright);
+	px2bl_write(b->power, 4);
+	px2bl_write(b->brightness, 0);
+	b->watch_said = true;
+	return true;
 }
 
 #endif

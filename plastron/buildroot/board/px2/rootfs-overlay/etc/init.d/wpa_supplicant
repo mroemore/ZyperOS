@@ -3,9 +3,11 @@
 # adapter: the Pixel 2 has no radio of its own. The adapter's driver is
 # loaded when it is plugged in (usbrole), so on is wlan0 up and
 # wpa_supplicant, its control socket in /var/run/wpa_supplicant and its saved
-# networks on the card, so they outlive system updates. Off: the supplicant
-# and any DHCP client gone, and wlan0 down. The adapter stays powered while
-# it is plugged in; unplugging it is what saves its power.
+# networks on the card, so they outlive system updates, with wpa_cli in
+# action mode beside it, the one owner of wlan0's DHCP client
+# (/usr/lib/zyperos/wifi-dhcp). Off: the supplicant and its DHCP client gone,
+# and wlan0 down. The adapter stays powered while it is plugged in;
+# unplugging it is what saves its power.
 #
 # The supplicant is found by its PID file and its socket, never by name: this
 # script is called wpa_supplicant too (see the Brick's).
@@ -25,6 +27,7 @@ LOG=$DATA/logs/wifi.log
 PID=/var/run/wpa_supplicant.pid
 WATCH=/usr/lib/zyperos/wifi-watch
 WATCH_PID=/var/run/wifi-watch.pid
+DHCP=/usr/lib/zyperos/wifi-dhcp
 
 watch_start() {
 	[ -x "$WATCH" ] || return 0
@@ -58,12 +61,19 @@ start() {
 	size=0
 	[ -f "$LOG" ] && size=$(wc -c < "$LOG" | tr -d ' ')
 	[ "${size:-0}" -gt 262144 ] && mv -f "$LOG" "$LOG.1"
-	wpa_supplicant -B -i wlan0 -D nl80211 -c "$CONF" -P $PID -t -f "$LOG" || return 1
+	# -W: it joins nothing until a monitor is attached, the DHCP client's
+	# owner, so it misses no join (and the watcher's tail of the log is
+	# started meanwhile); if that owner cannot start, no supplicant
+	wpa_supplicant -B -W -i wlan0 -D nl80211 -c "$CONF" -P $PID -t -f "$LOG" || return 1
 	watch_start
+	$DHCP wlan0 start > /dev/null 2>&1 || {
+		watch_stop
+		supplicant_stop
+		return 1
+	}
 }
 
-stop() {
-	watch_stop
+supplicant_stop() {
 	p=$(cat $PID 2> /dev/null)
 	if [ -n "$p" ]; then
 		kill "$p" 2> /dev/null
@@ -73,7 +83,15 @@ stop() {
 		done
 		rm -f $PID
 	fi
-	killall -q udhcpc
+}
+
+stop() {
+	watch_stop
+	# The DHCP client's owner and the client first, by their PID files, not
+	# every udhcpc by name: the phone's tethering has a udhcpc of its own
+	# (src/device/pixel2.c), which this used to end too
+	$DHCP wlan0 stop
+	supplicant_stop
 	ifconfig wlan0 down 2> /dev/null
 }
 

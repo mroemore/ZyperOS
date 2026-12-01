@@ -3,7 +3,9 @@ CHECKS += check-px2bl
 #| off is bl_power 4 and brightness 0 with the level kept, so a panel enabled again behind the
 #| launcher (bl_power 0) stays dark; on puts the level back, the dim floor or a rung step while dark
 #| changing only that level; each change one line with its CLOCK_MONOTONIC ms and who asked, on with
-#| how long dark and bl_power before. `PX2BL_BEFORE=1` runs 1.1.1-rc.3's, which fails
+#| how long dark and bl_power before; while dark, a look every 2 s says the files once and writes
+#| off again a bl_power or brightness changed behind the launcher. `PX2BL_BEFORE=1` runs
+#| 1.1.1-rc.3's, which fails
 
 # The Pixel 2's backlight (tools/px2bl-check.c): plain C against files in a
 # folder of its own, no device. PX2BL_BEFORE=1 runs 1.1.1-rc.3's

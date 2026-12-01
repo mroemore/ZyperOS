@@ -9,7 +9,7 @@
  * pico8_64 draws with the system's SDL2 itself: a 128x128 picture (or a
  * whole multiple of it, PICO-8's "preblit") into a streaming texture, which
  * its SDL_RenderCopy puts where its display mode says, its SDL_RenderClear
- * black round it, every frame. sd/pixel2/PICO-8.sh puts a small library in
+ * black round it, every frame. sd/zyperos/PICO-8.sh puts a small library in
  * front of SDL in its process (LD_PRELOAD, src/p8fx/shim.c), which draws
  * that copy with Diatom's own old screens (diatom/port/gles_shaders.h) and
  * the Border under it. No change to the system image: the library comes

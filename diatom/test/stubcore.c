@@ -92,6 +92,11 @@
  * cost, its overshoot and the shown log's times are on that clock, not the
  * wall's, so a check of the pacing is the same on any machine.
  *
+ * And a slow load: STUBCORE_LOAD_MS=N spends N ms in retro_load_game, as a
+ * Dreamcast's first start (about 1 s on a Pixel 2) or a Nintendo 64 game's
+ * (1.2 s), so a game's loading picture can be asked for (test/loading.py);
+ * STUBCORE_RESET_MS=N the same in retro_reset, for a resume's.
+ *
  * Test fixture. Not part of Diatom's runtime.
  */
 #define _GNU_SOURCE           /* RTLD_DEFAULT, on glibc */
@@ -134,9 +139,11 @@ static void     rumble_configure(void);   /* STUBCORE_RUMBLE, below */
 static uint16_t image[BASE_W * BASE_H];  /* STUBCORE_IMAGE's frame */
 static bool     image_on;
 
+/* probe-other has a label and probe-default none, so OPTIONS sends labels=
+ * with the value standing in for the one without (test/stateplane.py) */
 static struct retro_core_option_v2_definition probe_defs[] = {
 	{ "stubcore_probe", "Probe", NULL, "Read back as each game loads", NULL, NULL,
-	  { { "probe-default", NULL }, { "probe-other", NULL }, { NULL, NULL } },
+	  { { "probe-default", NULL }, { "probe-other", "Probe Other|Tab\tHere" }, { NULL, NULL } },
 	  "probe-default" },
 	{ NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL },
 };
@@ -542,6 +549,13 @@ bool retro_load_game(const struct retro_game_info *game)
 	report_load(game);                           /* content is optional here */
 	crash_configure();
 	{
+		const char *e = getenv("STUBCORE_LOAD_MS");
+		long ms = e && *e ? strtol(e, NULL, 10) : 0;
+		struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+
+		if (ms > 0) nanosleep(&ts, NULL);
+	}
+	{
 		const char *e = getenv("STUBCORE_INIT_LOG");
 		FILE *f = e ? fopen(e, "a") : NULL;
 
@@ -813,7 +827,15 @@ size_t retro_get_memory_size(unsigned id)
 	if (id == RETRO_MEMORY_SAVE_RAM) return late_here() ? sizeof late_sram : 0;
 	return id == RETRO_MEMORY_SYSTEM_RAM ? sizeof sysram : 0;
 }
-void retro_reset(void) { frame = 0; }
+void retro_reset(void)
+{
+	const char *e = getenv("STUBCORE_RESET_MS");
+	long ms = e && *e ? strtol(e, NULL, 10) : 0;
+	struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+
+	if (ms > 0) nanosleep(&ts, NULL);
+	frame = 0;
+}
 /* Cheats, written down: STUBCORE_CHEAT_LOG=<file> gets "reset" for each
  * retro_cheat_reset and "set <index> <enabled> <code>" for each
  * retro_cheat_set, a line each, with the frame it came on, so

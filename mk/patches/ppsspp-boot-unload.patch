@@ -1,0 +1,105 @@
+ZyperOS: a game unloaded while it still boots joins PPSSPP's loader thread,
+and the boot it gives up leaves nothing for the next game.
+
+PPSSPP boots a game on a loader thread (PSP_InitStart) that only
+PSP_InitUpdate joins, from retro_run, once the thread is done. A frontend
+that unloads the game before then (Diatom, on a quit 1.2 s after
+LittleBigPlanet started) reached PSP_Shutdown with the thread still
+running: the CPU, memory and file systems were torn down under it, and the
+thread was left joinable, so the next game's PSP_InitStart failed its
+assert on !g_loadingThread.joinable() in a frontend that keeps the core
+loaded between games. Its retro_serialize, before the unload, returned
+false, as it must with no GPU yet ("state: serialize failed"); the state
+the game was started from was still queued, not yet loaded.
+
+Backported from PPSSPP itself: PSP_Shutdown joins the loader thread when
+it is still joinable (hrydgard/ppsspp d3f33d96d3, "Exiting during boot
+joins the loader thread in PSP_Shutdown"), and retro_unload_game and
+retro_reset give up the pending boot and the state queued for it
+(715c13dcba, PR #22544). Upstream's libretro side waits with a 1 ms poll
+for the boot to finish and then creates the GPU only to shut it down; here
+PSP_Shutdown's join is the wait, and no GPU is made for a game that is
+leaving.
+
+diff --git a/Core/System.cpp b/Core/System.cpp
+index 9881887..8e57a60 100644
+--- a/Core/System.cpp
++++ b/Core/System.cpp
+@@ -753,6 +753,26 @@ void PSP_Shutdown(bool success) {
+ 		return;
+ 	}
+ 
++	// ZyperOS: exiting during boot joins the loader thread first, as PPSSPP
++	// does since d3f33d96d3 ("Exiting during boot joins the loader thread in
++	// PSP_Shutdown"). Only PSP_InitUpdate joined it, so a game unloaded
++	// before its boot was over tore the CPU, memory and file systems down
++	// under a loader still filling them, and left the thread joinable: the
++	// next PSP_InitStart failed its assert on !g_loadingThread.joinable()
++	// (LittleBigPlanet left 1.2 s after it started, then any PSP game, in a
++	// frontend that keeps the core loaded between games; a GKD Pixel 2,
++	// 2026-11-30). A loader that failed has already shut the CPU down.
++	bool joined = false;
++	if (g_loadingThread.joinable()) {
++		g_loadingThread.join();
++		joined = true;
++		if (g_bootState == BootState::Failed) {
++			Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
++			g_bootState = BootState::Off;
++			return;
++		}
++	}
++
+ 	_assert_(g_bootState != BootState::Failed);
+ 
+ 	Core_Stop();
+@@ -761,7 +781,7 @@ void PSP_Shutdown(bool success) {
+ 		MIPSAnalyst::StoreHashMap();
+ 	}
+ 
+-	if (g_bootState == BootState::Booting) {
++	if (g_bootState == BootState::Booting || joined) {
+ 		// This should only happen during failures.
+ 		Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
+ 	}
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 5d358fd..c3f22a2 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1567,6 +1567,21 @@ namespace Libretro
+          sleep_ms(1, "libretro-pause-poll");
+    }
+ 
++   // ZyperOS: a boot still pending at unload or reset is given up, as
++   // PPSSPP's own libretro core does since 715c13dcba ("let a pending boot
++   // finish before unload and reset"): PSP_Shutdown joins its loader thread
++   // (Core/System.cpp), and a state queued for the boot is dropped. Left, a
++   // frontend that keeps the core loaded between games booted its next game
++   // with g_pendingBoot already set and that state still queued, so the next
++   // game would have had the last game's state put into it.
++   static void DropPendingBoot()
++   {
++      g_pendingBoot = false;
++      free(unserialize_data);
++      unserialize_data = NULL;
++      unserialize_size = 0;
++   }
++
+ } // namespace Libretro
+ 
+ static void retro_check_backend(void)
+@@ -1670,6 +1685,7 @@ void retro_unload_game(void)
+ 	if (Libretro::useEmuThread)
+ 		Libretro::EmuThreadStop();
+ 
++	Libretro::DropPendingBoot();
+ 	PSP_Shutdown(true);
+ 	g_VFS.Clear();
+ 
+@@ -1680,6 +1696,7 @@ void retro_unload_game(void)
+ 
+ void retro_reset(void)
+ {
++   Libretro::DropPendingBoot();
+    PSP_Shutdown(true);
+ 
+    if (BootState::Complete != PSP_Init(PSP_CoreParameter(), &g_bootErrorString))

@@ -4,7 +4,8 @@
  * lab, 2026-11-04, "the quiet corner".
  *
  * Right to left, all on one row 24 units tall: the battery, the mute switch
- * down, Wi-Fi, a Bluetooth headset on the Brick, File Transfer. The top bar puts the row's
+ * down, online through a phone, Wi-Fi, a Bluetooth headset on the Brick,
+ * File Transfer. The top bar puts the row's
  * right end at x 960 and its top at y 52, and the clock at its left end;
  * STATUS_RIGHT and STATUS_TOP below are the row as this file measures it, at
  * the screen's edge less the inset. The marks are 12 apart and drawn here, as pixels, into one small buffer the
@@ -19,6 +20,8 @@
  *     whole fan in **text-dim**, crossed by a 4-unit slash cut 3 units out of
  *     it. Off, or no radio: no mark.
  *   Bluetooth, 16 wide: the rune, a 3-unit stroke in **text-soft**.
+ *   Online through a phone, 30 wide: two links of a chain and a bar through
+ *     them, a 3-unit stroke in **text-soft**.
  *   Battery, 44 wide: a 40x24 body with a 3-unit outline (**frame**) and
  *     **radius-chip** corners, a 3x8 tip, and a fill up to 28x12, at least 4
  *     wide while there is any charge. **text-soft**; **warning**, outline and
@@ -137,6 +140,11 @@ typedef struct {
 	 * 100; 0 the ring's track alone). Right of the USB plug. */
 	bool update;
 	int  update_pct;
+	/* Online through a phone's USB tethering (#481, my pick in the phone
+	 * tethering lab, 2026-11-30): the route out to the internet with the
+	 * lowest metric is the phone's link. Two links of a chain, 30 wide, a
+	 * 3-unit stroke in **text-soft**, right of the fan. */
+	bool tether;
 	/* The Brick's side switch down (plat_muted), every output silent:
 	 * a speaker crossed, 26 wide, a 3-unit stroke as the headphones', in
 	 * **text-soft**, between the fan and the battery. #482: "no sound" from
@@ -155,7 +163,8 @@ typedef struct {
 
 /* The marks' width in units, gaps between them included: 0 for none, 120
  * for all three, 156 with File Transfer's 24, 36 more with headphones', 36
- * more with a USB plug waiting, and 38 more muted. */
+ * more with a USB plug waiting, 38 more muted, and 42 more online through a
+ * phone. */
 int status_marks_width(const status_marks *m);
 
 /* The buffer for the marks at `scale` pixels a unit, margin and all. */

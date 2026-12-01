@@ -34,13 +34,16 @@ static void ck(int cond, const char *what)
 
 /* The Brick's front function keys are FUNCTION with the volume keys on the
  * Pixel 2 (ctl_set_chords): each device's pages name its own, and never
- * the other's. L2+R2 is the Pixel 2's battery level (the same chords),
- * which the Brick has no lights for. */
+ * the other's. L2+R2 is the battery's level on lights of the device's own
+ * (the same chords' battery_chord): the Pixel 2's four, the Brick's LEDs
+ * since 1.1.1. MENU+START, Home, is on both. */
 static bool pixel;
+static const dev_chords *chords;
 static int other_devices(const char *b)
 {
+	if (!strcmp(b, "L2+R2")) return !chords->battery_chord;
 	return pixel ? !strcmp(b, "F1/F2")
-	             : !strcmp(b, "MENU+VOL") || !strcmp(b, "L2+R2") || !strcmp(b, "MENU+START");
+	             : !strcmp(b, "MENU+VOL");
 }
 
 /* A ceiling on the value, so a page of rows sits still to be read.
@@ -748,8 +751,8 @@ static void in_a_game(void)
 		ck(n == 4 && !strcmp(b.head, "Controls: Hotkeys"),
 		   "Hotkeys first: quick save and load, faster and slower, no SELECT note");
 		n = ctl_game_rows(&g, 1, rows, &b);
-		ck(n == 5 && !strcmp(b.head, "Controls: In a game"),
-		   "and In a game has no footer to turn");
+		ck(n == 6 && !strcmp(b.head, "Controls: In a game"),
+		   "and In a game, Home among it, has no footer to turn");
 	}
 }
 
@@ -784,7 +787,8 @@ int main(void)
 	horizontal_controls();
 	for (int d = 0; d < 2; d++) {
 		pixel = d == 1;
-		ctl_set_chords(pixel ? &device_profile_pixel2.chords : &device_profile_brick.chords);
+		chords = pixel ? &device_profile_pixel2.chords : &device_profile_brick.chords;
+		ctl_set_chords(chords);
 		printf("on the %s:\n", pixel ? "Pixel 2" : "Brick");
 		every_button_somewhere();
 		no_page_repeats();

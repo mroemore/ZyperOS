@@ -12,7 +12,6 @@
 #include <unistd.h>
 
 #include "device/pixel2_input.h"
-#include "device/pixel2_levels.h"
 #include "eqdsp.h"
 #include "keyrepeat.h"
 #include "menukeys.h"
@@ -92,6 +91,8 @@ static int handle(pkkeys *k, const pk_key *e, int64_t now_ms, pk_step *out, int 
 	}
 	if (b == IN_VOLUP) i = 0;
 	else if (b == IN_VOLDN) i = 1;
+	else if (b == IN_BRIGHTUP) i = 2;
+	else if (b == IN_BRIGHTDN) i = 3;
 	else return 0;
 	if (!e->value) {
 		k->key[i].down = false;
@@ -99,11 +100,14 @@ static int handle(pkkeys *k, const pk_key *e, int64_t now_ms, pk_step *out, int 
 	}
 	if (k->key[i].down || max < 1) return 0;
 	k->key[i].down = true;
-	k->key[i].bright = k->menu_held;
+	/* The brightness keys of a handheld that has them (the Brick's F1 and
+	 * F2) are the backlight whatever MENU is doing; a volume key is the
+	 * backlight under MENU (the Pixel 2's MENU+VOL) */
+	k->key[i].bright = i >= 2 || k->menu_held;
 	/* A step under MENU makes it a modifier: its release opens nothing */
 	if (k->menu_held) k->menu_armed = false;
 	k->key[i].next_ms = now_ms + REPEAT_DELAY_MS;
-	out[0] = (pk_step){ k->menu_held ? PK_BRIGHT : PK_VOLUME, i ? -1 : +1, false };
+	out[0] = (pk_step){ k->key[i].bright ? PK_BRIGHT : PK_VOLUME, i % 2 ? -1 : +1, false };
 	return 1;
 }
 
@@ -112,7 +116,8 @@ bool pkkeys_relevant(const pkkeys *k, uint16_t code, int32_t value)
 	const in_button b = button_of(k, code);
 
 	return (value == 0 || value == 1) && b != IN_NONE &&
-	       (b == IN_MENU || b == IN_VOLUP || b == IN_VOLDN || b == k->mk[0] || b == k->mk[1]);
+	       (b == IN_MENU || b == IN_VOLUP || b == IN_VOLDN || b == IN_BRIGHTUP || b == IN_BRIGHTDN ||
+	        b == k->mk[0] || b == k->mk[1]);
 }
 
 int pkkeys_pass(pkkeys *k, const pk_key *ev, int n, int64_t cutoff_us, int64_t now_ms,
@@ -162,10 +167,10 @@ int pkkeys_tick(pkkeys *k, int64_t now_ms, pk_step *out, int max)
 	/* As in_repeat (src/platform.c): due REPEAT_DELAY_MS after the press,
 	 * then REPEAT_RATE_MS after the repeat before, counted from when each
 	 * was given rather than when it was due, as the launcher counts */
-	for (i = 0; i < 2 && m < max; i++) {
+	for (i = 0; i < PK_KEYS && m < max; i++) {
 		if (!k->key[i].down || now_ms < k->key[i].next_ms) continue;
 		k->key[i].next_ms = now_ms + REPEAT_RATE_MS;
-		out[m++] = (pk_step){ k->key[i].bright ? PK_BRIGHT : PK_VOLUME, i ? -1 : +1, true };
+		out[m++] = (pk_step){ k->key[i].bright ? PK_BRIGHT : PK_VOLUME, i % 2 ? -1 : +1, true };
 	}
 	return m;
 }
@@ -176,7 +181,7 @@ int pkkeys_wait(const pkkeys *k, int64_t now_ms)
 	int i;
 
 	if (k->nwaiting) return 0;
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < PK_KEYS; i++) {
 		int64_t d;
 
 		if (!k->key[i].down) continue;
@@ -218,7 +223,8 @@ void pkkeys_vol_state(pkkeys *k, bool up_down, bool down_down)
 
 bool pkkeys_up_held(const pkkeys *k, pk_kind kind)
 {
-	return k->key[0].down && k->key[0].bright == (kind == PK_BRIGHT);
+	return (k->key[0].down && k->key[0].bright == (kind == PK_BRIGHT)) ||
+	       (kind == PK_BRIGHT && k->key[2].down);
 }
 
 /* ---- the levels ---------------------------------------------------------------- */
@@ -267,29 +273,29 @@ void pk_db_set(sqlite3 *db, const char *key, int v)
 	sqlite3_finalize(st);
 }
 
-void pk_levels_load(sqlite3 *db, const char *backlight, pk_levels *l)
+void pk_levels_load(sqlite3 *db, const char *backlight, const unsigned char *ladder, pk_levels *l)
 {
 	FILE *f;
 	int raw, i;
 
 	l->vol = pk_db_get(db, "volume", -1);
-	if (l->vol >= 0) l->vol = clampi(l->vol, 0, VOL_MAX);
+	if (l->vol >= 0) l->vol = clampi(l->vol, 0, PK_VOL_MAX);
 	l->bright = pk_db_get(db, "brightness", -1);
-	if (l->bright < 0 && (f = fopen(backlight, "r"))) {
+	if (l->bright < 0 && backlight && ladder && (f = fopen(backlight, "r"))) {
 		if (fscanf(f, "%d", &raw) == 1)
-			for (l->bright = 0, i = 1; i <= BRIGHT_MAX; i++)
-				if (abs(bright_ladder[i] - raw) < abs(bright_ladder[l->bright] - raw)) l->bright = i;
+			for (l->bright = 0, i = 1; i <= PK_BRIGHT_MAX; i++)
+				if (abs(ladder[i] - raw) < abs(ladder[l->bright] - raw)) l->bright = i;
 		fclose(f);
 	}
-	l->bright = l->bright < 0 ? BRIGHT_MAX / 2 : clampi(l->bright, 0, BRIGHT_MAX);
+	l->bright = l->bright < 0 ? PK_BRIGHT_MAX / 2 : clampi(l->bright, 0, PK_BRIGHT_MAX);
 }
 
 bool pk_apply(sqlite3 *db, pk_levels *l, const pk_step *s, char *line, size_t n)
 {
 	bool bright = s->kind == PK_BRIGHT;
 	int *level = bright ? &l->bright : &l->vol;
-	int top = bright ? BRIGHT_MAX : VOL_MAX;
-	int from = *level < 0 ? VOL_MAX / 2 : *level, to = clampi(from + s->dir, 0, top);
+	int top = bright ? PK_BRIGHT_MAX : PK_VOL_MAX;
+	int from = *level < 0 ? PK_VOL_MAX / 2 : *level, to = clampi(from + s->dir, 0, top);
 	bool moved = to != *level;
 
 	*level = to;
@@ -311,7 +317,7 @@ bool pk_apply(sqlite3 *db, pk_levels *l, const pk_step *s, char *line, size_t n)
 
 static const char *const KEEP[2] = { PK_VOL_BOOST, PK_BRIGHT_BOOST };
 static const int CELLS[2] = { BOOST_VOL_CELLS, BOOST_BRIGHT_CELLS };
-static const int TOP[2] = { VOL_MAX, BRIGHT_MAX };
+static const int TOP[2] = { PK_VOL_MAX, PK_BRIGHT_MAX };
 
 void pk_boost_init(pk_boost *b, const char *share_path)
 {
@@ -380,7 +386,7 @@ void pk_boost_free(pk_boost *b)
 
 bool pk_boost_load(sqlite3 *db, const pk_levels *l, pk_boost *b)
 {
-	const int level[2] = { l->vol < 0 ? VOL_MAX / 2 : l->vol, l->bright };
+	const int level[2] = { l->vol < 0 ? PK_VOL_MAX / 2 : l->vol, l->bright };
 	int k;
 
 	for (k = 0; k < 2; k++) {

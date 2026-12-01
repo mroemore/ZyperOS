@@ -118,7 +118,7 @@ int main(void)
 	int q, l, loses = 0, bnone = 0;
 	char text[2048], what[256];
 
-	check(CQ_COUNT == 41, "41 questions with two answers", NULL);
+	check(CQ_COUNT == 42, "42 questions with two answers", NULL);
 	for (q = 0; q < CQ_COUNT; q++) {
 		const cq_def *d = cq_of((cq_id)q);
 
@@ -160,7 +160,7 @@ int main(void)
 		}
 	}
 	if (!fails)
-		printf("check-confirm: 41 questions, 35 marked as losing something, B the safe answer or "
+		printf("check-confirm: 42 questions, 35 marked as losing something, B the safe answer or "
 		       "none, the keys, and the words in %d languages\n", LANG_COUNT);
 	return fails ? 1 : 0;
 }

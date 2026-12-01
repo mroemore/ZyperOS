@@ -256,6 +256,7 @@ void diatom_port_present_gpu(int w, int h, diatom_rect dst, diatom_filter filter
 	}
 	f = &g_frames[i];
 	f->gpu = true;
+	f->plain = false;
 	f->top_down = g_gpu_top_down;
 	f->gpu_tex = g_gpu_tex[i];
 	f->tex_w = g_gpu_w;

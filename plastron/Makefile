@@ -399,6 +399,9 @@ gauge-check:
 # device. Into out/, which each checkout has its own of.
 CHARGE_LIMIT_PATCH := buildroot/board/px2/patches/linux/9-px2-rk817-charge-limit.patch
 CHARGE_LIMIT_OUT := out/charge-limit-check
+# The TrimUI Brick's (board/brick/charge-limit-check.c), the same way, from
+# its AXP2202 patch, with ZyperOS's CHARGE_LIMIT_GAP in src/device/brick.c
+BRICK_CHARGE_LIMIT_PATCH := buildroot/board/brick/linux/patches/0047-AXP2202-a-charge-limit.patch
 charge-limit-check:
 	@mkdir -p $(CHARGE_LIMIT_OUT) && \
 		{ sed -n 's/^+\(#define RK817_CHARGE_LIMIT_GAP\)/\1/p' $(CHARGE_LIMIT_PATCH) && \
@@ -408,7 +411,17 @@ charge-limit-check:
 		} > $(CHARGE_LIMIT_OUT)/rule.c && \
 		cc -std=c11 -Wall -Wextra -Werror -O1 -I$(CHARGE_LIMIT_OUT) -o $(CHARGE_LIMIT_OUT)/check \
 			buildroot/board/px2/charge-limit-check.c && \
-		$(CHARGE_LIMIT_OUT)/check
+		$(CHARGE_LIMIT_OUT)/check && \
+		{ sed -n 's/^+\(#define AXP2202_CHARGE_LIMIT_GAP\)/\1/p;s/^+\(#define AXP2202_IIN_HOLD\)/\1/p' $(BRICK_CHARGE_LIMIT_PATCH) && \
+		  sed -n 's/^#define CHARGE_LIMIT_GAP[[:space:]]/#define ZYPEROS_CHARGE_LIMIT_GAP /p' \
+			$(ZYPEROS_SRC)/src/device/brick.c && \
+		  for f in axp2202_limit_hold axp2202_limit_let_go axp2202_limit_check; do \
+			sed -n "/^+static [a-z]* $$f(/,/^+}/s/^+//p" $(BRICK_CHARGE_LIMIT_PATCH); \
+		  done; \
+		} > $(CHARGE_LIMIT_OUT)/brick-rule.c && \
+		cc -std=c11 -Wall -Wextra -Werror -O1 -I$(CHARGE_LIMIT_OUT) -o $(CHARGE_LIMIT_OUT)/brick-check \
+			buildroot/board/brick/charge-limit-check.c && \
+		$(CHARGE_LIMIT_OUT)/brick-check
 
 # The Pixel 2's battery level at a start (board/px2/start-soc-check.c): the
 # voltage at rest and where a start's level comes from, taken out of its

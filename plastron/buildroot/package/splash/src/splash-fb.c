@@ -37,7 +37,8 @@
  * splash.c does: from 5 s the step under way, from 20 s "Taking longer than
  * usual" and what to do; SELECT held 2 s shows the kernel's latest lines;
  * and every 2 s from the start a beat goes into the kernel's log (slow_tick;
- * slowline.h, slowio.h; ZyperOS's DESIGN.md 11.20).
+ * slowline.h, slowio.h; ZyperOS's DESIGN.md 11.20). The card's check (C3)
+ * shows its time, the time left when there is a fair estimate, and a bar.
  *
  * Started first thing, by inittab's first line; the framebuffer is there long
  * before the panel lights, so the first frame is waiting when it does.
@@ -47,6 +48,16 @@
  * every 100 ms and drawn over every frame from then on, in the letters of
  * ZyperOS's tools/genclosed.py (glyphs.bin), so a tester sees it with no
  * computer.
+ *
+ * In the theme the player chose (ZyperOS's DESIGN.md 11.21), as the Pixel 2's
+ * splash.c plays it: Beard's frames (frames-light.bin, from
+ * scripts/make-splash-frames.py --brick --light) or Salt & Pepper's
+ * (frames.bin). The choice is on the kernel's line, zytheme and zyzone, put
+ * there by boot.scr from theme.txt on the boot partition, which ZyperOS's
+ * launcher writes (its plat_boot_theme, src/device/brick.c), and the same
+ * rule picks (zytheme.h). A system with no light frames (the Smart Pro's,
+ * for now) plays frames.bin whatever the choice. The start's line and a
+ * slow start's lines are drawn in the theme's colors on its ground.
  *
  * `splash missing` is the start that can't go on: the card lacks the Brick's
  * closed files (the PowerVR driver and the XR829 firmware, the player's own
@@ -74,13 +85,25 @@
 #include <zlib.h>
 
 #include "slowio.h"
+#include "zytheme.h"
 
 #define FRAMES     "/usr/share/splash/frames.bin"
+#define FRAMES_LIGHT "/usr/share/splash/frames-light.bin"
 #define MISSING    "/usr/share/splash/closed-missing"
 #define GLYPHS     "/usr/share/splash/glyphs.bin"
 #define SAY        "/tmp/splash-say"
 #define SAY_COLOR  0xc3c3ba         /* text-soft on the boot screen's ground */
 #define BACKGROUND 0xff111310   /* the Brick's boot screen, if there are no frames */
+/* Beard's, as splash.c has them (ZyperOS's DESIGN.md 3.1): its ground,
+ * text-soft and text-dim */
+#define SAY_COLOR_LIGHT  0x3d403e
+#define GROUND_LIGHT     0xffe6e4da
+#define DIM_LIGHT        0xff5a5d5a
+
+/* Beard's frames are playing: the line and a slow start's in its colors */
+static int light;
+
+static uint32_t ground(void) { return light ? GROUND_LIGHT : BACKGROUND; }
 
 /* Seconds since the kernel started, as the kernel log counts them */
 static double since_boot(void)
@@ -261,10 +284,11 @@ static int say_read(void)
 }
 
 /* The line over `pixels` (a whole frame, w x h), centered 48 rows above its
- * foot: each letter's coverage blended in SAY_COLOR. Rows it covers in *top
- * and *rows. */
+ * foot: each letter's coverage blended in the theme's text-soft (SAY_COLOR,
+ * SAY_COLOR_LIGHT). Rows it covers in *top and *rows. */
 static void say_draw(uint32_t *pixels, unsigned w, unsigned h, unsigned *top, unsigned *rows)
 {
+	const uint32_t say_color = light ? SAY_COLOR_LIGHT : SAY_COLOR;
 	unsigned width = 0, x, y0;
 	const char *c;
 
@@ -286,9 +310,9 @@ static void say_draw(uint32_t *pixels, unsigned w, unsigned h, unsigned *top, un
 				uint32_t *p = &pixels[(size_t)(y0 + y) * w + x + i], d = *p;
 
 				if (!a) continue;
-				uint32_t r = ((d >> 16 & 0xff) * (255 - a) + (SAY_COLOR >> 16 & 0xff) * a) / 255;
-				uint32_t gg = ((d >> 8 & 0xff) * (255 - a) + (SAY_COLOR >> 8 & 0xff) * a) / 255;
-				uint32_t b = ((d & 0xff) * (255 - a) + (SAY_COLOR & 0xff) * a) / 255;
+				uint32_t r = ((d >> 16 & 0xff) * (255 - a) + (say_color >> 16 & 0xff) * a) / 255;
+				uint32_t gg = ((d >> 8 & 0xff) * (255 - a) + (say_color >> 8 & 0xff) * a) / 255;
+				uint32_t b = ((d & 0xff) * (255 - a) + (say_color & 0xff) * a) / 255;
 				*p = 0xff000000u | r << 16 | gg << 8 | b;
 			}
 		x += adv;
@@ -309,7 +333,7 @@ static void say_draw(uint32_t *pixels, unsigned w, unsigned h, unsigned *top, un
 static slow_run slow;
 static struct {
 	int      loaded, said_off, hold;
-	double   stage_at, beat_at;
+	double   stage_at, beat_at, check_at;
 	char     stage[4];
 	unsigned frames;
 	slowio_keys keys;
@@ -334,14 +358,16 @@ static int slow_tick(uint32_t *pixels, unsigned w, unsigned h, double now, unsig
 	if (now < SLOW_STAGE_S - 0.5) return 0;
 	if (!sl.loaded) {
 		sl.loaded = 1;
-		slow_run_init(&slow, w, h, w, 0, BACKGROUND, 0xffc3c3ba, 0xff969998);
+		slow_run_init(&slow, w, h, w, 0, ground(), light ? 0xff000000 | SAY_COLOR_LIGHT : 0xffc3c3ba,
+		              light ? DIM_LIGHT : 0xff969998);
 		snprintf(line, sizeof line, "splash: slow, %s\n",
 		         slowio_load(&slow, getenv("zylang")) == 0 ? "its lines ready" : "no lines to say it with");
 		log_to_kernel(line);
 	}
 	slow.keep = sl.hold;
 	slowio_stage(sl.stage, now, &sl.stage_at);
-	held = slowio_select(&sl.keys, now) >= SLOW_TESTER_S;
+	slowio_check(&slow.check, sl.stage, now, &sl.check_at);
+	held =slowio_select(&sl.keys, now) >= SLOW_TESTER_S;
 	if (held) slowio_kmsg_poll(&sl.kmsg);
 	snprintf(foot, sizeof foot, "%s  %.1f s  %u frames", sl.stage[0] ? sl.stage : "-", now, sl.frames);
 	changed = slow_frame(&slow, pixels, now, sl.stage, held, sl.kmsg.line, sl.kmsg.n, foot, &l, &k);
@@ -351,7 +377,7 @@ static int slow_tick(uint32_t *pixels, unsigned w, unsigned h, double now, unsig
 		if (say[0] && glyph_h + 48 <= h) {
 			unsigned y0 = h - 48 - glyph_h;
 
-			slow_clear(pixels, w, w, h, 0, 0, (int)y0, w, glyph_h, BACKGROUND);
+			slow_clear(pixels, w, w, h, 0, 0, (int)y0, w, glyph_h, ground());
 			if (!changed || (unsigned)k <= (unsigned)l) { l = (int)y0; k = (int)(y0 + glyph_h); }
 			else { if ((int)y0 < l) l = (int)y0; if ((int)(y0 + glyph_h) > k) k = (int)(y0 + glyph_h); }
 			changed = 1;
@@ -420,6 +446,32 @@ static void wait_for_power(void)
 	}
 }
 
+/*
+ * Beard (1) or Salt & Pepper (0), as the launcher would pick it, the Pixel 2's
+ * splash.c's theme_light: zytheme is the Appearance setting's word (ZyperOS's
+ * src/theme.h), anything else and nothing at all Beard, the launcher's
+ * default and a new card's. Auto is Salt & Pepper in the Night Hours its word
+ * carries, local time in zyzone (the kernel set the clock from the RTC, which
+ * keeps UTC), as theme_resolve_min has it (zytheme.h). Why, for the log.
+ */
+static int theme_light(char *why, size_t n)
+{
+	const char *t = getenv("zytheme"), *z = getenv("zyzone");
+	struct tm tm;
+	time_t now;
+
+	if (!t || strncmp(t, "auto", 4)) {
+		snprintf(why, n, "%s", t ? t : "no choice");
+		return splash_zytheme_light(t, -1);
+	}
+	if (z && *z && strcmp(z, "-")) setenv("TZ", z, 1);
+	tzset();
+	now = time(NULL);
+	if (!localtime_r(&now, &tm)) { snprintf(why, n, "%s, no clock", t); return 1; }
+	snprintf(why, n, "%s, %02d:%02d in %s", t, tm.tm_hour, tm.tm_min, z && *z ? z : "UTC");
+	return splash_zytheme_light(t, tm.tm_hour * 60 + tm.tm_min);
+}
+
 int main(int argc, char **argv)
 {
 	int missing = argc > 1 && !strcmp(argv[1], "missing");
@@ -463,20 +515,48 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
+	/* The theme's frames: Beard's where the choice is Beard and the system
+	 * has them, else frames.bin, Salt & Pepper's (the missing-files picture
+	 * has its own ground) */
+	const char *path = missing ? missing_path() : FRAMES;
+	if (!missing) {
+		char why[96], said[160];
+		int want = theme_light(why, sizeof why);
+
+		light = want && access(FRAMES_LIGHT, R_OK) == 0;
+		if (light) path = FRAMES_LIGHT;
+		snprintf(said, sizeof said, "splash: %s (%s)%s\n", light ? "Beard" : "Salt & Pepper", why,
+		         want && !light ? ", no Beard frames here" : "");
+		log_to_kernel(said);
+	}
 	unsigned first_row, rows;
-	int animated = frames_open(missing ? missing_path() : FRAMES) == 0 &&
+	int animated = frames_open(path) == 0 &&
 		       frame_w == var.xres && frame_h == var.yres &&
 		       fix.line_length == frame_w * 4 &&
 		       frame_decode(0, (uint8_t *)pixels, &first_row, &rows) == 0;
 	if (!animated) {
-		for (size_t i = 0; i < size / 4; i++) pixels[i] = BACKGROUND;
+		for (size_t i = 0; i < size / 4; i++) pixels[i] = missing ? BACKGROUND : ground();
 		frame_count = 1;
 	}
+	/* A start a charger made (zycharge=1 on the kernel's line, from boot.scr
+	 * when SPL saw the PMIC woken by the plug, board/brick/boot-prelude.cmd):
+	 * the Brick is not starting, so no boot animation, only the first frame's
+	 * plain ground, its corner's colour, held until ZyperOS draws its
+	 * charging screen, as splash.c does on the Pixel 2 */
+	const char *zc = getenv("zycharge");
+	int charging = !missing && zc && !strcmp(zc, "1");
+	if (charging) {
+		uint32_t ground = animated ? pixels[0] : BACKGROUND;
+
+		for (size_t i = 0; i < size / 4; i++) pixels[i] = ground;
+		frame_count = 1;
+		log_to_kernel("splash: a charger's start: the ground only\n");
+	}
 	/* The start's line over each frame (not over the missing-files picture,
-	 * which says all there is to say) */
+	 * which says all there is to say, nor over a charger's plain ground) */
 	unsigned say_top = 0, say_rows = 0;
 	double say_looked = 0;
-	if (!missing) {
+	if (!missing && !charging) {
 		glyphs_open();
 		say_read();
 		say_draw(pixels, fix.line_length / 4, var.yres, &say_top, &say_rows);
@@ -584,7 +664,7 @@ int main(int argc, char **argv)
 		if (slow_tick(pixels, fix.line_length / 4, var.yres, since_boot(), &lo, &hi))
 			memcpy(page + (size_t)lo * fix.line_length, (uint8_t *)pixels + (size_t)lo * fix.line_length,
 			       (size_t)(hi - lo) * fix.line_length);
-		if (!sl.said_off && since_boot() - say_looked >= 0.1) {
+		if (!charging && !sl.said_off && since_boot() - say_looked >= 0.1) {
 			say_looked = since_boot();
 			if (say_read()) {
 				say_draw(pixels, fix.line_length / 4, var.yres, &say_top, &say_rows);

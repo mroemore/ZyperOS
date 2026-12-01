@@ -122,7 +122,7 @@
         <a class="button primary" href="/download/">Download ZyperOS <span aria-hidden="true">↓</span></a>
         <a class="text-link" href="#tour">Take a look <span aria-hidden="true">↓</span></a>
       </div>
-      <p class="release-note">Free and open source.</p>
+      <p class="release-note" data-line="release-note">Free and open source.</p>
     </div>
     <div class="hero-product">
       <!--devices:hero-->
@@ -210,25 +210,22 @@
     <div class="shelf-navigation" hidden><span class="small" data-shelf-count>45 systems to explore</span><div><button type="button" data-shelf-step="-1" aria-label="Previous systems" aria-controls="console-shelf">←</button><button type="button" data-shelf-step="1" aria-label="Next systems" aria-controls="console-shelf">→</button></div></div>
     <details class="system-list"><summary>Explore all 45 systems <span aria-hidden="true">+</span></summary><ul class="chips">
       <li data-system="A2600">Atari 2600</li><li data-system="GW">Game &amp; Watch</li><li data-system="COLECO">ColecoVision</li><li data-system="A5200">Atari 5200</li><li data-system="VECTREX">Vectrex</li><li data-system="SG1000">SG-1000</li><li data-system="NES">NES</li><li data-system="MSX2">MSX2</li><li data-system="A7800">Atari 7800</li><li data-system="SMS">Master System</li><li data-system="GB">Game Boy</li><li data-system="GENESIS">Genesis</li><li data-system="PCE">TurboGrafx-16 and CD</li><li data-system="LYNX">Atari Lynx</li><li data-system="GG">Game Gear</li><li data-system="NEOGEO">Neo Geo</li><li data-system="SNES">SNES</li><li data-system="SEGACD">Sega CD</li><li data-system="3DO">3DO</li><li data-system="DOOM">Doom</li><li data-system="32X">32X</li><li data-system="SATURN">Saturn</li><li data-system="VB">Virtual Boy</li><li data-system="PS1">PlayStation</li><li data-system="NEOCD">Neo Geo CD</li><li data-system="N64">Nintendo 64</li><li data-system="NGP">Neo Geo Pocket</li><li data-system="GBC">Game Boy Color</li><li data-system="WS">WonderSwan</li><li data-system="NGPC">Neo Geo Pocket Color</li><li data-system="DC">Dreamcast</li><li data-system="WSC">WonderSwan Color</li><li data-system="J2ME">J2ME</li><li data-system="GBA">Game Boy Advance</li><li data-system="SCUMMVM">ScummVM</li><li data-system="PKMINI">Pokémon Mini</li><li data-system="OPENBOR">OpenBOR</li><li data-system="NDS">Nintendo DS</li><li data-system="PSP">PSP</li><li data-system="PICO8">PICO-8</li><li data-system="TIC80">TIC-80</li><li data-system="ARCADE">Arcade</li><li data-system="MAME">MAME</li><li data-system="NAOMI">NAOMI</li><li data-system="AW">Atomiswave</li>
-    </ul><p class="small"><!--devices:systems-legend-->Plus PortMaster ports on the Pixel 2. Speed varies by game and system.</p></details>
+    </ul><p class="small"><!--devices:systems-legend--><span data-line="systems-ports">Plus PortMaster ports on the {short}.</span> Speed varies by game and system.</p></details>
   </section>
 
 
   <section class="player-two" id="player-two" aria-labelledby="player-two-title">
     <div class="in">
       <div class="p2-heading">
-        <h2 id="player-two-title">One Pixel 2.<br>Two players.</h2>
+        <h2 id="player-two-title" data-line="p2-title">One {short}.<br>Two players.</h2>
         <p data-needs="player2">Your friend brings the second controller.<br>It is already in their pocket.</p>
       </div>
 
       <div class="p2-stage">
         <figure class="p2-handheld" data-p2-model="loading">
-          <div class="p2-pixel">
-            <img class="p2-model-poster" src="models/pixel2-poster.png" width="800" height="960" alt="Green GKD Pixel 2." loading="lazy" decoding="async">
-            <canvas class="p2-model-canvas" data-p2-model-view width="640" height="800" role="img" aria-label="GKD Pixel 2 running Star Trail. Its screen shows the same game as the phone." aria-hidden="true"></canvas>
-          </div>
+          <div class="p2-pixel"><!--devices:player-two--></div>
           <div class="p2-handheld-live">
-            <p>Pixel 2 game screen</p>
+            <p data-line="p2-screen">{short} game screen</p>
             <div class="p2-game-screen">
               <div class="p2-game-fallback"><strong>Star trail</strong><span>Two players. One game.</span></div>
               <canvas data-p2-screen="handheld" width="320" height="240" role="img" aria-label="Star Trail browser demo. Both screens show the same game." hidden></canvas>
@@ -289,7 +286,7 @@
       </div>
       <div class="p2-details">
         <p><strong>Open. Scan. Play.</strong>Open Player 2 from the NES game menu. Your friend scans the code and plays in their browser.</p>
-        <p><strong>One small adapter.</strong>Phone play needs a USB Wi-Fi adapter. A computer can use a USB cable and keyboard.</p>
+        <p><strong>Wi-Fi or a cable.</strong><span data-line="p2-adapter">Phone play needs a USB Wi-Fi adapter. A computer can use a USB cable and keyboard.</span></p>
         <div class="p2-guide"><a class="text-link" href="/blog/player-2-gkd-pixel-2/">Set up Player 2 <span aria-hidden="true">↗</span></a><p>NES. Two players. No app to install.</p></div>
       </div>
     </div>
@@ -313,7 +310,7 @@
   <section class="music-section" id="music" aria-labelledby="music-title">
     <div class="in music-layout">
       <div class="music-copy"><h2 id="music-title">Your music.<br>Back in your pocket.</h2><p data-line="music">Your {short} is a little MP3 and MP4 player, too. Load your albums, plug in headphones, and go.</p><p class="music-formats">Albums. Videos. Audiobooks.<br>Your files, along for the ride.</p><a class="text-link" href="/blog/gkd-pixel-2-music-video/">Meet your new old-school player <span aria-hidden="true">↗</span></a></div>
-      <figure class="music-scene"><img class="retro-objects" src="music/retro-objects.png" width="1254" height="1254" alt="" loading="lazy"><img class="music-device" src="models/pixel2-music.png" width="800" height="960" alt="The GKD Pixel 2 as a pocket music player, beside wired earbuds and a handwritten mix CD." loading="lazy"><figcaption>Same pocket. A different soundtrack.</figcaption></figure>
+      <figure class="music-scene"><img class="retro-objects" src="music/retro-objects.png" width="1254" height="1254" alt="" loading="lazy"><!--devices:music--><figcaption>Same pocket. A different soundtrack.</figcaption></figure>
       <div class="music-demo"><p class="mixtape-heading">Make a little mixtape.<span>Try the included menu music.</span></p>
         <div class="album-shelf" aria-label="Choose a music preview">
           <button class="album-card" type="button" data-track="starfall-island" data-title="Starfall Island" data-artist="John Oestmann" aria-label="Select Starfall Island by John Oestmann" aria-pressed="true" disabled><img src="music/starfall-island.svg" width="512" height="512" alt="Starfall Island preview sleeve: a moon over green island hills." loading="lazy" draggable="false"><span>Starfall Island</span></button>
@@ -338,7 +335,7 @@
       <div class="power-copy">
         <p class="feature-eyebrow">A little care goes a long way</p>
         <h3 id="power-title">Even charging<br>has its quiet side.</h3>
-        <p>Plug in while the Pixel 2 is off. Zyper rests beside the charge, charging power and time remaining.</p>
+        <p data-needs="charging-off"><span data-line="charging">Plug in while the {short} is off. Zyper rests beside the charge, charging power and time remaining.</span></p>
         <p data-needs="charge-limit">Set a charge limit for everyday use. Press Y on the charging screen for a full charge this time.</p>
         <a class="text-link" href="/blog/gkd-pixel-2-battery-charge-limit/">Take care of your battery <span aria-hidden="true">↗</span></a>
       </div>
@@ -366,9 +363,11 @@
           <div class="feature-detail-copy"><h4>Keep the collection you already know.</h4><ul class="feature-points">
             <li><strong>Folders stay yours.</strong> Nested folders, cover rows, a grid shaped to your art, a list, or a Video view with each game's snap on the whole screen. Each system remembers its view and sort order.</li>
             <li><strong>Find the next game.</strong> Search every system, pick a Random Game, keep favorites together, or go back to the ten games you played last in Recents, each on its cover or on the screen where you stopped.</li>
+            <li><strong>Favorites first.</strong> Turn on Favorites First in a shelf's menu, and its favorites come ahead of its other games, in the order you sort by. New in 1.1.1.</li>
+            <li><strong>Names your way.</strong> Show short names, or each game's whole file name with its region, revision and disc, on every shelf and list. New in 1.1.1.</li>
             <li><strong>Collections of your own.</strong> Put any game in your own lists from its details, mix systems, and open them from a group on the home.</li>
             <li><strong>Only the systems you want.</strong> Show or hide each system on the home, and Favorites and Recents. Hidden games stay on the card.</li>
-            <li><strong>Small edits, right here.</strong> Rename with the d-pad QWERTY keyboard. Saves and artwork follow. Delete Game asks before it removes files.</li>
+            <li><strong>Small edits, right here.</strong> Rename with the d-pad QWERTY keyboard. Saves and artwork follow. Arcade sets and ports keep their files and show your name (new in 1.1.1). Delete Game asks before it removes files.</li>
             <li><strong>Your time, counted.</strong> See play time by game or system, from today to all time. Sort by name, time, last played or recently added.</li>
           </ul><div class="feature-guide-links"><a class="text-link" href="/blog/add-games-gkd-pixel-2/">Build your library <span aria-hidden="true">↗</span></a></div></div>
           <div class="feature-gallery" data-feature-gallery>
@@ -417,13 +416,14 @@
           <div class="feature-detail-copy"><h4>Useful controls stay one press away.</h4><ul class="feature-points">
             <li><strong>Your place, saved.</strong> Autosave and resume, plus six compressed state slots. A continues; Y starts fresh. State support depends on the game and emulator.</li>
             <li><strong>A checkpoint, without the menu.</strong> SELECT + R1 quick saves. SELECT + L1 quick loads. Choose a Quick Slot per system. Loaded the wrong one? Undo Load takes you back.</li>
-            <li><strong>Set the pace.</strong> Turbo buttons repeat supported controls. SELECT + R2 or L2 changes speed between normal, 1.5×, 2× and 3×.</li>
+            <li><strong>Set the pace.</strong> Turbo buttons repeat supported controls. SELECT + R2 or L2 changes speed between normal, 1.5×, 2×, 3× and Max, as fast as the handheld goes. A Fast Forward hotkey turns your speed on and off in one press. Max and the hotkey are new in 1.1.1.</li>
             <li><strong>See how it runs.</strong> On-Screen Stats shows FPS, speed, temperature, CPU load and clock, battery or the time over the game. Pick the corner, background, color and size.</li>
             <li data-needs="shaders-old"><strong>Sharp pixels or an old TV.</strong> Choose Sharp-Shimmerless, CRT, CRT Curved, Scanlines or LCD Grid. Adjust the old-screen effects from 10% to full strength.</li>
             <li><strong>Make the controls yours.</strong> Remap buttons, turbo and the d-pad stick in the Controls tab, for one game or a system, two buttons on one game button if you like, with a button that turns the d-pad into the stick at a press or while held.</li>
-            <li><strong>Hotkeys you choose.</strong> SELECT and a button of your choice for a screenshot, the next shader or display, Reset Game and Quit.</li>
+            <li><strong>Hotkeys you choose.</strong> SELECT and a button of your choice for Fast Forward, the next shader or display, Reset Game and Quit. MENU + L1 takes a screenshot on any screen, and MENU + L2 locks the handheld.</li>
             <li><strong>Your screenshots on the home.</strong> Every shot in a group of its own, OpenBOR's too, newest first: open one on the whole screen and step through them.</li>
-            <li><strong>Know every button.</strong> The Controls tab’s Hotkeys page explains each system. Ports show their own controls. Pixel 2 rumble supports PlayStation, Dreamcast, Game Boy Color and Nintendo 64, at Off, Low, Medium or Full for every game or just one.</li>
+            <li><strong>Know every button.</strong> The Controls tab’s Hotkeys page explains each system. Ports show their own controls. <span data-needs="rumble">Rumble supports PlayStation, Dreamcast, Game Boy Color and Nintendo 64, at Off, Low, Medium or Full for every game or just one.</span></li>
+            <li><strong>The core's own options.</strong> Core Settings in the in-game menu lists the options of the core that runs the game, kept for its system. On the Neo Geo, pick the MVS, AES or UNIBIOS BIOS. New in 1.1.1.</li>
             <li><strong>A way back home.</strong> MENU + START exits a stuck game or port. X quits from the in-game menu. After a crash, restart returns home.</li>
           </ul><div class="feature-guide-links"><a class="text-link" href="/blog/zyperos-controls-and-saves/">Read the controls guide <span aria-hidden="true">↗</span></a></div></div>
           <div class="feature-gallery" data-feature-gallery>
@@ -457,10 +457,11 @@
           <div class="feature-detail-copy"><h4>Leave the card in. Bring the rest to it.</h4><ul class="feature-points">
             <li><strong>Files from any browser.</strong> Use PIN-protected File Transfer over USB or Wi-Fi. Move games, media, saves and covers, with progress and space checks.</li>
             <li><strong>Wi-Fi drops don’t cost the file.</strong> An upload that loses Wi-Fi waits and goes on from where it stopped. The Wi-Fi log now records the signal too.</li>
-            <li><strong>No router nearby?</strong> A USB Wi-Fi adapter lets the Pixel 2 make its own hotspot. Scan its QR code from your phone.</li>
+            <li data-needs="hotspot"><strong>No router nearby?</strong> <span data-line="hotspot">A {short} with a USB Wi-Fi adapter makes its own hotspot. Scan its QR code from your phone.</span></li>
             <li data-needs="usb-tethering"><strong>Your phone or handheld brings the internet.</strong> USB tethering from an Android phone or handheld provides File Transfer, box art, videos, updates and achievements without a Wi-Fi adapter. With one, any hotspot works: a phone’s, a handheld’s or a laptop’s.</li>
             <li data-needs="usb-ask"><strong>USB asks first.</strong> Choose charging or File Transfer when a computer connects. Developer Mode also enables SSH.</li>
             <li data-needs="player2"><strong>One more player.</strong> A friend joins an NES game from a phone browser, or a computer over USB. No app or account.</li>
+            <li data-needs="link-cable"><strong>The link cable, without the cable.</strong> Trade and battle in a Game Boy or Game Boy Color game with a friend: <span data-line="link-cable">two Pixel 2s over a USB-C cable or over Wi-Fi with adapters, and a Pixel 2 with a Brick over Wi-Fi.</span> New in 1.1.1.</li>
             <li><strong>Updates with a way back.</strong> Signed System Update downloads only changes and offers Roll Back. USB File Transfer can update without Wi-Fi.</li>
           </ul><div class="feature-guide-links"><a class="text-link" href="/blog/gkd-pixel-2-wifi-adapter/">Choose a connection <span aria-hidden="true">↗</span></a><a class="text-link" href="/blog/player-2-gkd-pixel-2/">Set up Player 2 <span aria-hidden="true">↗</span></a></div></div>
           <div class="feature-gallery" data-feature-gallery>
@@ -478,8 +479,8 @@
             <li><strong>Keep listening.</strong> SELECT opens MP4 from the menus. Music continues when you close it, and mutes game audio while it plays. Turned off mid-song, it opens paused right where you were.</li>
             <li><strong>Ready for a pocket.</strong> Lock playback with X or SELECT + START. Volume still works. Hold SELECT + START for two seconds to unlock.</li>
             <li><strong>Music behind the menus.</strong> Ten included 8-bit tracks, or your own MP3 and Ogg files. L2 and R2 skip tracks on the shelf.</li>
-            <li><strong>Choose how you hear.</strong> Pixel 2 supports wired and USB-C headphones. Auto uses mono on its speaker and stereo on headphones.</li>
-            <li><strong>Listen your way.</strong> Choose mono in both ears, or just one. Bluetooth headphones are not on the Pixel 2, and nobody has tried them on the Brick yet.</li>
+            <li><strong>Choose how you hear.</strong> <span data-line="headphones">The {short} supports wired and USB-C headphones. Auto uses mono on its speaker and stereo on headphones.</span></li>
+            <li><strong>Listen your way.</strong> Choose mono in both ears, or just one. <span data-line="bluetooth">Bluetooth headphones are not on the {short}.</span></li>
             <li><strong>Louder than the top.</strong> A quiet film or game? Hold VOL+ a second at the top, or press it three more times, and the bar grows red cells, up to +12 dB, with a limiter so nothing clips. It works in games, MP4 and ports, and brightness lifts a dark picture the same way.</li>
             <li><strong>Tune it by ear.</strong> An equalizer for everything you hear: Bass, Voice, Treble or five bands of your own, one preset for the speaker and one for headphones. Open it from MP4's menu and hear each step as you make it.</li>
           </ul><div class="feature-guide-links"><a class="text-link" href="/blog/gkd-pixel-2-music-video/">Explore the media player <span aria-hidden="true">↗</span></a></div></div>
@@ -511,7 +512,8 @@
           <div class="feature-detail-copy"><h4>Small things that help every day.</h4><ul class="feature-points">
             <li data-needs="charge-limit"><strong>A kinder charge.</strong> Set an 80, 85 or 90% limit. The charging screen shows charge, power and time remaining while the handheld is off.</li>
             <li><strong>Low battery and heat.</strong> A low battery prompts charging before startup. Zyper warns about heat, and supported games save before low-battery shutdown.</li>
-            <li data-needs="side-lights"><strong>Lights with a purpose.</strong> Pixel 2 side lights show charging, low battery, volume, brightness, transfers and achievements, and can show the battery level all the time. Choose which effects run.</li>
+            <li data-needs="side-lights"><strong>Lights with a purpose.</strong> <span data-line="lights">The side lights</span> show charging, low battery, volume, brightness, transfers and achievements, and can show the battery level all the time. Choose which effects run.</li>
+            <li><strong>A slow start says why.</strong> When the card needs a check after a bad power-off, the start screen shows how long it has taken, the time left and a bar. New in 1.1.1.</li>
             <li><strong>Power where it helps.</strong> Light systems use lower clocks. A late frame restores full clocks for the session.</li>
             <li><strong>Long jobs can finish.</strong> Auto Off waits for scraping, updates, PortMaster installation, storage scans and file transfers. Charging dims or turns off the screen.</li>
             <li><strong>No turning off by accident.</strong> Set the power button to Hold, and only a two-second hold turns the handheld off, with a bar that fills while you hold.</li>
@@ -531,7 +533,7 @@
     <div class="in install-layout"><div><p class="small">Your next power-on starts here.</p><h2 id="install-title">New life.<br>Same little console.</h2><a class="button primary" href="/download/">Get ZyperOS <span aria-hidden="true">↓</span></a><p class="small installer-platforms">Installer for macOS, Windows, and Linux.</p></div>
       <ol class="install-steps"><li><span class="step-number">1</span><div><h3>Pick your handheld.</h3><p>{{device_names_or}}. ZyperOS Installer asks first, and makes the card for that one.</p><!--devices:install--></div></li><li><span class="step-number">2</span><div><h3>Download the installer.</h3><p>Choose the file for your computer.</p></div></li><li><span class="step-number">3</span><div><h3>Prepare your microSD card.</h3><p>Choose your card and Fresh install. Back up your card first: this step erases it.</p></div></li><li><span class="step-number">4</span><div><h3>Power on. Make it yours.</h3><p>Insert the card. ZyperOS will guide you through the first start.<!--devices:after-install--></p></div></li></ol>
     </div>
-    <div class="in install-guide"><a class="text-link" href="/blog/install-custom-firmware-gkd-pixel-2/">Read the installation guide <span aria-hidden="true">↗</span></a><p class="small">The guide shows the GKD Pixel 2; the others install the same way. Bring your own games.</p></div>
+    <div class="in install-guide"><a class="text-link" href="/blog/install-custom-firmware-gkd-pixel-2/">Read the installation guide <span aria-hidden="true">↗</span></a><p class="small"><span data-line="guide">The guide shows the GKD Pixel 2; the {name} installs the same way.</span> Bring your own games.</p></div>
   </section>
 
   <section class="questions in" aria-labelledby="questions-title">
@@ -539,7 +541,7 @@
     <div class="questions-list">
       <details id="stock"><summary>Coming from another OS? <span aria-hidden="true">+</span></summary><p>ZyperOS reads EmulationStation folders, covers, favorites, and video snaps. Back up your card before installation.</p><a href="/blog/add-games-gkd-pixel-2/">How to add your games</a></details>
       <!--devices:faq-->
-      <details><summary>Do I need a Wi-Fi adapter? <span aria-hidden="true">+</span></summary><p>On the Pixel 2, yes: it has no built-in Wi-Fi. Use a USB Wi-Fi adapter, which joins any Wi-Fi network, a hotspot from a phone, an Android handheld or a laptop too. Or use USB tethering from an Android phone or handheld, with no adapter. Box art and videos download over both; over USB tethering, a System Update download that stops waits for you instead of starting again by itself. File Transfer also works over a USB cable from your computer. The TrimUI Brick has Wi-Fi built in.</p></details>
+      <details><summary>Do I need a Wi-Fi adapter? <span aria-hidden="true">+</span></summary><p data-line="wifi-faq">On the Pixel 2, yes: it has no built-in Wi-Fi. Use a USB Wi-Fi adapter, which joins any Wi-Fi network, a hotspot from a phone, an Android handheld or a laptop too. Or use USB tethering from an Android phone or handheld, with no adapter. Box art and videos download over both; over USB tethering, a System Update download that stops waits for you instead of starting again by itself. File Transfer also works over a USB cable from your computer.</p></details>
       <details><summary>What about updates? <span aria-hidden="true">+</span></summary><p>Use System Update over Wi-Fi or bring the update through USB File Transfer. The installer can also update your card and keep your games and saves.</p></details>
       <details><summary>Built on good work. <span aria-hidden="true">+</span></summary><ul class="thanks">
       <li><b>Eric Reinsmidt</b>, for <a href="/blog/thanks-eric/">TortOS</a>, its installer, plastron and Diatom, where ZyperOS's launcher, installer, Linux and emulator started.</li>

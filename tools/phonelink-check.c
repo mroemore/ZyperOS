@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The phone link's rules (src/phonelink.h): which interface is a phone's
- * tethering, which device is an iPhone, and File Transfer opening once a
- * link. */
+ * tethering, which device is an iPhone, a link said once when its address
+ * comes, and the route out: a way out at all, and whether it is the
+ * phone's (metered, and the top bar's link mark: net_via_phone). */
 #include <stdio.h>
 
 #include "../src/phonelink.h"
@@ -68,18 +69,18 @@ int main(void)
 	CHECK(!phonelink_is_iphone("05ac\n", "\n"), "Apple with an empty product taken for an iPhone");
 	CHECK(!phonelink_is_iphone("05ac\n", "Mac \n"), "a Mac with a trailing space taken for an iPhone");
 
-	/* Once per link: File Transfer opens when the address comes, not again
-	 * while the same link stays (the player closed it), again for a new
-	 * address or after the link went */
+	/* Once per link: said when the address comes (the phone message goes),
+	 * not again while the same link stays, again for a new address or
+	 * after the link went */
 	{
 		char last[64] = "";
 
-		CHECK(!phonelink_new(last, PHONELINK_IF, ""), "opened with no address yet");
-		CHECK(phonelink_new(last, PHONELINK_IF, "192.168.42.37"), "not opened when the address came");
-		CHECK(!phonelink_new(last, PHONELINK_IF, "192.168.42.37"), "opened again on the same link");
-		CHECK(phonelink_new(last, PHONELINK_IF, "192.168.42.99"), "not opened for a new address");
-		CHECK(!phonelink_new(last, NULL, NULL), "opened with the link gone");
-		CHECK(phonelink_new(last, PHONELINK_IF, "192.168.42.99"), "not opened for the phone back");
+		CHECK(!phonelink_new(last, PHONELINK_IF, ""), "a link with no address yet");
+		CHECK(phonelink_new(last, PHONELINK_IF, "192.168.42.37"), "no link when the address came");
+		CHECK(!phonelink_new(last, PHONELINK_IF, "192.168.42.37"), "a link again on the same link");
+		CHECK(phonelink_new(last, PHONELINK_IF, "192.168.42.99"), "no link for a new address");
+		CHECK(!phonelink_new(last, NULL, NULL), "a link with the link gone");
+		CHECK(phonelink_new(last, PHONELINK_IF, "192.168.42.99"), "no link for the phone back");
 	}
 
 	/* A way out: Wi-Fi, or a default route on a link that is not lo; the
@@ -109,9 +110,13 @@ int main(void)
 		snprintf(t, sizeof t, "%swlan0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
 		         "phone0\t00000000\tF82F2C0A\t0003\t0\t0\t10\t00000000\t0\t0\t0\n", HDR);
 		CHECK(phonelink_way_out(true, t, &metered) && !metered, "the phone taken over Wi-Fi's lower metric");
+		/* the top bar's link mark asks with Wi-Fi left out (net_via_phone):
+		 * the route alone says whose it is */
+		CHECK(phonelink_way_out(false, t, &metered) && !metered, "the link mark over Wi-Fi's lower metric");
 		snprintf(t, sizeof t, "%swlan0\t00000000\t0101A8C0\t0003\t0\t0\t20\t00000000\t0\t0\t0\n"
 		         "phone0\t00000000\tF82F2C0A\t0003\t0\t0\t10\t00000000\t0\t0\t0\n", HDR);
 		CHECK(phonelink_way_out(true, t, &metered) && metered, "the phone's lower metric not taken");
+		CHECK(phonelink_way_out(false, t, &metered) && metered, "no link mark on the phone's lower metric");
 		snprintf(t, sizeof t, "%slo\t00000000\t00000000\t0001\t0\t0\t0\t00000000\t0\t0\t0\n", HDR);
 		CHECK(!phonelink_way_out(false, t, NULL), "lo taken for a way out");
 		snprintf(t, sizeof t, "%sphone0\t00000000\tF82F2C0A\t0002\t0\t0\t0\t00000000\t0\t0\t0\n", HDR);
@@ -124,6 +129,6 @@ int main(void)
 		printf("phonelink-check: %d failed\n", failed);
 		return 1;
 	}
-	printf("phonelink-check: a phone's link told from the gadget's, iPhones seen, File Transfer once a link, a way out and whose\n");
+	printf("phonelink-check: a phone's link told from the gadget's, iPhones seen, a link said once, a way out and whose (the link mark)\n");
 	return 0;
 }

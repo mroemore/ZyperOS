@@ -25,9 +25,10 @@
  *     comments taken out: the in-game menu's close (panel_leave_run) reads
  *     input every frame, a press ends it before the frame is drawn, and
  *     power or Auto Off in it stop the game as in the menu; game_menu draws
- *     it, then drops what is left of it, then hands the pages back, then
- *     sends RESUME, and draws nothing after: Diatom owns the display from
- *     there. make check-menushots looks at the pictures of the motion
+ *     it, then drops what is left of it, then hands the pages back with the
+ *     paused frame on them, then lets the display go (RESUMING, a resume's
+ *     loading state, src/loadstate.h) before RESUME, and draws nothing after
+ *     the display is let go: Diatom owns it from there. make check-menushots looks at the pictures of the motion
  *     itself.
  *
  * Links src/menumotion.c alone, and NOT SDL.
@@ -445,7 +446,7 @@ int main(void)
 	{
 		char *gm = main_fn("src/ingame_screen.c", "void game_menu(app *a)\n{");
 		/* the hand back, shared with Reset Game's question (gm_resume) */
-		char *gr = main_fn("src/ingame_screen.c", "static void gm_resume(app *a)\n{");
+		char *gr = main_fn("src/ingame_screen.c", "static void gm_resume(app *a, SDL_Texture *bg)\n{");
 		char *pl = main_fn("src/main.c", "leave_end panel_leave_run(");
 
 		ck(gm && gr && pl, "src/ingame_screen.c has game_menu and gm_resume, and src/main.c "
@@ -467,22 +468,27 @@ int main(void)
 			long power = first(gm, "LEAVE_POWER");
 			long stop = first(gm, "gm_power(");
 			long cut = first(gm, "mm_leaving_cut();");
-			long back = first(gm, "if (c.resume) gm_resume(a);");
-			long pages = first(gr, "present_clear(a, DIATOM_PAGE);");
+			long back = first(gm, "if (c.resume) gm_resume(a, c.bg);");
+			/* the pages: the paused frame, black around it, presented */
+			long frame = first(gr, "draw_paused_frame(a, bg);");
+			long pages = frame >= 0 && strstr(gr + frame, "plat_present()")
+			           ? (long)(strstr(gr + frame, "plat_present()") - gr) : -1;
+			long handover = first(gr, "loadstate_resume(");
 			long resume = first(gr, "plat_resident_line(\"RESUME\");");
-			const char *after = resume >= 0 ? gr + resume : "";
+			const char *after = handover >= 0 ? gr + handover : "";
 			const char *no = leave >= 0 ? strstr(gm + leave, "c.resume = false") : NULL;
 
 			ck(leave >= 0 && power > leave && stop > power && cut > stop &&
-			   back > cut && pages >= 0 && resume > pages,
+			   back > cut && pages > frame && handover > pages && resume > handover,
 			   "game_menu draws its close, stops the game on power in it, then drops "
-			   "what is left of it, then hands the pages back, then sends RESUME");
+			   "what is left of it, then hands the pages back with the paused frame, "
+			   "then lets the display go (RESUMING), then sends RESUME");
 			ck(no && no - gm < back, "and does not resume a game power stopped");
 			ck(!strstr(after, "plat_present") && !strstr(after, "present_clear") &&
 			   !strstr(after, "panel_leave") && !strstr(after, "menu_draw") &&
 			   !strstr(after, "render(") && !strstr(gm + back, "plat_present") &&
 			   !strstr(gm + back, "menu_draw"),
-			   "and draws nothing after RESUME");
+			   "and draws nothing once the display is let go");
 		}
 		free(gm);
 		free(gr);

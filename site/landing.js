@@ -21,7 +21,7 @@
 
   // The handhelds, from site/devices.json (mk/site_devices.py puts the list
   // in the page), and the one the page shows: the hero's choice. An inline
-  // script there has already restored the last one, or #<id>.
+  // script there has already restored ?device=<id>, #<id> or the last one.
   const { devices: DEVICES } = JSON.parse(document.querySelector('#device-data').textContent);
   const deviceInputs = [...document.querySelectorAll('input[name="device"]')];
   const device = () => deviceInputs.find(input => input.checked)?.value || DEVICES[0].id;
@@ -37,6 +37,18 @@
     return { path: `img/${dark ? 'dark/' : ''}${name}.png` };
   }
   document.documentElement.dataset.device = device();
+  // The choice in the address, ?device=<id>, so a link opens the page on it;
+  // the first handheld, the page's own, needs none. The rest of the address
+  // (a section's #) stays, and no history entry is added.
+  function keepInAddress(which) {
+    try {
+      const url = new URL(location.href);
+      if (which === DEVICES[0].id) url.searchParams.delete('device');
+      else url.searchParams.set('device', which);
+      if (url.href !== location.href) history.replaceState(history.state, '', url);
+    } catch { /* an address the page cannot rewrite, a file:// one */ }
+  }
+  keepInAddress(device());
 
   // Decode first, then replace. A slow previous request cannot win a later click.
   const screens = {
@@ -267,6 +279,7 @@
   function showDevice() {
     const which = device();
     document.documentElement.dataset.device = which;
+    keepInAddress(which);
     document.querySelectorAll('#features img[src^="img/"], #features [data-feature-src]').forEach(element => {
       // A gallery's picture follows its pressed button, below
       if (element.tagName === 'IMG' && element.closest('[data-feature-gallery]')) return;

@@ -56,5 +56,13 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n);
 /* The device the port powers is an iPhone (or an iPad), which shares its
  * network only with a computer it trusts */
 bool plat_usb_iphone(void);
+/* The Link Cable's joiner on the USB-C cable (src/link.h): while `on`, this
+ * handheld's own cable address (10.42.0.1, USB File Transfer's gadget's,
+ * which a development image's Developer Mode binds at boot and which stays
+ * on usb0 after any File Transfer) is taken off and not put back, since the
+ * other one's gadget is 10.42.0.1 and a joiner with that address its own
+ * sends its hello and its game's connection to itself. Off puts it back
+ * where the gadget is bound. Nothing on a device with no such address. */
+void plat_cable_join(bool on);
 
 #endif

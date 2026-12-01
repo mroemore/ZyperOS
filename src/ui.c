@@ -630,7 +630,8 @@ static menu_mark menu_mark_of(TTF_Font *f)
 /* ---- the PlayStation's shapes in running text -----------------------------
  *
  * The cross, circle, triangle and square, where a string names them
- * (padglyph.h, 2026-11-07): drawn here as the shapes the pad has, in the
+ * (padglyph.h, 2026-11-07), and the arrows no face here has (2026-12-01):
+ * drawn here as the shapes the pad has, in the
  * text's own color, a capital's height and a stroke as heavy as the face's,
  * so they read beside the letters in either theme. Made once per string like
  * the rest of it (text_get's cache), by 4 x 4 samples a pixel, so a shape
@@ -666,7 +667,8 @@ static float seg_dist(float px, float py, float ax, float ay, float bx, float by
 }
 
 /* Whether (x, y), from the shape's middle, is ink, for shape k (padglyph.h's
- * order: cross, circle, triangle, square) in a box d across, stroke w */
+ * order: cross, circle, triangle, square, then the arrows left, up, right and
+ * down) in a box d across, stroke w */
 static bool shape_in(int k, float x, float y, float d, float w)
 {
 	const float hw = w / 2.0f;
@@ -688,11 +690,23 @@ static bool shape_in(int k, float x, float y, float d, float w)
 		       seg_dist(x, y, -half, base, half, base) <= hw ||
 		       seg_dist(x, y, half, base, 0, top) <= hw;
 	}
-	default: {  /* the square: a little inside the box, as squares look larger */
+	case 3: {   /* the square: a little inside the box, as squares look larger */
 		const float h = 0.40f * d;
 
 		return fabsf(x) <= h + hw && fabsf(y) <= h + hw &&
 		       !(fabsf(x) < h - hw && fabsf(y) < h - hw);
+	}
+	default: {  /* an arrow, 4 left, 5 up, 6 right, 7 down: a shaft the box
+		     * across, its head two strokes back from the point at right
+		     * angles, as Unicode draws them */
+		static const float D[4][2] = { { -1, 0 }, { 0, -1 }, { 1, 0 }, { 0, 1 } };
+		const float dx = D[(k - 4) & 3][0], dy = D[(k - 4) & 3][1];
+		const float a = 0.46f * d - hw, h = 0.30f * d;
+		const float tx = a * dx, ty = a * dy, bx = tx - h * dx, by = ty - h * dy;
+
+		return seg_dist(x, y, -tx, -ty, tx, ty) <= hw ||
+		       seg_dist(x, y, tx, ty, bx - h * dy, by + h * dx) <= hw ||
+		       seg_dist(x, y, tx, ty, bx + h * dy, by - h * dx) <= hw;
 	}
 	}
 }
@@ -727,9 +741,8 @@ static const char *mark_next(const char *s, const char *p, int *len, int *kind)
 {
 	int klen = 0;
 	ds_key_mark km = DS_KEY_MARK_NONE;
-	const char *m = key_word(s, p, &klen, &km), *g = strchr(p, '\xEE');
+	const char *m = key_word(s, p, &klen, &km), *g = pad_glyph_next(p);
 
-	while (g && pad_glyph_at(g) < 0) g = strchr(g + 1, '\xEE');
 	if (g && (!m || g < m)) {
 		*len = 3;
 		*kind = pad_glyph_at(g);

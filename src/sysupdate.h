@@ -49,6 +49,7 @@ typedef struct {
 	bool charging;
 	char checked[16];         /* when it last looked, "9:41"; "" for never */
 	unsigned long long card_free; /* the card's free room, read while it says space */
+	bool test;                /* MENU > Update Channel is Test (docs/updates.md, "Channels") */
 } su_view;
 
 /* What a button does on the page. SUA_OPEN is the Install PortMaster page's
@@ -108,6 +109,11 @@ typedef struct {
 } su_auto;
 
 su_auto_do su_auto_step(su_auto *a, const su_view *v, unsigned now_ms, long long now_s);
+/* MENU > Update Channel turned over (DESIGN.md 11.17): the channel it is on
+ * after, true for Test. Test is asked first (CQ_UPDATE_TEST, src/confirmq.h),
+ * and only its right answer, Switch to Test, takes it there: Cancel, B, MENU
+ * and POWER (CQ_LEFT, CQ_NONE) keep Stable. Back to Stable asks nothing. */
+bool su_channel_next(bool test, int answer);
 /* The value of MENU's System Update row: the installed version, or the news. */
 const char *su_menu_value(const su_view *v, char *buf, size_t n);
 /* 0.10.0 > 0.9.2; 0.2.0-beta.1 < 0.2.0, as the update program compares */

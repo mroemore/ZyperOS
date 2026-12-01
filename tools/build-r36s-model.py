@@ -21,7 +21,8 @@ y-up. The editable .blend and review renders go in build/r36s-model/; the
 deployment asset goes in site/models/r36s.glb. --render also draws the
 poster and its thumbnail in the Pixel 2 poster's pose and scale (8.807 px a
 millimetre), with the R36S's home (res/readme/r36s/systems.png, the
-Pixel 2's README shot as the R36S draws it) on its screen, or R36S_SCREEN.
+Pixel 2's README shot as the R36S draws it) on its screen, or R36S_SCREEN,
+and the music section's picture, its Now Playing on the screen.
 """
 import math
 import sys
@@ -272,18 +273,36 @@ cylinder('Microphone floor',.45,.1,(0,FRONT+1.2,-30.4),black,bevel=0)
 cut(body,rounded('Seam cutter',W+4,.35,.8,.1,(0,FRONT,31.2-55.6/2-1.6),None))
 rounded('Grille floor',17.6,9.6,.1,.6,(0,FRONT+1.2,-9.45),black)
 
-# The sticks: a light grey ring 22 across standing out of the face, the
-# black base in it, the cap 15 across on its shaft. GUESS: the ring's
-# height and width, and the cap's dish.
+# The sticks: a light grey ring 22 across standing out of the face, and in
+# it a Nintendo Switch-style stick, as the R36S's are and as the Smart Pro's
+# (tools/build-smartpro-model.py): a low black collar filling the well, and
+# on its shaft the cap 15 across with a raised rim and a dished top.
+# GUESS: the ring's height and width, the collar's height and the dish.
+def switch_stick(name,x,z,well_r,cap_r,out,cap_mat,collar_mat):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48,ring_count=24,radius=1,location=(x,FRONT+.2,z))
+    collar=bpy.context.object; collar.name=name+' stick collar'
+    collar.scale=(well_r,out*.4,well_r)
+    bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+    for poly in collar.data.polygons: poly.use_smooth=True
+    collar.data.materials.append(collar_mat); objects.append(collar); collar.select_set(False)
+    cylinder(name+' stick shaft',cap_r*.4,out,(x,FRONT-out/2,z),plastic,bevel=0)
+    cap=cylinder(name+' stick cap',cap_r,1.4,(x,FRONT-out+.7,z),cap_mat,bevel=.45)
+    # The dish: a sphere's cap 0.5 deep
+    dish_r,deep=cap_r-1.3,.5
+    big=dish_r**2/(2*deep)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64,ring_count=32,radius=big,location=(x,FRONT-out-big+deep,z))
+    cutter=bpy.context.object; objects.append(cutter); cutter.select_set(False)
+    cut(cap,cutter)
+    bpy.ops.mesh.primitive_torus_add(major_radius=cap_r-.5,minor_radius=.45,major_segments=64,minor_segments=12,
+                                     location=(x,FRONT-out,z),rotation=(math.pi/2,0,0))
+    rim=bpy.context.object; rim.name=name+' cap rim'
+    for poly in rim.data.polygons: poly.use_smooth=True
+    rim.data.materials.append(cap_mat); objects.append(rim); rim.select_set(False)
 for side in (-1,1):
     x,z=side*26.3,-38.6
     rg=cylinder('Stick ring',11.0,1.4,(x,FRONT-.3,z),ring,bevel=.4)
     cut(rg,cylinder('Stick ring hole',8.6,3,(x,FRONT,z),None,bevel=0))
-    cylinder('Stick base',8.6,1.2,(x,FRONT-.1,z),plastic,bevel=.3)
-    cylinder('Stick shaft',3.0,STICK_OUT,(x,FRONT-STICK_OUT/2+.5,z),plastic,bevel=0)
-    cap=cylinder('Stick cap',7.5,1.8,(x,FRONT-STICK_OUT+.9,z),rubber,bevel=.7)
-    dish=cylinder('Stick dish cutter',6.0,.6,(x,FRONT-STICK_OUT-.05,z),None,bevel=0)
-    cut(cap,dish)
+    switch_stick(('Left','Right')[side>0],x,z,8.3,7.5,STICK_OUT,rubber,plastic)
 
 # Side keys stand on the thin part's sides, across its middle
 SIDE_Y=(FRONT+THIN_BACK)/2
@@ -473,4 +492,10 @@ if '--render' in sys.argv:
     thumb=bpy.data.images.load(str(ROOT/'site/models/r36s-poster.png'))
     thumb.scale(thumb.size[0]//4,thumb.size[1]//4)
     thumb.filepath_raw=str(ROOT/'site/models/r36s-thumb.png'); thumb.file_format='PNG'; thumb.save()
+    # The music section's picture, as the Pixel 2's: the same pose and
+    # scale, its own Now Playing (res/readme/r36s/nowplaying.png) on the screen
+    image.image=bpy.data.images.load(str(ROOT/'res/readme/r36s/nowplaying.png'))
+    scene.render.filepath=str(OUT/'music.png')
+    bpy.ops.render.render(write_still=True)
+    bpy.data.images['Render Result'].save_render(str(ROOT/'site/models/r36s-music.png'))
 print('R36S asset:',ROOT/'site/models/r36s.glb')

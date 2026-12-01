@@ -150,7 +150,10 @@
 	--t-slide-hold: 1400ms;
 	--t-slide-end: 900ms;
 	--t-sheen: 480ms;
+	--t-sweep: 1200ms;
 	--t-sharpen: 200ms;
+	--t-hold-load: 500ms;
+	--t-load-in: 200ms;
 	--t-hold-low-battery: 6000ms;
 	--t-hold-heat: 4000ms;
 	--t-hold-charge-lit: 10000ms;

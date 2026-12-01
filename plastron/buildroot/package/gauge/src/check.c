@@ -724,9 +724,64 @@ static void never_spins(void)
 	CHECK(worst >= 1, "Battery Level on: the shortest wake is %d ms", worst);
 }
 
+
+/* A board's own facts (/etc/default/gauge), and the Brick's LEDs as a frame */
+static void board(void)
+{
+	static const char brick[] =
+		"# the TrimUI Brick\n"
+		"BATTERY=/sys/class/power_supply/axp2202-battery/capacity\n"
+		"MODE=\"/mnt/SDCARD/.userdata/brick/side-lights\"\n"
+		"FRAME_LIGHTS='0-5 6-11 12-17 18-22'\n"
+		"FRAME_LEDS=23\n";
+	struct lights_map m;
+	char v[128], text[FRAME_LEDS_MAX * 7 + 1];
+	unsigned long len;
+
+	CHECK(lights_default(brick, "BATTERY", v, sizeof v) && !strcmp(v, "/sys/class/power_supply/axp2202-battery/capacity"),
+	      "a plain value: %s", v);
+	CHECK(lights_default(brick, "MODE", v, sizeof v) && !strcmp(v, "/mnt/SDCARD/.userdata/brick/side-lights"),
+	      "a value in double quotes, without them: %s", v);
+	CHECK(lights_default(brick, "FRAME_LIGHTS", v, sizeof v) && !strcmp(v, "0-5 6-11 12-17 18-22"),
+	      "a value in single quotes, without them: %s", v);
+	CHECK(!lights_default(brick, "FRAME", v, sizeof v) && !v[0], "FRAME is not FRAME_LIGHTS or FRAME_LEDS");
+	CHECK(!lights_default("", "BATTERY", v, sizeof v) && !v[0], "no file: no value");
+
+	CHECK(lights_map_parse(&m, "0-5 6-11 12-17 18-22", 23, 40) && m.count == 23 && m.level == 40,
+	      "the Brick's four groups over its 23 LEDs");
+	CHECK(m.light[0] == 0 && m.light[5] == 0 && m.light[6] == 1 && m.light[17] == 2 && m.light[22] == 3,
+	      "each LED its light, bottom to top");
+	CHECK(lights_map_parse(&m, "3 2 1 0", 23, 40) && m.light[3] == 0 && m.light[0] == 3 && m.light[10] == FRAME_NONE,
+	      "single LEDs, and the rest of the chain dark");
+	CHECK(lights_map_parse(&m, "0,2 4-5,7 9 10", 12, 1) && m.light[2] == 0 && m.light[7] == 1 && m.light[1] == FRAME_NONE,
+	      "lists and ranges together");
+	CHECK(!lights_map_parse(&m, "0-5 6-11 12-17", 23, 40), "three groups are not four lights");
+	CHECK(!lights_map_parse(&m, "0-5 6-11 12-17 18-22 23", 24, 40), "five groups are not four lights");
+	CHECK(!lights_map_parse(&m, "0-5 6-11 12-17 18-23", 23, 40), "an LED past the chain");
+	CHECK(!lights_map_parse(&m, "0-5 5-11 12-17 18-22", 23, 40), "one LED in two lights");
+	CHECK(!lights_map_parse(&m, "0-5 6-11 12-17 22-18", 23, 40), "a range the wrong way round");
+	CHECK(!lights_map_parse(&m, "0-5 6-11 12-17 18-22", 23, 0), "no level");
+	CHECK(!lights_map_parse(&m, "0-5 6-11 12-17 x", 23, 40) && m.light[0] == FRAME_NONE, "a word that is no LED, all dark");
+	CHECK(!lights_map_parse(&m, NULL, 23, 40), "no groups");
+
+	lights_map_parse(&m, "0 1 2 3", 5, 40);
+	len = lights_frame_text(&m, 0, text, sizeof text);
+	CHECK(len == 35 && !strcmp(text, "000000 000000 000000 000000 000000\n"), "dark: every word 0: %s", text);
+	lights_frame_text(&m, L_RED, text, sizeof text);
+	CHECK(!strcmp(text, "280000 000000 000000 000000 000000\n"), "the red flash: the bottom light red: %s", text);
+	lights_frame_text(&m, L_GREEN | (L_GREEN << 2), text, sizeof text);
+	CHECK(!strcmp(text, "002800 000000 002800 000000 000000\n"), "greens at the level, by light: %s", text);
+	lights_frame_text(&m, L_RED | L_GREEN, text, sizeof text);
+	CHECK(!strcmp(text, "282800 000000 000000 000000 000000\n"), "red and green together: amber: %s", text);
+	lights_frame_text(&m, L_ALL, text, sizeof text);
+	CHECK(!strcmp(text, "002800 002800 002800 002800 000000\n"), "all four: an LED in no light stays dark: %s", text);
+	CHECK(!lights_frame_text(&m, L_ALL, text, 20) && !text[0], "a frame that does not fit: nothing");
+}
+
 int main(void)
 {
 	parse();
+	board();
 	charging_bar();
 	low_battery();
 	level();

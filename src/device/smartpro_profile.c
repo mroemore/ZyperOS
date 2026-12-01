@@ -57,6 +57,7 @@ static const char *const smartpro_zones[] = { "cpu_thermal_zone", "gpu_thermal_z
 const device_profile device_profile_smartpro = {
 	.id = "smartpro",
 	.name = "TrimUI Smart Pro",
+	.short_name = "Smart Pro",
 	/* Allwinner's Linux 4.9 for the A133, the Brick's board's
 	 * (plastron/THIRD-PARTY.md) */
 	.kernel = { "Allwinner", "Smart Pro" },
@@ -77,16 +78,13 @@ const device_profile device_profile_smartpro = {
 	.n_buttons = (int)(sizeof smartpro_buttons / sizeof smartpro_buttons[0]),
 	.model = &td_model_smartpro,
 	.bluetooth = true,
-#ifdef ZYPEROS_KIT_BUILD
-	/* A test kit (src/kit.h): the old screens' shaders and the GPU consoles
-	 * on the GPU path, as the Brick's kit has them */
+	/* The old screens' shaders and the GPU consoles (N64, Dreamcast, PSP,
+	 * Saturn, NAOMI, Atomiswave) on the GPU path, as on the Brick, whose
+	 * PowerVR it shares and which has them on in releases from 1.1.0. Off,
+	 * the launcher hid those systems' shelves (moroboshi69's N64 games,
+	 * 2026-11-30) */
 	.gpu_shaders = true,
 	.gpu_frames = true,
-#else
-	.gpu_shaders = false,
-	/* Off as on the Brick, whose PowerVR it shares */
-	.gpu_frames = false,
-#endif
 	.coreopts = dev_coreopts_brick,
 	.speaker_mono = false,
 	/* GPIO 227 on bldo3, as the Brick's: not run until a tester has felt it */

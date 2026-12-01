@@ -1,0 +1,300 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] AXP2202: a charge limit. charge_control_end_threshold and
+ charge_control_start_threshold on axp2202-battery, as the Pixel 2's rk817
+ patch has them, for ZyperOS's MENU > Charge Limit. At the end threshold
+ with the cable in, the USB input limit is held to 100 mA, under what the
+ Brick draws, so the battery gives the rest and falls slowly to the start
+ (2 under the end unless written after), where the cable's limit comes
+ back. The charger itself is never turned off: on the Pixel 2 that took
+ the battery off the system and the handheld lost power when the cable
+ came out. Held, the status is "Not charging". Let go with the cable out
+ and at shutdown, so a Brick that is off charges full. The PMIC's own limit
+ at a Type-C attach and the USB driver's 500 mA are kept for the let-go
+
+---
+--- a/drivers/power/supply/axp2202_charger.c
++++ b/drivers/power/supply/axp2202_charger.c
+@@ -47,6 +47,44 @@
+ #define AXP2202_CHARGING_NCHG (5)
+ #define AXP2202_MANUFACTURER  "xpower,axp2202"
+ 
++/*
++ * plastron: a charge limit, charge_control_end_threshold and
++ * charge_control_start_threshold on the battery, the names mainline Linux
++ * gives them (and the GKD Pixel 2's rk817 patch), so ZyperOS can stop
++ * charging at 80, 85 or 90% to keep the TrimUI Brick's battery healthy for
++ * longer. An end of 100, the default, is no limit.
++ *
++ * At the end threshold, with the cable in, the USB input's current limit is
++ * held to its least, 100 mA (REG 17 bits 5:0 at 0), under what the Brick
++ * draws when it is on: the battery takes no charge and gives the rest,
++ * falling slowly to the start threshold, where the limit the cable had is
++ * put back and it charges again. The start follows the end
++ * AXP2202_CHARGE_LIMIT_GAP points under it unless it is written after, so
++ * 80% holds between 78 and 80%. While held with the cable in, the battery's
++ * status is "Not charging".
++ *
++ * The input limit and not the charger itself: the Pixel 2's lesson
++ * (2026-11-06) was that its charger off, or its voltage under the
++ * battery's, took the battery off the system as well, and the handheld lost
++ * its power the moment the cable came out. A source that gives less than
++ * the system draws is a case the PMIC's power path handles every day (a
++ * computer's 500 mA port under a game), so the battery stays on the system
++ * and a cable pulled at the limit changes nothing. The charger, its current
++ * and its voltage are never touched here.
++ *
++ * What else sets the input limit is kept for when the hold lets go: the
++ * PMIC's own at a Type-C attach (it rewrites REG 17 itself, and the check
++ * below sees that and takes it as the cable's new limit), and the USB
++ * device driver's 500 mA for a computer (axp2202_usb_set_property). The
++ * limit is let go when the cable comes out and at shutdown, so a charger
++ * plugged into a Brick that is off charges it at the cable's own limit.
++ *
++ * The level both go by is the gauge's (REG A4, a whole percent), checked
++ * with the battery every 500 ms (battery_chk_online).
++ */
++#define AXP2202_CHARGE_LIMIT_GAP 2
++#define AXP2202_IIN_HOLD         0   /* 100 mA */
++
+ struct axp_interrupts {
+ 	char *name;
+ 	irq_handler_t isr;
+@@ -103,6 +141,13 @@
+ 	struct axp2202_dts_config  dts_info;
+ 	/* for bug can not detect battery */
+ 	struct axp2202_state   stat;
++	/* plastron: the charge limit (above), its numbers and the input
++	 * limit the hold took over, under limit_lock */
++	struct mutex               limit_lock;
++	int                        limit_end;
++	int                        limit_start;
++	bool                       limit_held;
++	unsigned int               iin_saved;
+ };
+ 
+ static enum power_supply_property axp2202_props[] = {
+@@ -610,7 +655,7 @@
+ {
+ 	struct axp2202_device_info *di = power_supply_get_drvdata(psy);
+ 	unsigned int cc;
+-	int ma;
++	int ma, ret;
+ 
+ 	if (psp != POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT)
+ 		return -EINVAL;
+@@ -620,8 +665,17 @@
+ 		return 0;
+ 	ma = val->intval >= 10000 ? val->intval / 1000 : val->intval;
+ 	ma = clamp_val(ma, 100, 3250);
+-	return regmap_update_bits(di->regmap, AXP2202_IIN_LIM, GENMASK(5, 0),
+-				  (ma - 100) / 50);
++	/* plastron: held at the charge limit, kept for when it lets go */
++	mutex_lock(&di->limit_lock);
++	if (di->limit_held) {
++		di->iin_saved = (ma - 100) / 50;
++		mutex_unlock(&di->limit_lock);
++		return 0;
++	}
++	ret = regmap_update_bits(di->regmap, AXP2202_IIN_LIM, GENMASK(5, 0),
++				 (ma - 100) / 50);
++	mutex_unlock(&di->limit_lock);
++	return ret;
+ }
+ 
+ static int axp2202_usb_writeable(struct power_supply *psy,
+@@ -643,6 +697,11 @@
+ 		val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 		return 0;
+ 	}
++	/* plastron: held at the charge limit, the cable in */
++	if (READ_ONCE(di->limit_held)) {
++		val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++		return 0;
++	}
+ 
+ 	ret = regmap_read(regmap, AXP2202_COMM_STAT1, &data);
+ 	if (ret < 0) {
+@@ -793,6 +852,125 @@
+ 	return ret;
+ }
+ 
++/* plastron: the charge limit's hold and let-go, with limit_lock held */
++static bool axp2202_limit_hold(struct axp2202_device_info *di)
++{
++	unsigned int v;
++
++	if (regmap_read(di->regmap, AXP2202_IIN_LIM, &v))
++		return false;
++	v &= GENMASK(5, 0);
++	if (v == AXP2202_IIN_HOLD && di->limit_held)
++		return false;
++	/* The cable's limit, or the PMIC's new one after an attach */
++	if (v != AXP2202_IIN_HOLD)
++		di->iin_saved = v;
++	regmap_update_bits(di->regmap, AXP2202_IIN_LIM, GENMASK(5, 0), AXP2202_IIN_HOLD);
++	if (di->limit_held)
++		return false;
++	di->limit_held = true;
++	pr_info("charge limit: held at %d%%, the input at 100 mA (it was %u mA)",
++		di->limit_end, 100 + di->iin_saved * 50);
++	return true;
++}
++
++static bool axp2202_limit_let_go(struct axp2202_device_info *di)
++{
++	if (!di->limit_held)
++		return false;
++	regmap_update_bits(di->regmap, AXP2202_IIN_LIM, GENMASK(5, 0), di->iin_saved);
++	di->limit_held = false;
++	pr_info("charge limit: let go, the input at %u mA again", 100 + di->iin_saved * 50);
++	return true;
++}
++
++/* plastron: held from the end threshold, with the cable in, down to the
++ * start; let go under it, with the cable out, and with no limit */
++static void axp2202_limit_check(struct axp2202_device_info *di)
++{
++	unsigned int stat0, soc;
++	bool changed = false;
++
++	mutex_lock(&di->limit_lock);
++	if (di->limit_end >= 100 || !di->stat.bat_stat) {
++		changed = axp2202_limit_let_go(di);
++	} else if (!regmap_read(di->regmap, AXP2202_COMM_STAT0, &stat0) &&
++		   !regmap_read(di->regmap, AXP2202_GAUGE_SOC, &soc)) {
++		if (soc > AXP2202_SOC_MAX)
++			soc = AXP2202_SOC_MAX;
++		if (!(stat0 & AXP2202_MASK_VBUS_STATE))
++			changed = axp2202_limit_let_go(di);
++		else if (!READ_ONCE(di->stat.bat_read))
++			;   /* the gauge not read yet: as it was */
++		else if (di->limit_held ? (int)soc > di->limit_start : (int)soc >= di->limit_end)
++			changed = axp2202_limit_hold(di);
++		else
++			changed = axp2202_limit_let_go(di);
++	}
++	mutex_unlock(&di->limit_lock);
++	if (changed)
++		power_supply_changed(di->bat);
++}
++
++static struct axp2202_device_info *axp2202_of(struct device *dev)
++{
++	return power_supply_get_drvdata(dev_get_drvdata(dev));
++}
++
++static ssize_t charge_control_end_threshold_show(struct device *dev,
++						 struct device_attribute *attr, char *buf)
++{
++	return sprintf(buf, "%d\n", READ_ONCE(axp2202_of(dev)->limit_end));
++}
++
++/* 1 to 100, 100 for none; the start AXP2202_CHARGE_LIMIT_GAP under it */
++static ssize_t charge_control_end_threshold_store(struct device *dev,
++						  struct device_attribute *attr,
++						  const char *buf, size_t count)
++{
++	struct axp2202_device_info *di = axp2202_of(dev);
++	int v;
++
++	if (kstrtoint(buf, 10, &v) || v < 1 || v > 100)
++		return -EINVAL;
++	mutex_lock(&di->limit_lock);
++	di->limit_end = v;
++	di->limit_start = v > AXP2202_CHARGE_LIMIT_GAP ? v - AXP2202_CHARGE_LIMIT_GAP : 0;
++	mutex_unlock(&di->limit_lock);
++	axp2202_limit_check(di);
++	return count;
++}
++
++static ssize_t charge_control_start_threshold_show(struct device *dev,
++						   struct device_attribute *attr, char *buf)
++{
++	return sprintf(buf, "%d\n", READ_ONCE(axp2202_of(dev)->limit_start));
++}
++
++/* 0 up to the end threshold, under it */
++static ssize_t charge_control_start_threshold_store(struct device *dev,
++						    struct device_attribute *attr,
++						    const char *buf, size_t count)
++{
++	struct axp2202_device_info *di = axp2202_of(dev);
++	int v, ret = count;
++
++	if (kstrtoint(buf, 10, &v) || v < 0)
++		return -EINVAL;
++	mutex_lock(&di->limit_lock);
++	if (v >= di->limit_end)
++		ret = -EINVAL;
++	else
++		di->limit_start = v;
++	mutex_unlock(&di->limit_lock);
++	if (ret > 0)
++		axp2202_limit_check(di);
++	return ret;
++}
++
++static DEVICE_ATTR_RW(charge_control_end_threshold);
++static DEVICE_ATTR_RW(charge_control_start_threshold);
++
+ static int axp2202_register_battery(struct axp2202_device_info *di)
+ {
+ 	int ret = 0;
+@@ -822,6 +1000,10 @@
+ 		ret = PTR_ERR(di->bat);
+ 		return ret;
+ 	}
++	/* plastron: the charge limit's two files, beside the class's own */
++	if (device_create_file(&di->bat->dev, &dev_attr_charge_control_end_threshold) ||
++	    device_create_file(&di->bat->dev, &dev_attr_charge_control_start_threshold))
++		dev_err(di->dev, "no charge limit files\n");
+ 
+ 	usb_desc = devm_kzalloc(di->dev, sizeof(*usb_desc), GFP_KERNEL);
+ 	if (!usb_desc) {
+@@ -878,8 +1060,11 @@
+ 
+ static void axp2202_teardown_battery(struct axp2202_device_info *di)
+ {
+-	if (di->bat)
++	if (di->bat) {
++		device_remove_file(&di->bat->dev, &dev_attr_charge_control_start_threshold);
++		device_remove_file(&di->bat->dev, &dev_attr_charge_control_end_threshold);
+ 		power_supply_unregister(di->bat);
++	}
+ 
+ 	if (di->ac)
+ 		power_supply_unregister(di->ac);
+@@ -1368,6 +1553,8 @@
+ 		WRITE_ONCE(di->stat.bat_read, true);
+ 	}
+ 
++	axp2202_limit_check(di);
++
+ err_read:
+ 	schedule_delayed_work(&di->bat_chk, msecs_to_jiffies(500));
+ }
+@@ -1396,6 +1583,9 @@
+ 	di->name = "axp2202_chip";
+ 	di->dev = &pdev->dev;
+ 	di->regmap = axp_dev->regmap;
++	mutex_init(&di->limit_lock);
++	di->limit_end = 100;
++	di->limit_start = 100 - AXP2202_CHARGE_LIMIT_GAP;
+ 
+ 	/* for device tree parse */
+ 	axp2202_parse_device_tree(di);
+@@ -1531,6 +1721,13 @@
+ {
+ 	struct axp2202_device_info *di = platform_get_drvdata(p);
+ 
++	/* plastron: the limit let go, so a Brick that is off charges full */
++	cancel_delayed_work_sync(&di->bat_chk);
++	mutex_lock(&di->limit_lock);
++	di->limit_end = 100;
++	axp2202_limit_let_go(di);
++	mutex_unlock(&di->limit_lock);
++
+ 	axp2202_icchg_set(di, di->dts_info.pmu_shutdown_chgcur);
+ 
+ }

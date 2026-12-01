@@ -64,10 +64,10 @@ p2_link p2_link_now(bool adapter_in, bool computer_on_cable);
  * are left alone when the line does not say them. */
 bool p2_answer(const char *line, bool *on, unsigned *buttons, int *players);
 
-/* p2d's address and port on each link: the hotspot's (src/captive.h) and the
- * cable's (plastron's S40usbgadget), port 80 so the address needs no colon */
+/* p2d's address and port on the hotspot (src/captive.h), port 80 so the
+ * address needs no colon. On the cable it is the device's own address there
+ * (p2_ops' cable_addr: plat_cable_addr), on port 80 too. */
 #define P2_HOTSPOT_ADDR "10.42.1.1"
-#define P2_CABLE_ADDR   "10.42.0.1"
 #define P2_PORT         "80"
 
 /* ---- what it is done with ----------------------------------------------- */
@@ -115,6 +115,9 @@ typedef struct {
 	const char *(*lang)(void);
 	const char *p2d;      /* the binary */
 	const char *root;     /* the folder p2d serves play/ and i18n/ from */
+	/* The handheld's own address on the cable, which p2d binds there: the
+	 * Pixel 2's 10.42.0.1, the Brick's 10.55.0.2 (plat_cable_addr) */
+	const char *cable_addr;
 } p2_ops;
 
 void p2_use(const p2_ops *ops);

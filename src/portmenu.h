@@ -67,7 +67,7 @@ static inline bool port_keeps_mp4(const char *core)
 
 /* Of those, the programs whose picture follows the system's Display row:
  * your PICO-8, by its tag, whose script hands the row's mode to pico8_64
- * (sd/pixel2/PICO-8.sh, src/p8draw.h). The in-game menu over it has a
+ * (sd/zyperos/PICO-8.sh, src/p8draw.h). The in-game menu over it has a
  * Display row (2026-11-20, "cover all those": the gap map's in-game
  * Display): PICO-8 cannot change its picture while it runs, so a mode
  * picked there asks first, the cursor on Cancel, as Reset Game's hotkey
@@ -126,7 +126,7 @@ static inline bool port_menu_pads(const char *tag)
 {
 	/* OpenBOR's, and your PICO-8's: the PICO-8 shelf's row is fake08's
 	 * layout, which is PICO-8's own, O at the bottom and X beside it
-	 * (sd/pixel2/PICO-8.sh keeps your PICO-8 so) */
+	 * (sd/zyperos/PICO-8.sh keeps your PICO-8 so) */
 	return tag && (!strcmp(tag, "OPENBOR") || !strcmp(tag, "PICO8"));
 }
 

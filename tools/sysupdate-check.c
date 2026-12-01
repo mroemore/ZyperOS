@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../src/confirmq.h"
 #include "../src/sysupdate.h"
 
 static int fails;
@@ -60,6 +61,12 @@ int main(void)
 	su_size(950000, buf, sizeof buf);   CHECK(!strcmp(buf, "950 KB"), "950 KB");
 	CHECK(su_version_cmp("0.10.0", "0.9.2") > 0 && su_version_cmp("0.2.0-beta.1", "0.2.0") < 0 &&
 	      su_version_cmp("1.0.0", "1.0.0") == 0, "versions compare as numbers");
+	/* A release candidate's number as a number: rc.10 after rc.9 (by their
+	 * bytes it came before), as the update program compares them */
+	CHECK(su_version_cmp("1.1.1-rc.10", "1.1.1-rc.9") > 0 && su_version_cmp("1.1.1-rc.9", "1.1.1-rc.10") < 0 &&
+	      su_version_cmp("1.1.1-rc.10", "1.1.1") < 0 && su_version_cmp("1.1.1-rc.2", "1.1.0") > 0 &&
+	      su_version_cmp("1.1.1-rc.1", "1.1.1-rc.1") == 0 && su_version_cmp("1.0.7-kit.1", "1.0.7-rc.1") < 0,
+	      "a release candidate's number compares as a number");
 
 	/* Available: the version jump, what downloads, What's New, the buttons */
 	v = base("state available\nversion 0.2.0\ndownload 14200000\nsize 168000000\n");
@@ -299,6 +306,35 @@ int main(void)
 		v = base("state unsupported\n");
 		CHECK(su_auto_step(&au, &v, 1000, T0) == SU_AUTO_NONE, "auto: no updates on this image, nothing");
 	}
+
+	/* MENU > Update Channel (docs/updates.md, "Channels"): Test only on the
+	 * question's Switch to Test; Cancel, B, MENU and POWER keep Stable */
+	CHECK(su_channel_next(false, CQ_RIGHT), "Switch to Test goes to Test");
+	CHECK(!su_channel_next(false, CQ_LEFT), "the question's Cancel (or B) keeps Stable");
+	CHECK(!su_channel_next(false, CQ_NONE), "MENU or POWER over the question keeps Stable");
+	CHECK(!su_channel_next(true, CQ_NONE), "back to Stable from Test at once, with no question");
+
+	/* On Stable with a test build installed: up to date, and the page says
+	 * Stable waits for a newer stable release (no step back) */
+	v = base("state uptodate\ninstalled 1.1.1-rc.7\nversion 1.1.0\ntime 1793900000\n");
+	snprintf(v.installed, sizeof v.installed, "1.1.1-rc.7");
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.from, "1.1.1-rc.7") && !pg.to[0], "Stable on a newer test build: no version to go to");
+	CHECK(strstr(pg.line, "1.1.1-rc.7 is a test build") && strstr(pg.line, "first stable release newer"),
+	      "  ...and the page says Stable waits for a stable release newer than it");
+	CHECK(is(&pg, "A", "Look Again", SUA_CHECK), "  ...A still looks");
+	v.test = true;
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.line, "Test channel: test builds are offered too."), "on Test: the page says the channel");
+	v = base("state available\nversion 1.1.1-rc.8\ndownload 14200000\nchannel test\n");
+	v.test = true;
+	su_page_build(&v, &pg);
+	CHECK(!strcmp(pg.to, "1.1.1-rc.8") && is(&pg, "A", "Download", SUA_DOWNLOAD) &&
+	      !strcmp(pg.line, "Test channel: test builds are offered too."),
+	      "a release candidate offered on Test: Download, and the channel said");
+	v = base("state uptodate\nversion 0.1.0\ntime 1793900000\n");
+	su_page_build(&v, &pg);
+	CHECK(!pg.line[0], "Stable on a release: nothing more said, as before");
 
 	if (fails) { printf("check-sysupdate: %d failed\n", fails); return 1; }
 	printf("check-sysupdate: all passed\n");

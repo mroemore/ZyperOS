@@ -178,15 +178,84 @@ static td_view view_for(const td_model *m, unsigned faces)
 	return m->front;
 }
 
+/* The part of the lesson's a key of the handheld shows pressed (TP_PARTS
+ * for none): the d-pad's arms are the d-pad's (ARM_PART) */
+static const tour_part PART[TD_KEYS] = {
+	[TD_DPAD] = TP_PARTS, [TD_A] = TP_A, [TD_B] = TP_B, [TD_X] = TP_X, [TD_Y] = TP_Y,
+	[TD_SELECT] = TP_SELECT, [TD_START] = TP_START, [TD_MENU] = TP_MENU,
+	[TD_VOLUP] = TP_VOLUP, [TD_VOLDN] = TP_VOLDN, [TD_POWER] = TP_POWER,
+	[TD_L1] = TP_L1, [TD_R1] = TP_R1, [TD_L2] = TP_L2, [TD_R2] = TP_R2,
+	[TD_F1] = TP_F1, [TD_F2] = TP_F2,
+	/* The sticks' caps have no part of the lesson's: they never show a press */
+	[TD_L3] = TP_PARTS, [TD_R3] = TP_PARTS };
+static const tour_part ARM_PART[4] = { TP_UP, TP_DOWN, TP_LEFT, TP_RIGHT };
+
+/* Where a spinning lesson's handheld is sent by the player's own hand: a
+ * lit key pressed turns it to the side the key is on, so the press shows
+ * (the R36S test of 1.1.1-r36s-test.5: L1/R1 pressed on the front view
+ * showed nothing, as the shoulders are on the back). `to` is 1 for the
+ * back, 0 for the front, `k` how far it has it there (0 to 1), `at` when
+ * that press went down; `k` 0 when no press sends it anywhere. */
+typedef struct { float to, k; uint32_t at; } td_look;
+
+/* One part's pull: in turn from when it went down, held while it is and
+ * hold-spin after it came up, then out in spin, from as far as it got */
+static float part_look(const tour *t, tour_part p, uint32_t now)
+{
+	float reached;
+	int32_t since_up;
+
+	if (p < 0 || p >= TP_PARTS || !t->hand[p].ever) return 0.0f;
+	if (t->hand[p].held)
+		return ds_turn(clampf((float)(int32_t)(now - t->hand[p].down_at) / DS_MS_TURN, 0.0f, 1.0f));
+	reached = ds_turn(clampf((float)(int32_t)(t->hand[p].up_at - t->hand[p].down_at) / DS_MS_TURN,
+	                         0.0f, 1.0f));
+	since_up = (int32_t)(now - t->hand[p].up_at) - DS_MS_HOLD_SPIN;
+	if (since_up <= 0) return reached;
+	return reached * (1.0f - ds_turn(clampf((float)since_up / DS_MS_SPIN, 0.0f, 1.0f)));
+}
+
+/* The newest pull of `t`'s hand on the keys lesson `lit` lights in `m`:
+ * the back's for a ledge key, the front's for any other, the d-pad by its
+ * arms */
+static td_look hand_look(const tour *t, const td_model *m, unsigned lit, uint32_t now)
+{
+	td_look l = { 0.0f, 0.0f, 0 };
+	int i, a;
+
+	for (i = 0; i < m->n_parts; i++) {
+		const int key = m->parts[i].key;
+		const float to = m->parts[i].face == TD_FACE_LEDGE ? 1.0f : 0.0f;
+
+		if (!(lit >> key & 1u)) continue;
+		for (a = 0; a < (key == TD_DPAD ? 4 : 1); a++) {
+			const tour_part p = key == TD_DPAD ? ARM_PART[a] : PART[key];
+			float k;
+
+			if (p >= TP_PARTS) continue;
+			k = part_look(t, p, now);
+			if (k > 0.0f && (l.k == 0.0f || (int32_t)(t->hand[p].down_at - l.at) > 0))
+				l = (td_look){ to, k, t->hand[p].down_at };
+		}
+	}
+	return l;
+}
+
 /* The view of `m` for a lesson lighting `lit`, `ms` after its turn into
  * the lesson ended: view_for's, or for keys on the back ledge and off it,
- * from the others' view round to the back and back again (td_swing) */
-static td_view lesson_view(const td_model *m, unsigned lit, int ms)
+ * from the others' view round to the back and back again (td_swing), or
+ * as far as `look` pulls it to one of the two, whichever is further that
+ * way, so a press and the swing hand over with no jump */
+static td_view lesson_view(const td_model *m, unsigned lit, int ms, td_look look)
 {
 	const unsigned f = faces_of(m, lit);
+	float k;
 
 	if (!td_spins(m, lit)) return view_for(m, f);
-	return td_view_mix(view_for(m, f & ~(1u << TD_FACE_LEDGE)), m->back, td_swing(ms));
+	k = td_swing(ms);
+	if (look.to > 0.5f && look.k > k) k = look.k;
+	if (look.to < 0.5f && 1.0f - look.k < k) k = 1.0f - look.k;
+	return td_view_mix(view_for(m, f & ~(1u << TD_FACE_LEDGE)), m->back, k);
 }
 
 bool tourdev_shown(const tour *t)
@@ -952,8 +1021,11 @@ static void tourdev_pose(const tour *t, uint32_t now, float op, td_pose *out)
 	/* From where the last lesson's was as this one came on, a spinning one
 	 * anywhere in its turns, to this one's, which turns once it is there */
 	const int ago = t->prev_at ? (int)(int32_t)(t->step_at - t->prev_at) : 0;
-	const td_view p0 = lesson_view(m, lit_of(t, prev), ago - DS_MS_TURN);
-	const td_view p1 = lesson_view(m, lit_of(t, t->step), (int)(int32_t)(now - t->step_at) - DS_MS_TURN);
+	const td_look none = { 0.0f, 0.0f, 0 };
+	const td_view p0 = lesson_view(m, lit_of(t, prev), ago - DS_MS_TURN, none);
+	/* ...and this one's sent where the player's press is (hand_look) */
+	const td_view p1 = lesson_view(m, lit_of(t, t->step), (int)(int32_t)(now - t->step_at) - DS_MS_TURN,
+	                               hand_look(t, m, lit_of(t, t->step), now));
 	/* It turns from the last lesson's pose as the step comes on */
 	const float k = prev == t->step ? 1.0f : ds_turn(clampf((float)(int32_t)(now - t->step_at)
 	                                                       / DS_MS_TURN, 0.0f, 1.0f));
@@ -967,15 +1039,6 @@ static void tourdev_pose(const tour *t, uint32_t now, float op, td_pose *out)
 	/* A tab's ring comes in late in the turn, once the tab stands out of the
 	 * edge; a side key's ring goes as it does, so there is one at a time */
 	const float tab_ring = tabs ? ds_turn(clampf((facing - 0.4f) / 0.6f, 0.0f, 1.0f)) : 0.0f;
-	static const tour_part PART[TD_KEYS] = {
-		[TD_DPAD] = TP_PARTS, [TD_A] = TP_A, [TD_B] = TP_B, [TD_X] = TP_X, [TD_Y] = TP_Y,
-		[TD_SELECT] = TP_SELECT, [TD_START] = TP_START, [TD_MENU] = TP_MENU,
-		[TD_VOLUP] = TP_VOLUP, [TD_VOLDN] = TP_VOLDN, [TD_POWER] = TP_POWER,
-		[TD_L1] = TP_L1, [TD_R1] = TP_R1, [TD_L2] = TP_L2, [TD_R2] = TP_R2,
-		[TD_F1] = TP_F1, [TD_F2] = TP_F2,
-		/* The sticks' caps have no part of the lesson's: they never show a press */
-		[TD_L3] = TP_PARTS, [TD_R3] = TP_PARTS };
-	static const tour_part ARM_PART[4] = { TP_UP, TP_DOWN, TP_LEFT, TP_RIGHT };
 	int i;
 
 	/* Cleared whole, padding too, so two poses compare as bytes */
@@ -1853,11 +1916,12 @@ static const float SP_GRILLE_X[2] = { -56.2f, 56.4f };
 #define SP_DOT_R    0.35f
 /* The keys on the top edge, as bands across its depth: L and R toward the
  * front, L2 and R2 behind them, POWER, the port and the volume keys in the
- * middle; a press takes a top this far down */
+ * middle; a press takes a top this far down. L2 and R2 are triggers: they
+ * reach 2.8 past the back, as TrimUI's six-view product image shows them */
 #define SP_ROW_Y0   -5.4f
 #define SP_ROW_Y1   0.1f
 #define SP_REAR_Y0  2.7f
-#define SP_REAR_Y1  SP_BACK
+#define SP_REAR_Y1  (SP_BACK + 2.8f)
 #define SP_MID_Y0   -3.8f
 #define SP_MID_Y1   1.0f
 #define SP_KEY_PRESS 0.6f

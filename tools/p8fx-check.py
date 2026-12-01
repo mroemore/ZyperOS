@@ -7,7 +7,7 @@
    Shader on a scratch database, the picture out of PICO-8's preblit, the
    rect that covers the screen; and its list of shaders is the launcher's
    SHADERS (src/app.h) for the PICO-8 shelf on a GPU device, in order.
-2. sd/pixel2/PICO-8.sh, on a card in a scratch folder with a stand-in
+2. sd/zyperos/PICO-8.sh, on a card in a scratch folder with a stand-in
    pico8_64 that writes down its LD_PRELOAD: p8fx.so beside the script is
    loaded first, before one already set; with none, nothing is, and the log
    says so.
@@ -99,7 +99,7 @@ def script(tmp):
     (card / 'Roms/PICO-8/x.p8').write_text('pico-8 cartridge\n')
     (root / 'bin/mount').write_text('#!/bin/sh\nexit 0\n')
     (root / 'bin/mount').chmod(0o755)
-    text = (ROOT / 'sd/pixel2/PICO-8.sh').read_text()
+    text = (ROOT / 'sd/zyperos/PICO-8.sh').read_text()
     check('CARD=/mnt/SDCARD\n' in text and '/sys/class/drm/' in text, 'PICO-8.sh still has its CARD line and DRM folder')
     text = text.replace('CARD=/mnt/SDCARD\n', f"CARD='{card}'\n").replace('/sys/class/drm/', f'{root}/drm/')
     sh = zy / 'PICO-8.sh'

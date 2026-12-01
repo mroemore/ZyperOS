@@ -39,6 +39,7 @@ int         hotspot_phones(void)   { return g_phones; }
 #include <time.h>
 #include <unistd.h>
 
+#include "platform.h"   /* plat_has_wifi, plat_wifi_radio */
 #include "wifi.h"
 #include "wdog.h"
 
@@ -59,11 +60,14 @@ static pid_t    g_hostapd, g_udhcpd;
 static int      g_dns = -1, g_ctrl = -1;
 static bool     g_own_dns = true;    /* this file answers the DNS */
 static bool     g_was_on;            /* the supplicant ran before us */
+static bool     g_radio;             /* plat_wifi_radio was asked: its off is owed */
 static unsigned g_t0, g_next_ask;
 
+/* A radio (the Pixel 2's adapter in, the Brick's chip, on or off) and the
+ * system's hostapd */
 bool hotspot_available(void)
 {
-	return access("/sys/class/net/" WLAN, F_OK) == 0 && plat_system_has("hostapd");
+	return plat_has_wifi() && plat_system_has("hostapd");
 }
 
 /* A program of the system's, as a child of this one, its output to `log`.
@@ -353,6 +357,14 @@ static bool start_now(bool own_dns, const char *ssid, const char *pass)
 	 * screen's time and comes back after (hotspot_stop). */
 	g_was_on = wifi_status(NULL, 0, NULL, 0) != WIFI_OFF;
 	if (g_was_on) wifi_down();
+	/* And the radio with no supplicant on it: a chip that went with the
+	 * supplicant (the Brick's) on again here, an adapter as it was */
+	g_radio = true;
+	if (!plat_wifi_radio(true)) {
+		fprintf(stderr, "hotspot: no radio to make the network on\n");
+		hotspot_stop();
+		return false;
+	}
 
 	/* A new password every time the screen opens, from the kernel's
 	 * generator, which on a handheld that has just booted may still be
@@ -483,6 +495,14 @@ void hotspot_stop(void)
 	unlink(DIR "/hostapd.pid");
 	unlink(HOSTAPD_CONF);
 	if (g_state != HOTSPOT_OFF) set_addr("0.0.0.0", false);
+	/* The radio as Wi-Fi Off leaves it, before the supplicant comes back
+	 * on it: a chip starts again in station mode, not as hostapd left it */
+	if (g_radio) {
+		wdog_hold("the hotspot's radio");
+		plat_wifi_radio(false);
+		wdog_release();
+	}
+	g_radio = false;
 	g_state = HOTSPOT_OFF;
 	g_phones = -1;
 	g_was_on = false;

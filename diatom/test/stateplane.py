@@ -532,7 +532,9 @@ def game_verbs(where):
     check(f"{where}: OPTIONS lists the core's one option", drain(),
           ["OPTIONS\tcount=1",
            "OPTION\tkey=stubcore_probe\tvalue=probe-default\tdefault=probe-default"
-           "\tvalues=probe-default|probe-other\tdesc=Probe"])
+           "\tvalues=probe-default|probe-other\tdesc=Probe"
+           # the core's words for each value, a pipe and a tab in one made spaces
+           "\tlabels=probe-default|Probe Other Tab Here"])
     send("SETOPT\tkey=stubcore_probe\tvalue=nonsense")
     check(f"{where}: a value the option does not offer is refused", drain(),
           ["ERROR\tcode=bad_option\tmsg=stubcore_probe"])

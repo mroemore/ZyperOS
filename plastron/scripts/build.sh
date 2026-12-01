@@ -6,28 +6,24 @@ set -eu
 
 BUILDROOT_VERSION=2026.02.3
 BUILDROOT=/work/buildroot-$BUILDROOT_VERSION
-# FLAVOR=zyperos (the default) is the base system with ZyperOS on top;
-# FLAVOR=base is the base system alone. Separate outputs, so switching
-# never leaves one's files in the other. FLAVOR=brick is the TrimUI Brick's
-# system, its own defconfig with its own toolchain. FLAVOR=qemu is ZyperOS on
-# QEMU's virt machine, standing in for the Pixel 2 (docs/qemu.md).
-# FLAVOR=r36s is ZyperOS on the R36S, a test card (ZyperOS's
-# docs/devices/r36s.md): the Pixel 2's system with the R36S's kernel,
-# device tree and launcher. FLAVOR=rg35xxsp is the same on the Anbernic
-# RG35XX SP (Allwinner H700), with its own kernel (7.2.0), device tree and
-# card (docs/superpowers/specs/2026-11-30-rg35xxsp-port-design.md).
+# FLAVOR: which system to build, each a file in its board's folder,
+# buildroot/board/<board>/<flavor>.flavor (scripts/flavor.sh), which says
+# its defconfig, the config fragments merged over it (FRAGMENTS, in order,
+# each a file under buildroot/board/) and its output. FLAVOR=zyperos (the
+# default, board/px2) is the GKD Pixel 2's base system with ZyperOS on top;
+# FLAVOR=base the base system alone; brick, smartpro and r36s each that
+# handheld's; qemu ZyperOS on QEMU's virt machine (docs/qemu.md). Separate
+# outputs, so switching never leaves one's files in the other.
+. /src/scripts/flavor.sh
 FLAVOR=${FLAVOR:-zyperos}
-DEFCONFIG=px2_defconfig
-case $FLAVOR in
-zyperos) OUTPUT=/work/output ;;
-base) OUTPUT=/work/output-base ;;
-brick) OUTPUT=/work/output-brick DEFCONFIG=brick_defconfig ;;
-smartpro) OUTPUT=/work/output-smartpro DEFCONFIG=smartpro_defconfig ;;
-qemu) OUTPUT=/work/output-qemu DEFCONFIG=qemu_defconfig ;;
-r36s) OUTPUT=/work/output-r36s DEFCONFIG=r36s_defconfig ;;
-rg35xxsp) OUTPUT=/work/output-rg35xxsp DEFCONFIG=rg35xxsp_defconfig ;;
-*) echo "unknown FLAVOR $FLAVOR" >&2; exit 1 ;;
-esac
+flavor=$(flavor_file "$FLAVOR")
+if [ -z "$flavor" ]; then
+	echo "unknown FLAVOR $FLAVOR" >&2
+	exit 1
+fi
+DEFCONFIG=$(flavor_get "$flavor" DEFCONFIG)
+FRAGMENTS=$(flavor_get "$flavor" FRAGMENTS)
+OUTPUT=$(flavor_get "$flavor" OUTPUT)
 # A release builds in an empty output folder of its own (scripts/release.sh)
 OUTPUT=${PLASTRON_OUTPUT:-$OUTPUT}
 
@@ -72,24 +68,12 @@ if [ -z "${PLASTRON_RELEASE:-}" ]; then
 fi
 
 make -C "$BUILDROOT" O="$OUTPUT" BR2_EXTERNAL=/src/buildroot BR2_DL_DIR=/work/dl $DEFCONFIG
-if [ "$FLAVOR" = zyperos ]; then
-	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \
-		"$OUTPUT/.config" /src/buildroot/board/zyperos/zyperos.config >/dev/null
-	make -C "$OUTPUT" olddefconfig >/dev/null
-elif [ "$FLAVOR" = r36s ]; then
-	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \
-		"$OUTPUT/.config" /src/buildroot/board/zyperos/zyperos.config \
-		/src/buildroot/board/r36s/r36s.config >/dev/null
-	make -C "$OUTPUT" olddefconfig >/dev/null
-elif [ "$FLAVOR" = rg35xxsp ]; then
-	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \
-		"$OUTPUT/.config" /src/buildroot/board/zyperos/zyperos.config \
-		/src/buildroot/board/rg35xxsp/rg35xxsp.config >/dev/null
-	make -C "$OUTPUT" olddefconfig >/dev/null
-elif [ "$FLAVOR" = qemu ]; then
-	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" \
-		"$OUTPUT/.config" /src/buildroot/board/zyperos/zyperos.config \
-		/src/buildroot/board/qemu/zyperos-qemu.config >/dev/null
+# (Not through "$@", which holds the targets this script was asked for)
+if [ -n "$FRAGMENTS" ]; then
+	files=
+	for f in $FRAGMENTS; do files="$files /src/buildroot/board/$f"; done
+	# shellcheck disable=SC2086 # one path a word, none with a space
+	"$BUILDROOT/support/kconfig/merge_config.sh" -m -O "$OUTPUT" "$OUTPUT/.config" $files >/dev/null
 	make -C "$OUTPUT" olddefconfig >/dev/null
 fi
 # A development build compiles through ccache, its cache shared by every

@@ -1,5 +1,5 @@
 #!/bin/sh
-# wget for your PICO-8 (sd/pixel2/PICO-8.sh): on the card as
+# wget for your PICO-8 (sd/zyperos/PICO-8.sh): on the card as
 # ZyperOS/pico8/bin/wget, first on PICO-8's PATH. POSIX sh: busybox's ash on
 # the device, the computer's sh in the check (tools/pico8-wget-check.sh).
 #

@@ -16,7 +16,7 @@ HAS_PORTMASTER=0   # and PortMaster with them
 HAS_PORTKEYS=0     # not in its payload (src/device/r36s_build.c)
 HAS_PORT_STILL=0   # the splash's still is for a port's start
 HAS_PORT_TURN=0    # its panel is not turned
-HAS_ZYHOME=1       # MENU+START held: zyhome knows its FN (tools/zyhome.c)
+HAS_ZYHOME=1       # MENU+START held: zyhome reads its FN from src/device/r36s_input.h
 HAS_USBDRIVE=0     # Flash Drive: its OTG port as a USB device is untried
 HAS_OFF_PENDING=1  # its power-off has the Pixel 2's last step (plastron's lastoff)
 # The equalizer over a port's sound, as on the Pixel 2 (the same RK817 dmix)

@@ -7,7 +7,7 @@ CHECKS += check-crashlog
 #| RCU stall panic is set at every start; the launcher's own crash (`--launcher RECORD`) is one
 #| report with its signal and the record, the record let go, said once, and nothing of the
 #| kernel's touched; and the summary the launcher says (`src/lastboot.h`): the
-#| reason (a panic, hung_task's, rootwait's, a watchdog's: the launcher's sysrq restart or a reset
+#| reason (a panic, hung_task's by its own line and not by the settings on the kernel's line, rootwait's, a watchdog's: the launcher's sysrq restart or a reset
 #| before the home; a reset after it with nothing to say), the stage (the kernel before the card, after it, the last `zyboot: stage=`, after the home)
 #| and the kernel's time at its last line; the report's name with it; U-Boot's `zyreset=chip` a W; and
 #| the start's marker on the card (made at every start, C1, a line for each step): one left by a start

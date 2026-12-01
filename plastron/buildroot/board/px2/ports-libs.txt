@@ -1,0 +1,9 @@
+# The Pixel 2's part of the libraries PortMaster's ports load from the
+# system (board/zyperos/ports-libs.txt has the rest, and says how both are
+# read): its GPU's, Mesa's (package/mesa3d-px2), which Westonpack's Crusty
+# passes EGL and GLES on to, and its GBM.
+#
+# soname            package      option                  loaded by
+libgbm.so.1         mesa3d-px2   BR2_PACKAGE_MESA3D_PX2  Westonpack's Crusty (without it, westonwrap.sh makes a pretend DRM device)
+libEGL.so           mesa3d-px2   BR2_PACKAGE_MESA3D_PX2  Westonpack's Crusty, which passes EGL on to the system's
+libGLESv2.so        mesa3d-px2   BR2_PACKAGE_MESA3D_PX2  Westonpack's Crusty, under weston and seatd

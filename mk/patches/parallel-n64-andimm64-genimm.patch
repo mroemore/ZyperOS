@@ -1,0 +1,30 @@
+parallel_n64 (libretro/parallel-n64 334998e, ROGUE OS's "2.0-rc2 334998e"):
+the aarch64 dynarec's emit_andimm64 encodes its immediate inside assert():
+
+    assert(genimm((uint64_t)imm,64,&armval));
+
+The release build defines NDEBUG (the core's Makefile, any non-DEBUG
+build), so the call is gone, armval is never set, and the instruction is
+emitted with whatever armval holds. In our build that is 0, so SDL/SDR's
+"and xN, xN, #~3" (storelr_assemble_arm64, its only two callers) comes out
+as "and xN, xN, #0x100000001", which turns the host address of the store's
+second word into 0 or 0x100000000, and the "str" after it ends the process
+with SIGSEGV at 0x100000004. Conker's Bad Fur Day does such an SDL about
+30 s into its intro and crashed there three runs out of three.
+
+mupen64plus-core, where this dynarec comes from, fixed it in 06669827
+(Jan 2019, after parallel-n64 copied the dynarec), and parallel-n64's
+master has the same lines since #818: call genimm, then assert its result.
+
+--- a/mupen64plus-core/src/r4300/new_dynarec/arm64/assem_arm64.c
++++ b/mupen64plus-core/src/r4300/new_dynarec/arm64/assem_arm64.c
+@@ -1903,7 +1903,8 @@
+   assert(rs!=29);
+   assert(rt!=29);
+   u_int armval;
+-  assert(genimm((uint64_t)imm,64,&armval));
++  uint32_t ret=genimm((uint64_t)imm,64,&armval);
++  assert(ret);
+   assem_debug("and %s,%s,#%d",regname64[rt],regname64[rs],imm);
+   output_w32(0x92000000|armval<<10|rs<<5|rt);
+ }

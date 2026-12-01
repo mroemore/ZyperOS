@@ -19,6 +19,7 @@ static const char *const brick_zones[] = { "cpu_thermal_zone", "gpu_thermal_zone
 const device_profile device_profile_brick = {
 	.id = "brick",
 	.name = "TrimUI Brick",
+	.short_name = "Brick",
 	/* Allwinner's Linux 4.9 for the A133 (plastron/THIRD-PARTY.md) */
 	.kernel = { "Allwinner", "Brick" },
 	.userdata = "brick",
@@ -29,8 +30,14 @@ const device_profile device_profile_brick = {
 		.aspect_w = 4, .aspect_h = 3,
 		.still = false,
 	},
-	.chords = { .bright = DEV_BRIGHT_KEYS },
+	/* L2 and R2 as taps, both together the battery's level on its LEDs,
+	 * which plastron's gauge drives (its board's /etc/default/gauge, kernel
+	 * patch 0046), and MENU > Side Lights for them; and Home, MENU+START
+	 * held a second: zyhome runs in its payload (src/device/brick_build.c).
+	 * Both as on the Pixel 2 */
+	.chords = { .bright = DEV_BRIGHT_KEYS, .lr2_taps = true, .home_chord = true, .battery_chord = true },
 	.input = BRICK_INPUT,
+	.sdl_pad = BRICK_SDL_PAD,
 	.buttons = brick_buttons,
 	.n_buttons = (int)(sizeof brick_buttons / sizeof brick_buttons[0]),
 	.model = &td_model_brick,
@@ -50,7 +57,15 @@ const device_profile device_profile_brick = {
 	 * Hardware Check buzz it (a white and a red Brick, 2026-11-20 and 21),
 	 * so games run it, as a duty cycle (diatom/port/brick_motor.h) */
 	.rumble = true,
-	.player2 = false,
+	/* NES Player 2 on its own radio's hotspot (hostapd on the XR829,
+	 * plastron's brick_defconfig) and on the USB cable to a computer
+	 * (usb0, 10.55.0.2). Not yet tried on a Brick (1.1.1's test images). */
+	.player2 = true,
+	/* The Link Cable over its own Wi-Fi, with a Brick or a Pixel 2, the
+	 * same hotspot as Player 2's. Not on the USB cable: its port has no
+	 * USB host to power the other one (plastron's kernel, patch 0019) */
+	.link_wifi = true,
+	.link_cable = false,
 	.usb_shared_port = false,
 	/* The A133's TCON has a gamma table, set through /dev/disp
 	 * (src/panelgamma_sunxi.h), and its display engine a saturation */

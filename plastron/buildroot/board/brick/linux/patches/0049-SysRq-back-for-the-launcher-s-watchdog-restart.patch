@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] SysRq back in brick_defconfig, as TrimUI's kernel has it.
+ The launcher's watchdog (ZyperOS's src/wdog.h) restarts a frozen handheld
+ through /proc/sysrq-trigger: an emergency sync, then an emergency restart,
+ which skips the drivers' shutdown a stuck driver would hang. 0019 took
+ MAGIC_SYSRQ out with the PC-era input, so the file was not there and the
+ restart did nothing: a Smart Pro whose GPU locked up said "an emergency
+ sync, and a restart" at 154.8 s and was still running at 191.9 s
+ (2026-11-30). TrimUI's own settings (0008) and the Pixel 2's kernel have
+ it. The kernel's defaults with it: every function on, for the trigger
+ file and for a keyboard's SysRq key
+
+---
+diff --git a/arch/arm64/configs/brick_defconfig b/arch/arm64/configs/brick_defconfig
+index 0a99d8b..69ee4f8 100644
+--- a/arch/arm64/configs/brick_defconfig
++++ b/arch/arm64/configs/brick_defconfig
+@@ -271,6 +271,7 @@ CONFIG_PRINTK_TIME=y
+ CONFIG_MESSAGE_LOGLEVEL_DEFAULT=7
+ CONFIG_DEBUG_INFO=y
+ CONFIG_DEBUG_FS=y
++CONFIG_MAGIC_SYSRQ=y
+ # CONFIG_SCHED_DEBUG is not set
+ # CONFIG_DEBUG_PREEMPT is not set
+ CONFIG_STACKTRACE=y

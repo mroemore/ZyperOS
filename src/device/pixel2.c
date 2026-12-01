@@ -13,6 +13,8 @@
  * device_display_release before a game presents, device_display_take when the
  * launcher has the screen back. */
 #include "atomic.h"
+#include "bootlock.h"
+#include "bootmount.h"
 #include "gadget.h"
 #include "charging.h"
 #include "charging_rule.h"
@@ -136,15 +138,59 @@ const char *P_FONT = "/mnt/SDCARD/ZyperOS/menu.ttf";
  * boot.scr and bootstate.txt from (src/boottheme.h). Mounted for the write
  * and let go: nothing else keeps it mounted, and System Update mounts it the
  * same way (update/slots.c). Written whole under another name and renamed
- * over, so a cut write leaves the old file, which boot.scr reads as it was. */
+ * over, so a cut write leaves the old file, which boot.scr reads as it was.
+ *
+ * A step that fails says which and why (its errno) before the caller's own
+ * line. On the R36S the first write of a start worked and every later one
+ * failed (test.3, test.5): the umount was "Device or resource busy" (test.6,
+ * 2026-11-29), zyperos-update confirm, at the same ten seconds, working in
+ * this mount and then making it read-only (src/bootmount.h, which it no
+ * longer does). So a let-go that is busy is a detach, the point free at
+ * once and the partition let go when the last user is done, and a point
+ * still mounted from before is let go of first: one stuck mount never stops
+ * every later write. */
 #define BOOT_MOUNT "/run/zyperos-boot-theme"
+
+static int boot_theme_failed(const char *step, const char *what)
+{
+	fprintf(stderr, "boot theme: %s %s: %s\n", step, what, strerror(errno));
+	return 0;
+}
+
+/* BOOT_MOUNT let go of: at once, or detached while something still works
+ * in it */
+static void boot_theme_let_go(void)
+{
+	int busy;
+
+	if (!umount(BOOT_MOUNT)) return;
+	busy = errno == EBUSY;
+	boot_theme_failed("umount", BOOT_MOUNT);
+	if (!busy) return;
+	if (umount2(BOOT_MOUNT, MNT_DETACH)) boot_theme_failed("detach", BOOT_MOUNT);
+	else fprintf(stderr, "boot theme: %s detached, let go of when its user is done\n", BOOT_MOUNT);
+}
+
+/* Whether BOOT_MOUNT is still a mount point (a let-go that failed before) */
+static bool boot_theme_still_mounted(void)
+{
+	static char text[16384];
+	FILE *f = fopen("/proc/mounts", "r");
+	size_t got;
+
+	if (!f) return false;
+	got = fread(text, 1, sizeof text - 1, f);
+	fclose(f);
+	text[got] = '\0';
+	return bootmount_find(text, NULL, BOOT_MOUNT, NULL, 0, NULL);
+}
 
 int plat_boot_theme(const char *text)
 {
 	char card[64] = "/dev/mmcblk0", dev[80], path[128], tmp[128], line[160];
 	FILE *f = fopen("/etc/default/datapart", "r");
 	size_t len = strlen(text);
-	int fd, ok;
+	int fd, ok, lock;
 
 	while (f && fgets(line, sizeof line, f)) {
 		if (strncmp(line, "CARD=", 5)) continue;
@@ -154,21 +200,40 @@ int plat_boot_theme(const char *text)
 	if (f) fclose(f);
 	len = strlen(card);
 	snprintf(dev, sizeof dev, "%s%s1", card, len && card[len - 1] >= '0' && card[len - 1] <= '9' ? "p" : "");
+	/* One writer of the partition at a time (src/bootlock.h), as
+	 * zyperos-update confirm takes it from its open to its close */
+	if ((lock = bootlock_take(BOOTLOCK_WAIT_MS)) < 0) {
+		boot_theme_failed("lock", BOOTLOCK_PATH);
+		return -1;
+	}
 	mkdir(BOOT_MOUNT, 0700);
-	if (mount(dev, BOOT_MOUNT, "vfat", MS_NOATIME | MS_NOSUID | MS_NODEV | MS_NOEXEC, "")) return -1;
+	if (boot_theme_still_mounted()) {
+		fprintf(stderr, "boot theme: %s still mounted from before: let go of first\n", BOOT_MOUNT);
+		boot_theme_let_go();
+	}
+	if (mount(dev, BOOT_MOUNT, "vfat", MS_NOATIME | MS_NOSUID | MS_NODEV | MS_NOEXEC, "")) {
+		boot_theme_failed("mount", dev);
+		bootlock_drop(lock);
+		return -1;
+	}
 	snprintf(path, sizeof path, "%s/theme.txt", BOOT_MOUNT);
 	snprintf(tmp, sizeof tmp, "%s/theme.new", BOOT_MOUNT);
 	len = strlen(text);
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	ok = fd >= 0 && write(fd, text, len) == (ssize_t)len && fsync(fd) == 0;
-	if (fd >= 0 && close(fd)) ok = 0;
-	ok = ok && rename(tmp, path) == 0;
+	/* O_CLOEXEC: a program another thread starts meanwhile never keeps it,
+	 * and the mount busy with it */
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	ok = fd >= 0 || boot_theme_failed("open", tmp);
+	ok = ok && (write(fd, text, len) == (ssize_t)len || boot_theme_failed("write", tmp));
+	ok = ok && (fsync(fd) == 0 || boot_theme_failed("fsync", tmp));
+	if (fd >= 0 && close(fd) && ok) ok = boot_theme_failed("close", tmp);
+	ok = ok && (rename(tmp, path) == 0 || boot_theme_failed("rename", path));
 	if (!ok) unlink(tmp);
 	/* The whole card's, after a big transfer as long as it takes (wdog.h) */
 	wdog_hold("the card's sync");
 	sync();
 	wdog_release();
-	umount(BOOT_MOUNT);
+	boot_theme_let_go();
+	bootlock_drop(lock);
 	return ok ? 1 : -1;
 }
 
@@ -465,6 +530,9 @@ void plat_present(void)
 
 void plat_draw_to_screen(void) { SDL_SetRenderTarget(ren, screen_tex); }
 
+/* Every frame is drawn in screen_tex and then shown from it */
+SDL_Texture *plat_shown(void) { return screen_tex; }
+
 /* The picture as plat_save_screen writes it, drawn in a texture of the
  * panel's size and read back from there: the panel itself is not touched,
  * so pages made only to be saved (Flash Drive's, which usbdrive shows
@@ -564,11 +632,20 @@ done:
 	return tex;
 }
 
+/* The thread that draws, the one plat_video_init ran on: the black frame
+ * before the light goes off (plat_backlight) is drawn from it alone, since
+ * the watchdog turns the light off from a thread of its own */
+static pthread_t video_thread;
+static bool      video_thread_known;
+
 bool plat_video_init(void)
 {
 	SDL_DisplayMode mode;
 	SDL_SysWMinfo info;
 	SDL_RendererInfo ri;
+
+	video_thread = pthread_self();
+	video_thread_known = true;
 
 	/* Linear, so the scale from 1024x768 to 640x480 is smooth rather than
 	 * dropping every third line. */
@@ -948,11 +1025,14 @@ void plat_input_wait(unsigned ms)
 	poll(p, n, (int)ms);
 }
 
+static void backlight_watch(void);
+
 void plat_input_poll(in_state *st)
 {
 	SDL_Event e;
 
 	wdog_feed();
+	backlight_watch();
 	memset(st->pressed, 0, sizeof st->pressed);
 	st->power_tap = false;
 	if (plat_terminating()) st->quit_requested = true;
@@ -1074,6 +1154,15 @@ static void backlight_level(int raw)
 {
 	pthread_mutex_lock(&backlight_mx);
 	px2bl_level(&backlight, raw);
+	pthread_mutex_unlock(&backlight_mx);
+}
+
+/* The light, while off: what its files read (px2bl_watch), from each look at
+ * the buttons */
+static void backlight_watch(void)
+{
+	pthread_mutex_lock(&backlight_mx);
+	px2bl_watch(&backlight, backlight_ms(), stderr);
 	pthread_mutex_unlock(&backlight_mx);
 }
 
@@ -1476,6 +1565,34 @@ void plat_settings_init(void)
 	plat_backlight(true, "start");
 }
 
+/*
+ * Black on the panel before the light goes off (plat_backlight, below).
+ * r00zxx's Pixel 2 kept MP4's lock screen up at its lowest light on
+ * 1.1.1-rc.4, with bl_power 4 and brightness 0 both written
+ * (pixel2_backlight.h says what is known), where mine goes black. The panel
+ * kept its last frame, the lock screen, and whatever still lit it showed it.
+ * A black frame first leaves a light that stays faintly on nothing to show:
+ * this panel is black where its pixels are. Only from the drawing thread
+ * with the display ours, and only as it goes dark. The screens that light it
+ * again draw their frame first (MP4's lock and the shelf's lock), or show
+ * black for the pass before their next frame (the charger's, File
+ * Transfer's). The level is untouched, so what the light comes back to is
+ * the player's, as before.
+ */
+static void show_black(void)
+{
+	SDL_Texture *target = SDL_GetRenderTarget(ren);
+	Uint8 r, g, b, a;
+
+	SDL_GetRenderDrawColor(ren, &r, &g, &b, &a);
+	SDL_SetRenderTarget(ren, NULL);
+	SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+	SDL_RenderClear(ren);
+	SDL_RenderPresent(ren);
+	SDL_SetRenderTarget(ren, target);
+	SDL_SetRenderDrawColor(ren, r, g, b, a);
+}
+
 /* Off and back on at the same level: bl_power, the backlight's own switch,
  * and the brightness at 0 with it, the level kept to come back to
  * (src/device/pixel2_backlight.h, which says why both). MP4's pocket lock,
@@ -1490,11 +1607,46 @@ void plat_settings_init(void)
  * the write, but not when, so they could not tell a light that never went
  * off from one a press lit again. The watchdog calls this from its own
  * thread, hence the lock (backlight_mx, above). */
+static long ram_switches(void);
+static void clocks_line(bool dark);
+static bool ram_for_sound;   /* the DDR held for the launcher's sound (plat_sound_clocks) */
+
 void plat_backlight(bool on, const char *why)
 {
+	bool lit;
+
+	pthread_mutex_lock(&backlight_mx);
+	lit = backlight.lit != 0;
+	pthread_mutex_unlock(&backlight_mx);
+	if (!on && lit && ren && video_shown && display_held && !display_lost &&
+	    video_thread_known && pthread_equal(pthread_self(), video_thread))
+		show_black();
 	pthread_mutex_lock(&backlight_mx);
 	px2bl_set(&backlight, on, why, backlight_ms(), stderr);
 	pthread_mutex_unlock(&backlight_mx);
+	if (on != lit) clocks_line(!on);
+}
+
+/* The clocks as the light goes off and comes on again, for a crackle on a
+ * USB DAC that comes back more often while MP4's lock is dark (r00zxx,
+ * 1.1.1-rc.7, after plat_sound_clocks held the DDR for the launcher's sound).
+ * Both locks follow that rule in the dark (aout_apply, mp4_screen_poll, each
+ * pass), so the DDR should not switch there; the one thing the dark changes
+ * is that nothing is drawn and MP4's bars stop, so the CPU, under plastron's
+ * ondemand (S01governor), falls to its lowest step. A dark spell's two lines
+ * say which moved: the DDR's switches, the CPU's clock and its switches. */
+#define CPUFREQ "/sys/devices/system/cpu/cpu0/cpufreq/"
+
+static void clocks_line(bool dark)
+{
+	char buf[32];
+	long cpu_switches = file_head(CPUFREQ "stats/total_trans", buf, sizeof buf) > 0
+	                    ? strtol(buf, NULL, 10) : -1;
+	int cpu = read_int(CPUFREQ "scaling_cur_freq");
+
+	fprintf(stderr, "clocks: %s, %ld DDR switches so far, the CPU at %d MHz, %ld CPU switches "
+	        "so far, the DDR %s for sound on a USB DAC\n", dark ? "dark" : "lit", ram_switches(),
+	        cpu > 0 ? cpu / 1000 : -1, cpu_switches, ram_for_sound ? "held" : "not held");
 }
 
 void plat_backlight_dim(bool dim)
@@ -1580,6 +1732,8 @@ bool plat_cable_link(char *addr, size_t n)
 	return true;
 }
 #endif
+
+const char *plat_cable_addr(void) { return CABLE_ADDR; }
 
 /* What is on the port, from the PHY's extcon (phy-rockchip-inno-usb2): its
  * charger detection marks a computer's port SDP or CDP and a wall charger
@@ -1679,6 +1833,8 @@ static bool netdev_missing(void)
 	return !has;
 }
 
+static bool cable_joining(void);
+
 static void cable_netdev_up(void)
 {
 	char buf[32];
@@ -1686,6 +1842,11 @@ static void cable_netdev_up(void)
 	int fd;
 	ssize_t got;
 
+	/* The Link Cable's joiner: the other one is 10.42.0.1 (plat_cable_join) */
+	if (cable_joining()) {
+		fprintf(stderr, "usb: usb0's address left off: the Link Cable joins over the cable\n");
+		return;
+	}
 	if ((fd = open("/sys/class/net/usb0/flags", O_RDONLY | O_CLOEXEC)) < 0) return;
 	got = read(fd, buf, sizeof buf - 1);
 	close(fd);
@@ -1724,11 +1885,57 @@ static void cable_netdev_up(void)
  * plat_cable_sense finds something missing, and udhcpd started again when it
  * died. A thread that takes each ask once; asks while it works are one more
  * turn, not one each. */
-enum { NET_UP = 1, NET_DHCPD = 2 };
+enum { NET_UP = 1, NET_DHCPD = 2, NET_DROP = 4 };
 static pthread_mutex_t net_mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  net_cv = PTHREAD_COND_INITIALIZER;
 static unsigned        net_asked;
 static bool            net_thread;
+static bool            net_joining;   /* plat_cable_join's, under net_mx */
+
+static bool cable_joining(void)
+{
+	bool j;
+
+	pthread_mutex_lock(&net_mx);
+	j = net_joining;
+	pthread_mutex_unlock(&net_mx);
+	return j;
+}
+
+/* usb0's 10.42.0.1 taken off, for the Link Cable's joiner (plat_cable_join):
+ * the gadget's netdev stays registered after any bind since the start, and
+ * its address with it, link down or not, so the kernel keeps 10.42.0.1 a
+ * local address and the joiner's hello to the other one's 10.42.0.1 would
+ * be delivered here */
+static void cable_addr_drop(void)
+{
+	struct ifreq ifr;
+	char have[INET_ADDRSTRLEN] = "";
+	int fd;
+
+	if (access("/sys/class/net/usb0", F_OK) != 0) {
+		fprintf(stderr, "usb: no usb0 here: no cable address in the Link Cable's way\n");
+		return;
+	}
+	if ((fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) >= 0) {
+		memset(&ifr, 0, sizeof ifr);
+		snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "usb0");
+		ifr.ifr_addr.sa_family = AF_INET;
+		if (ioctl(fd, SIOCGIFADDR, &ifr) == 0)
+			inet_ntop(AF_INET, &((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr, have, sizeof have);
+		close(fd);
+	}
+	if (strcmp(have, CABLE_ADDR)) {
+		fprintf(stderr, "usb: usb0 has %s: no cable address in the Link Cable's way\n", have[0] ? have : "no address");
+		return;
+	}
+	{
+		char *argv[] = { "/sbin/ip", "addr", "del", CABLE_ADDR "/30", "dev", "usb0", NULL };
+
+		fprintf(stderr, "usb: usb0's %s off while the Link Cable joins over the cable (%d)\n", CABLE_ADDR,
+		        spawn_capture(argv, NULL, 0, 3));
+	}
+}
 
 static void dhcpd_again(void)
 {
@@ -1751,6 +1958,7 @@ static void *net_run(void *arg)
 		what = net_asked;
 		net_asked = 0;
 		pthread_mutex_unlock(&net_mx);
+		if (what & NET_DROP) cable_addr_drop();
 		if (what & NET_UP) cable_netdev_up();
 		if (what & NET_DHCPD) dhcpd_again();
 		pthread_mutex_lock(&net_mx);
@@ -1771,6 +1979,7 @@ static void net_ask(unsigned what)
 	pthread_cond_signal(&net_cv);
 	pthread_mutex_unlock(&net_mx);
 	if (!net_thread) {                       /* no thread: here, as before */
+		if (what & NET_DROP) cable_addr_drop();
 		if (what & NET_UP) cable_netdev_up();
 		if (what & NET_DHCPD) dhcpd_again();
 	}
@@ -1942,12 +2151,12 @@ bool plat_usb_power_mode(bool automatic)
  * its driver, renamed PHONELINK_IF while still down (the kernel gave it
  * "usb0" when that was free, and USB File Transfer's gadget needs that
  * name), brought up, and a lease asked of the phone's DHCP server once, as
- * Wi-Fi's is (wifi.c): udhcpc stays and renews, its script sets the address
- * and a default route through the phone (whose internet the handheld then
- * has: the clock syncs, as on Wi-Fi). When the interface goes (the cable
- * out, tethering off), the client goes too. All that only with `act` (the
- * plug answered Phone); otherwise it is only looked at. A few small reads;
- * asked twice a second at most. */
+ * Wi-Fi's is (plastron's wifi-dhcp): udhcpc stays and renews, its script
+ * sets the address and a default route through the phone (whose internet the
+ * handheld then has: the clock syncs, as on Wi-Fi). When the interface goes
+ * (the cable out, tethering off), the client goes too. All that only with
+ * `act` (the plug answered Phone); otherwise it is only looked at. A few
+ * small reads; asked twice a second at most. */
 #define PHONE_DHCP_PID "/var/run/udhcpc." PHONELINK_IF ".pid"
 
 static pid_t phone_dhcp_running(void)
@@ -2055,6 +2264,21 @@ bool plat_phone_link(bool act, char *ifname, size_t in, char *ip, size_t n)
 	return true;
 }
 
+/* The Link Cable's joiner (usbpeer.h): usb0's 10.42.0.1 off, and kept off,
+ * while it joins; back after, where the gadget is bound (Developer Mode) */
+void plat_cable_join(bool on)
+{
+	pthread_mutex_lock(&net_mx);
+	net_joining = on;
+	pthread_mutex_unlock(&net_mx);
+	if (on) {
+		net_ask(NET_DROP);
+	} else if (plat_usb_link(-1)) {
+		fprintf(stderr, "usb: the Link Cable joins no more: usb0's address back\n");
+		net_ask(NET_UP);
+	}
+}
+
 /* The device on the port's bus is an iPhone (or an iPad): the bus's first
  * device, while the port is a host */
 bool plat_usb_iphone(void)
@@ -2144,6 +2368,8 @@ void plat_brightness_set(int level)
 #define RK_WIFI_PRESENT (access("/sys/class/net/wlan0", F_OK) == 0)
 #endif
 bool plat_has_wifi(void)      { return RK_WIFI_PRESENT; }
+/* The adapter's wlan0 stays as the supplicant goes: nothing to power */
+bool plat_wifi_radio(bool on) { return !on || plat_has_wifi(); }
 /* Bluetooth, the GPU's shaders, one speaker, brightness on FUNCTION with a
  * volume key (key_event), the side lights and Player 2: its profile's
  * (src/device/pixel2_profile.c). */
@@ -2244,15 +2470,23 @@ static void ram_settle(void)
 	pthread_mutex_unlock(&ram_mx);
 }
 
-void plat_ram_idle(bool idle)
+/* The two values, one string each: the writer tells a new wish from the last
+ * by its pointer */
+static const char RAM_SLOW[] = "328000000", RAM_FULL[] = "0";
+
+/* What the ceiling is made of: the screen still (plat_ram_idle) and the
+ * launcher's sound on a USB DAC (plat_sound_clocks, below) */
+static bool ram_still;
+
+static void ram_apply(void)
 {
 	char steady[512];
 	const char *v;
 	pthread_t t;
 
 	snprintf(steady, sizeof steady, "%s/steady-memory", P_USERDATA);
-	v = idle && access(steady, F_OK) != 0 &&
-	    access("/run/zyperos-steady-memory", F_OK) != 0 ? "328000000" : "0";
+	v = ram_still && !ram_for_sound && access(steady, F_OK) != 0 &&
+	    access("/run/zyperos-steady-memory", F_OK) != 0 ? RAM_SLOW : RAM_FULL;
 	pthread_mutex_lock(&ram_mx);
 	if (!ram_thread_up && pthread_create(&t, NULL, ram_writer, NULL) == 0) {
 		pthread_detach(t);
@@ -2266,6 +2500,63 @@ void plat_ram_idle(bool idle)
 	pthread_mutex_unlock(&ram_mx);
 	/* No thread: the write here, as before */
 	if (!ram_thread_up) write_file(DMC_MAX, v);
+}
+
+void plat_ram_idle(bool idle)
+{
+	ram_still = idle;
+	ram_apply();
+}
+
+/* The DDR's switches so far (devfreq's trans_stat, its last line), for the
+ * log; -1 when it does not say */
+static long ram_switches(void)
+{
+	char line[256];
+	long n = -1;
+	FILE *f = fopen("/sys/class/devfreq/dmc/trans_stat", "re");
+
+	if (!f) return -1;
+	while (fgets(line, sizeof line, f))
+		if (!strncmp(line, "Total transition", 16) && strchr(line, ':'))
+			n = strtol(strchr(line, ':') + 1, NULL, 10);
+	fclose(f);
+	return n;
+}
+
+/* MP4's music and the menu's on a USB DAC crackled where every game played
+ * clean through the same DAC, worse "when I do anything with the console"
+ * (Nindzusek on 1.1.0 with three DACs, faintly on headphones too; r00zxx on
+ * 1.1.1-rc.4, after MP4's own buffer went to 200 ms and its writer to a
+ * real-time priority, #509). What a game does that the shelf does not: it
+ * holds the DDR at one rate from its start to its end (Diatom's power
+ * profiles, diatom/port/pixel2.c). The shelf and the menus move it to 328
+ * MHz after 2 s with nothing pressed and back at the next press (above), and
+ * each switch stops the DDR for about 1.5 ms (2026-11-04) while BL31 changes
+ * its rate in the vertical blank, and the USB controller's DMA waits it out
+ * with everything else that reads memory: a DAC fed an isochronous packet
+ * every millisecond gets a gap, which no buffer on our side covers.
+ *
+ * So while the launcher's sound plays and a USB DAC is in, the DDR stays at
+ * its full rate, as in a game, and the shelf's ceiling comes back when the
+ * sound stops or the DAC goes. Only with a DAC: on the speaker and the jack,
+ * the codec's, testers heard it faintly if at all, and the menu's music plays
+ * by default, so holding it there would take the still shelf's saving (69 mW,
+ * 2026-11-04) from nearly everyone. Each change is a line, with the DDR's
+ * switches so far, so a log tells whether a crackle came with a switch. */
+void plat_sound_clocks(bool playing)
+{
+	/* Not on a DDR with no devfreq: the R36S's device tree leaves its DMC
+	 * off, and this file is its too */
+	bool hold = playing && plat_usb_audio_present() && access(DMC_MAX, F_OK) == 0;
+
+	if (hold == ram_for_sound) return;
+	ram_for_sound = hold;
+	fprintf(stderr, "memory: %s (%ld DDR switches so far)\n",
+	        hold ? "held at its full rate while sound plays on the USB DAC"
+	             : "free to slow again, no sound on a USB DAC",
+	        ram_switches());
+	ram_apply();
 }
 
 /* ---- the chip's temperature ---- */

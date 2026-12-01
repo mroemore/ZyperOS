@@ -43,6 +43,7 @@ FILES = (
     ("r36s/frames.bin", "dark", "r36s"),
     ("r36s/frames-light.bin", "light", "r36s"),
     ("frames-brick.bin", "dark", "brick"),
+    ("frames-brick-light.bin", "light", "brick"),
     ("smartpro/frames.bin", "dark", "smartpro"),
 )
 

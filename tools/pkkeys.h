@@ -63,7 +63,16 @@ typedef struct {
 	bool    held;
 } pk_step;
 
+/* The launcher's scale on every handheld (src/platform.h's PLAT_VOL_MAX
+ * and PLAT_BRIGHT_MAX): 21 volume positions, 12 backlight rungs */
+#define PK_VOL_MAX    20
+#define PK_BRIGHT_MAX 11
+
 #define PK_PASS_MAX 256          /* events one pkkeys_pass is handed at most */
+/* The keys that step a level: VOL+ and VOL- (the backlight under MENU), and
+ * the brightness keys of a handheld that has them of their own (the Brick's
+ * F1 and F2, IN_BRIGHTUP and IN_BRIGHTDN in its table), in that order */
+#define PK_KEYS 4
 #define PK_WAITING  64           /* events kept for the next pass at most */
 
 typedef struct {
@@ -85,7 +94,7 @@ typedef struct {
 		bool    down;
 		bool    bright;          /* went down under MENU: a brightness key until let go */
 		int64_t next_ms;         /* when it repeats next */
-	} key[2];                    /* VOL+, VOL- */
+	} key[PK_KEYS];              /* VOL+, VOL-, and BRIGHT+, BRIGHT- where the handheld has them */
 	pk_key waiting[PK_WAITING];  /* stamped after the last pass began */
 	int    nwaiting;
 } pkkeys;
@@ -100,8 +109,9 @@ void pkkeys_reset(pkkeys *k);
 void pkkeys_use(pkkeys *k, const dev_input *in);
 void pkkeys_menu_keys(pkkeys *k, in_button shot, in_button lock);
 
-/* Filter before buffering: only MENU, the volume keys and MENU's chords'
- * buttons, their presses and let-gos */
+/* Filter before buffering: only MENU, the volume keys, the brightness keys
+ * where the handheld has them and MENU's chords' buttons, their presses and
+ * let-gos */
 bool pkkeys_relevant(const pkkeys *k, uint16_t code, int32_t value);
 
 /* One complete, bounded pass over ALL open nonblocking devices. `cutoff_us`
@@ -155,8 +165,8 @@ bool pkkeys_up_held(const pkkeys *k, pk_kind kind);
 
 /* ---- the levels ------------------------------------------------------------
  *
- * ZyperOS's own, src/device/pixel2_levels.h's: 21 volume positions, 0 to
- * VOL_MAX, and 12 backlight rungs, 0 to BRIGHT_MAX, in the launcher's device
+ * ZyperOS's own, the launcher's on every handheld: 21 volume positions, 0 to
+ * PK_VOL_MAX, and 12 backlight rungs, 0 to PK_BRIGHT_MAX, in the launcher's device
  * database as src/db.c keeps them, the "settings" table's "volume" and
  * "brightness". */
 typedef struct {
@@ -173,8 +183,10 @@ void pk_menu_keys_load(sqlite3 *db, mk_table *out);
 void pk_db_set(sqlite3 *db, const char *key, int v);
 
 /* As the launcher starts: the saved levels, or for the backlight, the rung
- * nearest what the panel is at (the sysfs file at `backlight`), or the middle. */
-void pk_levels_load(sqlite3 *db, const char *backlight, pk_levels *l);
+ * of `ladder` (the handheld's, PK_BRIGHT_MAX + 1 of them, tools/pkdev.h)
+ * nearest what the panel is at (the sysfs file at `backlight`, NULL for a
+ * backlight with none), or the middle. */
+void pk_levels_load(sqlite3 *db, const char *backlight, const unsigned char *ladder, pk_levels *l);
 
 /* One step on the levels, saved when it moved the level; a volume never saved
  * starts from the middle. Writes the log line for it into `line`, as

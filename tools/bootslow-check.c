@@ -105,9 +105,10 @@ static const handheld HANDHELDS[] = {
 	{ "pixel2-dark", PKG "frames.bin", "px2", 1, 0, 0xff111310, 0xffc3c3ba, 0xff969998 },
 	{ "pixel2-light", PKG "frames-light.bin", "px2", 1, 1, 0xffe6e4da, 0xff3d403e, 0xff5a5d5a },
 	{ "brick", PKG "frames-brick.bin", "brick", 0, 0, 0xff111310, 0xffc3c3ba, 0xff969998 },
+	{ "brick-light", PKG "frames-brick-light.bin", "brick", 0, 1, 0xffe6e4da, 0xff3d403e, 0xff5a5d5a },
 	{ "smartpro", PKG "smartpro/frames.bin", "smartpro", 0, 0, 0xff111310, 0xffc3c3ba, 0xff969998 },
 };
-#define NHH 4
+#define NHH 5
 
 static int near(uint32_t a, uint32_t b, int tol)
 {
@@ -151,6 +152,228 @@ static int clear_of(const slow_run *r, const uint32_t *px, const char *what)
 	}
 	CHECK(!bad, "%s: %d letter pixels on the animation or off the screen", what, bad);
 	return bad;
+}
+
+static void ppm(const char *path, const slow_run *r, const uint32_t *px);
+static int rows_cover(const slow_run *r, const uint32_t *a, const uint32_t *b, int lo, int hi);
+
+/* The card's check's lines at their widest, where they go, and its bar with
+ * a pixel round it: all on the ground in frame `px` */
+static int check_clear_of(const slow_run *r, const uint32_t *px, const char *what)
+{
+	static const int WIDE[][3] = {   /* id, its numbers at their widest */
+		{ SLOW_CHK_S, 59, 0 }, { SLOW_CHK_MIN_S, 59, 59 }, { SLOW_CHK_H_MIN, 99, 59 },
+		{ SLOW_CHK_LEFT_S, 40, 0 }, { SLOW_CHK_LEFT_MIN, 999, 0 }, { SLOW_CHK_ALMOST, 0, 0 },
+		{ SLOW_CHK_LONG, 0, 0 },
+	};
+	int bad = 0, x0, y0, w, h;
+
+	for (unsigned k = 0; k < sizeof WIDE / sizeof WIDE[0]; k++) {
+		int v[2] = { WIDE[k][1], WIDE[k][2] };
+		int by = slow_px(&r->set, WIDE[k][0] <= SLOW_CHK_H_MIN ? SLOW_TOP_Y : SLOW_HELP_Y), x;
+		slow_comp c;
+
+		if (slow_compose(&r->set, WIDE[k][0], v, &c)) { bad++; continue; }
+		x = (int)r->W / 2 - (int)c.w / 2;
+		for (int p = 0; p < c.n; p++) {
+			const slow_seg *s = c.p[p].s;
+			int y = by - (int)c.p[p].ascent;
+
+			for (unsigned row = 0; row < c.p[p].h; row++)
+				for (unsigned i = 0; i < s->w; i++) {
+					int lx = x + (int)i, ly = y + (int)row;
+
+					if (!s->cov[(size_t)row * s->w + i]) continue;
+					if (lx < 0 || ly < 0 || lx >= (int)r->W || ly >= (int)r->H ||
+					    !near(r->turned ? px[(size_t)(r->W - 1 - lx) * r->stride + ly] : px[(size_t)ly * r->stride + lx],
+					          r->ground, 6))
+						bad++;
+				}
+			x += (int)s->w;
+		}
+	}
+	slow_bar_box(r, &x0, &y0, &w, &h);
+	for (int y = y0 - 1; y <= y0 + h; y++)
+		for (int x = x0 - 1; x <= x0 + w; x++)
+			if (x < 0 || y < 0 || x >= (int)r->W || y >= (int)r->H ||
+			    !near(r->turned ? px[(size_t)(r->W - 1 - x) * r->stride + y] : px[(size_t)y * r->stride + x], r->ground, 6))
+				bad++;
+	CHECK(!bad, "%s: %d pixels of the card's check's lines or bar on the animation or off the screen", what, bad);
+	return bad;
+}
+
+/* The card's check's numbers: what the scripts say and the kernel keeps,
+ * read; the time, the time left and the bar, at their moments */
+static void check_logic(void)
+{
+	slow_check c;
+	slow_check_out o;
+
+	/* The scripts' word, whole or not */
+	CHECK(slow_parse_ask("812 rchar 30367912345 0.91\n", &c) == 0 && c.on && c.pid == 812 && !c.cpu &&
+	      c.expected == 30367912345.0 && c.t0 == 0.91, "the ask, rchar");
+	CHECK(slow_parse_ask("90 cpu 313 1.5\n", &c) == 0 && c.cpu && c.expected == 313, "the ask, cpu");
+	CHECK(slow_parse_ask("812 rchar 0 0.91\n", &c) == 0 && c.expected == 0, "the ask with no total");
+	CHECK(slow_parse_ask("812 rchar 3036", &c) < 0, "a half-written ask taken");
+	CHECK(slow_parse_ask("812 bytes 10 0.9\n", &c) < 0, "an ask with another measure taken");
+	CHECK(slow_parse_ask("1 rchar 10 0.9\n", &c) < 0, "an ask for init taken");
+	/* The kernel's counts */
+	CHECK(slow_parse_rchar("rchar: 10681232318\nwchar: 0\nsyscr: 3\n") == 10681232318.0, "rchar");
+	CHECK(slow_parse_rchar("wchar: 1\nrchar: 77\n") == 77, "rchar not first");
+	CHECK(slow_parse_rchar("syscr: 3\n") < 0, "no rchar read as one");
+	CHECK(slow_parse_cpu("812 (fsck.exfat) R 1 812 0 0 -1 4194304 120 0 0 0 290 23 0 0 20 0 1 0 98 4000 100\n") == 313,
+	      "utime and stime");
+	CHECK(slow_parse_cpu("812 (a b) c) S 1 812 0 0 -1 0 0 0 0 0 7 8 0 0\n") == 15, "a name with brackets and spaces");
+	CHECK(slow_parse_cpu("812 (fsck.exfat) R 1 2\n") < 0, "a short stat read");
+
+	/* Its time: seconds, then minutes and seconds, then hours and minutes */
+	slow_check_start(&c, 812, 0, 1000, 1.0);
+	slow_check_view(&c, 8.4, &o);
+	CHECK(o.time_id == SLOW_CHK_S && o.time_v[0] == 7, "7 s: %d %d", o.time_id, o.time_v[0]);
+	slow_check_view(&c, 81.0, &o);
+	CHECK(o.time_id == SLOW_CHK_MIN_S && o.time_v[0] == 1 && o.time_v[1] == 20, "1 min 20 s");
+	slow_check_view(&c, 3662.0, &o);
+	CHECK(o.time_id == SLOW_CHK_H_MIN && o.time_v[0] == 1 && o.time_v[1] == 1, "1 h 1 min");
+	/* Nothing read yet: the bar empty, no estimate */
+	slow_check_view(&c, 6.0, &o);
+	CHECK(o.bar == SLOW_BAR_FILL && o.frac == 0 && o.note_id < 0 && o.left < 0, "nothing read yet");
+	/* Half of last time's in 100 s: 100 s left, about 2 min */
+	slow_check_seen(&c, 500, 101.0);
+	slow_check_view(&c, 101.0, &o);
+	CHECK(o.bar == SLOW_BAR_FILL && o.frac == 0.5 && o.note_id == SLOW_CHK_LEFT_MIN && o.note_v[0] == 2,
+	      "half way: %d %d", o.note_id, o.note_v[0]);
+	/* 70%: 30 s left, said in tens */
+	slow_check_seen(&c, 700, 101.0);
+	slow_check_view(&c, 101.0, &o);
+	CHECK(o.note_id == SLOW_CHK_LEFT_S && o.note_v[0] == 50, "70%%: %d %d", o.note_id, o.note_v[0]);
+	slow_check_seen(&c, 800, 101.0);
+	slow_check_view(&c, 101.0, &o);
+	CHECK(o.note_id == SLOW_CHK_LEFT_S && o.note_v[0] == 30, "80%%: 25 s as 30: %d %d", o.note_id, o.note_v[0]);
+	/* 90%: 11 s left, almost done */
+	slow_check_seen(&c, 900, 101.0);
+	slow_check_view(&c, 101.0, &o);
+	CHECK(o.note_id == SLOW_CHK_ALMOST, "90%%: %d", o.note_id);
+	/* Last time's total reached and still going: no estimate from then,
+	 * even if it seemed to come back under */
+	slow_check_seen(&c, 1000, 120.0);
+	slow_check_view(&c, 121.0, &o);
+	CHECK(o.bar == SLOW_BAR_SWEEP && o.note_id == SLOW_CHK_LONG && o.left < 0, "past last time's");
+	slow_check_seen(&c, 1200, 130.0);
+	slow_check_view(&c, 131.0, &o);
+	CHECK(o.bar == SLOW_BAR_SWEEP && c.over, "past it, still no estimate");
+	/* Nothing read for SLOW_STALL_S: the help; a process gone is no stall */
+	slow_check_view(&c, 130.0 + SLOW_STALL_S, &o);
+	CHECK(o.note_id == SLOW_STUCK && o.bar == SLOW_BAR_SWEEP, "still a minute: %d", o.note_id);
+	c.gone = 1;
+	slow_check_view(&c, 130.0 + SLOW_STALL_S, &o);
+	CHECK(o.note_id == SLOW_CHK_LONG, "gone taken for still: %d", o.note_id);
+	/* A first check: the time, the sweep and the note */
+	slow_check_start(&c, 812, 1, 0, 1.0);
+	slow_check_seen(&c, 40, 30.0);
+	slow_check_view(&c, 30.0, &o);
+	CHECK(o.bar == SLOW_BAR_SWEEP && o.note_id == SLOW_CHK_LONG && o.time_v[0] == 29, "a first check");
+	/* A template's pieces */
+	CHECK(slow_digits_for(SLOW_CHK_MIN_S) == SLOW_DIGITS_LABEL && slow_digits_for(SLOW_CHK_LEFT_MIN) == SLOW_DIGITS_META,
+	      "the digits' sizes");
+}
+
+/* The card's check drawn over `base`: the time, the time left and the bar
+ * arriving, ticking, sweeping, and gone again to the pixel, the rows said
+ * covering every change; and under the tester's view */
+static void check_screens(const char *name, const char *lang, slow_run *r, const uint32_t *base, size_t bytes,
+                          const char *shots)
+{
+	uint32_t *buf = malloc(bytes), *prev = malloc(bytes);
+	char kl[1][160] = { "[    0.903400] zyboot: stage=C3" }, path[256];
+	int lo, hi, c, v1[2] = { 1, 20 }, v2[2] = { 8, 59 };
+	slow_comp a, b;
+
+	if (!buf || !prev) { free(buf); free(prev); return; }
+	CHECK(slow_check_lines(&r->set), "%s %s: the check's lines are not all there", name, lang);
+	/* The digits are as wide as each other: a ticking time keeps its width */
+	CHECK(slow_compose(&r->set, SLOW_CHK_MIN_S, v1, &a) == 0 && slow_compose(&r->set, SLOW_CHK_MIN_S, v2, &b) == 0 &&
+	      a.w == b.w && a.n == b.n, "%s %s: 1 min 20 s and 8 min 59 s not as wide (%u, %u)", name, lang, a.w, b.w);
+	for (int d = 0; d < 10; d++)
+		CHECK(r->set.line[SLOW_DIGITS_META + d].w == r->set.line[SLOW_DIGITS_META].w &&
+		      r->set.line[SLOW_DIGITS_LABEL + d].w == r->set.line[SLOW_DIGITS_LABEL].w,
+		      "%s %s: digit %d not as wide as 0", name, lang, d);
+
+	/* A check with an estimate: 4,000 read of 10,000 last time */
+	memcpy(buf, base, bytes);
+	slow_check_start(&r->check, 812, 0, 10000, 1.0);
+	slow_check_seen(&r->check, 4000, 81.0);
+	r->keep = 0;
+	lo = hi = 0;
+	c = slow_frame(r, buf, 4.0, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(!c && !memcmp(buf, base, bytes), "%s %s: the check drawn at 4 s", name, lang);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 81.0, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(c && !memcmp(buf, base, bytes), "%s %s: the check whole on its first frame", name, lang);
+	memcpy(prev, buf, bytes);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 81.0 + SLOW_QUICK_S, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(c && memcmp(buf, prev, bytes) && rows_cover(r, prev, buf, lo, hi), "%s %s: the check coming in, or its rows",
+	      name, lang);
+	CHECK(r->id[0] == SLOW_CHK_MIN_S && r->val[0][0] == 1 && r->val[0][1] == 20 && r->id[2] == SLOW_CHK_LEFT_MIN &&
+	      r->val[2][0] == 2 && r->bar == SLOW_BAR_FILL, "%s %s: not 1 min 20 s, about 2 min left (%d %d:%d, %d %d)",
+	      name, lang, r->id[0], r->val[0][0], r->val[0][1], r->id[2], r->val[2][0]);
+	if (shots) {
+		snprintf(path, sizeof path, "%s/%s-%s-check.ppm", shots, name, lang);
+		ppm(path, r, buf);
+	}
+	/* The same moment again: nothing new; a second on: the time's rows */
+	memcpy(prev, buf, bytes);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 81.5, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(!c && !memcmp(prev, buf, bytes), "%s %s: the check drew again with nothing new", name, lang);
+	slow_check_seen(&r->check, 4100, 82.2);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 82.2, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(c && memcmp(prev, buf, bytes) && rows_cover(r, prev, buf, lo, hi), "%s %s: the next second, or its rows",
+	      name, lang);
+	/* The buffer keeps it (the Brick's held frame): only what changed drawn */
+	r->keep = 1;
+	slow_check_seen(&r->check, 4200, 83.3);
+	memcpy(prev, buf, bytes);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 83.3, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(c && rows_cover(r, prev, buf, lo, hi), "%s %s: kept, the next second's rows", name, lang);
+	/* Past last time's total: the bar sweeps, the note says why */
+	slow_check_seen(&r->check, 10001, 90.0);
+	for (int k = 0; k < 8; k++) {
+		double t = 90.0 + k * 0.1;
+
+		memcpy(prev, buf, bytes);
+		lo = hi = 0;
+		c = slow_frame(r, buf, t, "C3", 0, kl, 1, "", &lo, &hi);
+		CHECK(c && rows_cover(r, prev, buf, lo, hi), "%s %s: sweeping at %.1f s, its rows", name, lang, t);
+	}
+	CHECK(r->bar == SLOW_BAR_SWEEP && r->id[2] == SLOW_CHK_LONG, "%s %s: past last time's, not the sweep", name, lang);
+	if (shots) {
+		snprintf(path, sizeof path, "%s/%s-%s-check-sweep.ppm", shots, name, lang);
+		ppm(path, r, buf);
+	}
+	/* The tester's view over it, and back */
+	memcpy(prev, buf, bytes);
+	lo = hi = 0;
+	slow_frame(r, buf, 91.0, "C3", 1, kl, 1, "C3  91.0 s  5000 frames", &lo, &hi);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 91.2, "C3", 0, kl, 1, "", &lo, &hi);
+	CHECK(c && rows_cover(r, prev, buf, lo, hi), "%s %s: back from the tester's view, its rows", name, lang);
+	/* The check done: the next step, with the lines of a start that is
+	 * slow (92 s in), and then nothing, to the pixel */
+	r->keep = 0;
+	memcpy(prev, buf, bytes);
+	lo = hi = 0;
+	c = slow_frame(r, buf, 92.0, "C1", 0, kl, 1, "", &lo, &hi);
+	CHECK(c && r->bar == SLOW_BAR_NONE && r->id[0] == SLOW_TOP && r->id[2] == SLOW_STUCK &&
+	      rows_cover(r, prev, buf, lo, hi), "%s %s: the check's lines or bar stayed at C1, or its rows", name, lang);
+	lo = hi = 0;
+	slow_frame(r, buf, 93.0, "", 0, kl, 1, "", &lo, &hi);
+	CHECK(!memcmp(buf, base, bytes), "%s %s: the check left something behind", name, lang);
+	memset(&r->check, 0, sizeof r->check);
+	free(buf);
+	free(prev);
 }
 
 static void ppm(const char *path, const slow_run *r, const uint32_t *px)
@@ -209,6 +432,7 @@ int main(int argc, char **argv)
 	char line[160], word[4];
 
 	if (shots) mkdir(shots, 0755);
+	check_logic();
 
 	/* When: nothing before 5 s, the step from 5 s, all three from 20 s */
 	slow_view(4.99, 3, &top, &step, &help);
@@ -266,6 +490,10 @@ int main(int argc, char **argv)
 
 			snprintf(path, sizeof path, PKG "slow/%s/%s.bin", hh->dir, LANGS[li]);
 			slow_run_init(&r, W, H, fr.w, hh->turned, hh->ground, hh->soft, hh->dim);
+			if (hh->light) {
+				r.track = 0xffcfcdc2;
+				r.fill = 0xff476b00;
+			}
 			f = slurp(path, &n);
 			CHECK(f && slow_load(f, n, &r.set) == 0, "%s: %s does not read", hh->name, path);
 			free(f);
@@ -290,7 +518,7 @@ int main(int argc, char **argv)
 				if (li > 0 && k + 1 < fr.count) continue;   /* every frame once, in English */
 				if (k >= (fr.loop < fr.count ? fr.loop : fr.count - 1)) {
 					snprintf(what, sizeof what, "%s %s frame %u", hh->name, LANGS[li], k);
-					if (clear_of(&r, fr.px, what)) break;
+					if (clear_of(&r, fr.px, what) || check_clear_of(&r, fr.px, what)) break;
 				}
 			}
 			/* Drawn, changed, taken away, on the last frame */
@@ -393,6 +621,8 @@ int main(int argc, char **argv)
 						ppm(path, &r, buf);
 					}
 				}
+				/* The card's check over the last frame */
+				check_screens(hh->name, LANGS[li], &r, base, bytes, shots && (h != 1 || li == 0) ? shots : NULL);
 				free(base);
 				free(buf);
 				free(prev);
@@ -408,6 +638,6 @@ int main(int argc, char **argv)
 	if (fails) { printf("bootslow-check: %d failed\n", fails); return 1; }
 	printf("bootslow-check: %d handheld and language sets: nothing before 5 s, the step from 5 s, the first line and the"
 	       " help from 20 s, each arriving in quick, clear of every frame, taken away to the pixel, the tester's view, the copy's help over its"
-	       " line only, the beat\n", total);
+	       " line only, the beat; the card's check's time, time left and bar, filling or sweeping, clear of every frame and gone\n", total);
 	return 0;
 }

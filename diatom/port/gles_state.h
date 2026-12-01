@@ -46,6 +46,9 @@ typedef struct {
 	int           tex_w, tex_h;
 	EGLSyncKHR    fence;
 	unsigned      seq;          /* present_gpu's count, for the turn-taking */
+	/* A loading picture (diatom_port_loading): the whole surface, nothing
+	 * under it or over it */
+	bool          plain;
 } mailbox_frame;
 
 static mailbox_frame    g_frames[MAILBOX_FRAMES];

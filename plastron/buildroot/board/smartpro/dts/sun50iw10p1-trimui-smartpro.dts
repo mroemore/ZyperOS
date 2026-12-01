@@ -10,6 +10,9 @@
  * detection on the USB input, the CPU's trip points (70, 80, 110 C) and the
  * headphone detect case. Its buttons and sticks are two serial halves on
  * uart3 and uart4 (PD15, PD19), read from userspace (ZyperOS's sppad).
+ * Their 5 V is PD11 (gpio 107), which the start script drives high, as
+ * TrimUI's does: so the LED controller here, as in TrimUI's tree, has no
+ * led_power_gpio, which the Brick's gives it for its LEDs.
  * Written by plastron's scripts/make-smartpro-dts.py from the Brick's.
  *
  * What follows is the Brick's note on how its tree was made.

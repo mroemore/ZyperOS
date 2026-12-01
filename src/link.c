@@ -17,11 +17,36 @@
 /* The list is scanned again this often while it is looked at: a host
  * started after the Join page opened shows without a key */
 #define RESCAN_MS  3000
+/* The cable's host: its address comes on the gadget's usb0 a moment after
+ * the bind (the bind and the address are the platform's, in the
+ * background), and on a handheld whose gadget was never bound since its
+ * start there is no usb0 at all before it. So the beat's socket is tried
+ * again this often, for this long, before the cable is said to have failed. */
+#define CABLE_TRY_MS   250
+#define CABLE_ADDR_MS  10000
+/* The cable's joiner waits for the host for as long as its port gives power
+ * (the other player may still be on the way to Host, and a development
+ * image's Developer Mode gives the address before Host is chosen), and says
+ * in the log this often that it still waits */
+#define CABLE_SAY_MS   10000
 
 link_medium link_medium_of(bool adapter_in, bool cable_peer)
 {
 	if (adapter_in) return LINK_WIFI;
 	return cable_peer ? LINK_CABLE : LINK_NONE;
+}
+
+link_side link_cable_side(bool wants_power, bool host_now, bool fed_by_data)
+{
+	/* The port a host or wanting to be one gives the power, whatever else
+	 * it reads (once host, its own 5 V is what the power reading says) */
+	if (wants_power || host_now) return LINK_SIDE_GIVES;
+	return fed_by_data ? LINK_SIDE_TAKES : LINK_SIDE_NONE;
+}
+
+bool link_cable_choice_ok(link_side side, bool host)
+{
+	return host ? side == LINK_SIDE_TAKES : side == LINK_SIDE_GIVES;
 }
 
 bool link_offered(const char *cores, bool device)
@@ -96,25 +121,44 @@ void link_tail(const char *mac, char out[5])
 	snprintf(out, 5, "0000");
 }
 
-void link_ssid(const char *tail, char *out, unsigned n)
+void link_ssid(const char *name, char *out, unsigned n)
 {
-	snprintf(out, n, "%s%s", LINK_SSID_PREFIX, tail ? tail : "");
+	snprintf(out, n, "%s%s", LINK_SSID_PREFIX, name ? name : "");
 }
 
-void link_name(const char *tail, char *out, unsigned n)
+/* A model that can go in a network's name: 1 to LINK_MODEL_MAX bytes of
+ * printable ASCII, `len` of them (no tab, no line end) */
+static bool model_ok(const char *m, size_t len)
 {
-	snprintf(out, n, "%s %s", LINK_MODEL, tail ? tail : "");
+	size_t k;
+
+	if (!m || !len || len > LINK_MODEL_MAX) return false;
+	for (k = 0; k < len; k++)
+		if ((unsigned char)m[k] < 0x20 || (unsigned char)m[k] > 0x7e) return false;
+	return true;
+}
+
+void link_name(const char *model, const char *tail, char *out, unsigned n)
+{
+	if (!model_ok(model, model ? strlen(model) : 0)) model = "ZyperOS";
+	snprintf(out, n, "%s %s", model, tail ? tail : "");
 }
 
 bool link_name_of_ssid(const char *ssid, char *out, unsigned n)
 {
 	const size_t pre = strlen(LINK_SSID_PREFIX);
-	size_t k;
+	size_t len, k;
+	const char *name;
 
-	if (!ssid || strncmp(ssid, LINK_SSID_PREFIX, pre) || strlen(ssid) != pre + 4) return false;
-	for (k = pre; k < pre + 4; k++)
-		if (!isxdigit((unsigned char)ssid[k]) || islower((unsigned char)ssid[k])) return false;
-	link_name(ssid + pre, out, n);
+	if (!ssid || strncmp(ssid, LINK_SSID_PREFIX, pre)) return false;
+	name = ssid + pre;
+	len = strlen(name);
+	/* "<model> 7F2A": the tail's four capitals after a space */
+	if (len < 6 || name[len - 5] != ' ' || !model_ok(name, len - 5)) return false;
+	for (k = len - 4; k < len; k++)
+		if (!isxdigit((unsigned char)name[k]) || islower((unsigned char)name[k])) return false;
+	if (n <= len) return false;
+	snprintf(out, n, "%s", name);
 	return true;
 }
 
@@ -270,6 +314,7 @@ static struct {
 	const char *host_addr;   /* LINK_HOST_ADDR, or LINK_CABLE_ADDR on the cable */
 	int  sock;
 	unsigned t0, sent_at, heard_at, scan_at;
+	unsigned tried_at, said_at;  /* the cable: the socket's last try, the last "still" */
 } g = { .sock = -1, .host_addr = LINK_HOST_ADDR };
 
 /* The cable's host as the joiner meets it: LINK_CABLE_ADDR, but for desk
@@ -285,12 +330,24 @@ void link_use_cable_host(const char *addr)
 	         addr && link_ip_digits(addr, d) ? addr : LINK_CABLE_ADDR);
 }
 
+/* This handheld's model (link_use_model); none until it is said */
+static char g_model[LINK_MODEL_MAX + 1];
+
 void link_use(const link_ops *ops, const char *mac)
 {
 	if (ops) g_ops = ops;
 	link_tail(mac, g.tail);
-	link_name(g.tail, g.self, sizeof g.self);
-	link_ssid(g.tail, g.ssid, sizeof g.ssid);
+	link_name(g_model, g.tail, g.self, sizeof g.self);
+	link_ssid(g.self, g.ssid, sizeof g.ssid);
+}
+
+void link_use_model(const char *model)
+{
+	snprintf(g_model, sizeof g_model, "%s", model ? model : "");
+	if (g.tail[0]) {
+		link_name(g_model, g.tail, g.self, sizeof g.self);
+		link_ssid(g.self, g.ssid, sizeof g.ssid);
+	}
 }
 
 static unsigned now(void)
@@ -410,15 +467,17 @@ bool link_host_cable(const char *game)
 		fail(LINK_FAIL_CABLE, "the cable's network did not come up");
 		return false;
 	}
-	/* The beat on the cable's address alone: no code, the cable is closed */
+	/* The beat on the cable's address alone: no code, the cable is closed.
+	 * The address may not be on the gadget yet (CABLE_ADDR_MS): tried again
+	 * while it waits */
+	g.t0 = g.tried_at = now();
 	g.sock = g_ops->udp_open(LINK_CABLE_ADDR, LINK_BEAT_PORT);
-	if (g.sock < 0) {
-		fail(LINK_FAIL_CABLE, "no socket for the beat on the cable");
-		return false;
-	}
-	g.t0 = now();
 	g.st = LINK_HOST_WAITING;
-	fprintf(stderr, "link: hosting on the cable at %s\n", LINK_CABLE_ADDR);
+	if (g.sock < 0)
+		fprintf(stderr, "link: hosting on the cable, %s not on the gadget yet: the beat waits for it\n",
+		        LINK_CABLE_ADDR);
+	else
+		fprintf(stderr, "link: hosting on the cable at %s\n", LINK_CABLE_ADDR);
 	return true;
 }
 
@@ -436,7 +495,7 @@ bool link_join_cable(const char *game)
 		return false;
 	}
 	fprintf(stderr, "link: joining on the cable, this port the host\n");
-	g.t0 = now();
+	g.t0 = g.said_at = now();
 	g.st = LINK_JOIN_JOINING;
 	return true;
 }
@@ -594,6 +653,17 @@ void link_tick(unsigned now_ms)
 			fail(LINK_FAIL_NETWORK, "the hotspot went away");
 			break;
 		}
+		if (g.cable_host && g.sock < 0) {
+			if (t - g.tried_at < CABLE_TRY_MS) break;
+			g.tried_at = t;
+			g.sock = g_ops->udp_open(LINK_CABLE_ADDR, LINK_BEAT_PORT);
+			if (g.sock >= 0)
+				fprintf(stderr, "link: hosting on the cable at %s, %u ms after the gadget was asked\n",
+				        LINK_CABLE_ADDR, t - g.t0);
+			else if (t - g.t0 >= CABLE_ADDR_MS)
+				fail(LINK_FAIL_CABLE, "the cable's address never came on the gadget (usb0)");
+			break;
+		}
 		hear(t);
 		break;
 	case LINK_JOIN_LOOKING:
@@ -619,24 +689,46 @@ void link_tick(unsigned now_ms)
 			if (g.sock < 0) { fail(LINK_FAIL_NETWORK, "no socket for the beat"); break; }
 			if (g.cable_join) fprintf(stderr, "link: on the cable's network as %s\n", addr);
 			else fprintf(stderr, "link: on %s's network as %s\n", g.joining, addr);
-			g.t0 = t;
+			g.t0 = g.said_at = t;
 			g.st = LINK_JOIN_ASKING;
 			/* The first hello at once */
 			say(LINK_MSG_HELLO, g.host_addr, LINK_BEAT_PORT);
 			g.sent_at = t;
+		} else if (g.cable_join && r < 0) {
+			fail(LINK_FAIL_CABLE, "the port no longer gives power: no network can come on the cable");
+		} else if (g.cable_join) {
+			/* No limit: the other one may still be on its way to Host */
+			if (t - g.said_at >= CABLE_SAY_MS) {
+				fprintf(stderr, "link: no network on the cable after %u s: waiting for Host on the other one\n",
+				        (t - g.t0) / 1000);
+				g.said_at = t;
+			}
 		} else if (r < 0 || t - g.t0 >= JOIN_MS) {
-			if (g.cable_join) fail(LINK_FAIL_CABLE, "no network came on the cable");
-			else fail(LINK_FAIL_JOIN, "the host's network did not join");
+			fail(LINK_FAIL_JOIN, "the host's network did not join");
 		}
 		break;
 	case LINK_JOIN_ASKING:
+		/* The cable out ends it; the address alone is no answer yet */
+		if (g.cable_join && g_ops->cable_join_poll(addr, sizeof addr) < 0) {
+			fail(LINK_FAIL_CABLE, "the port no longer gives power: the cable is out");
+			break;
+		}
 		if (t - g.sent_at >= HELLO_MS) {
 			say(LINK_MSG_HELLO, g.host_addr, LINK_BEAT_PORT);
 			g.sent_at = t;
 		}
 		hear(t);
-		if (g.st == LINK_JOIN_ASKING && t - g.t0 >= ANSWER_MS)
+		if (g.st != LINK_JOIN_ASKING) break;
+		if (!g.cable_join && t - g.t0 >= ANSWER_MS) {
 			fail(LINK_FAIL_ANSWER, "the host did not answer");
+		} else if (g.cable_join && t - g.said_at >= CABLE_SAY_MS) {
+			/* On the cable the host's network can come before its Host (a
+			 * development image's Developer Mode binds the gadget as soon
+			 * as it is fed): hello until it answers */
+			fprintf(stderr, "link: %s has not answered for %u s (a hello every %u ms): waiting for Host on the other one\n",
+			        g.host_addr, (t - g.t0) / 1000, HELLO_MS);
+			g.said_at = t;
+		}
 		break;
 	case LINK_LINKED:
 		if (g.role == LINK_ROLE_SERVER && g.hot && g_ops->hotspot_poll() != HOTSPOT_UP) {

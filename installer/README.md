@@ -28,10 +28,12 @@ files and `latest.json`) are for the installer's own updates.
 
 The first time it opens:
 
-- **macOS:** unzip it and open the app. It isn't signed by Apple, so macOS
-  stops it the first time: open *System Settings > Privacy & Security*,
-  scroll down, and choose *Open Anyway*. Writing a card asks for your
-  password, and macOS may ask to let the installer use removable volumes.
+- **macOS:** unzip it and open the app. From 1.1.1 it is signed with a
+  Developer ID and notarized by Apple, so macOS opens it after one question.
+  Writing a card asks for your password, and macOS asks once to let the
+  installer use removable volumes. (An older one, ad-hoc signed, is stopped
+  the first time: open *System Settings > Privacy & Security*, scroll down,
+  and choose *Open Anyway*.)
 - **Windows:** the exe needs nothing installed. If Windows says it protected
   your PC, choose *More info* and *Run anyway*. It asks to run as
   administrator, which writing a card needs.
@@ -260,6 +262,47 @@ ever lost or leaked, make a new one
 installers already out there refuse the next release's files, so for that one
 update their chip opens the releases page, and from then on they use the new
 key.
+
+### Signing on macOS
+
+A release tag's macOS app is signed with the Developer ID of PARLUNO LTDA
+(team `59CR35D456`) and notarized by Apple (`.github/workflows/release.yml`).
+A pull request's or a branch's build, and one made here with
+`tools/release.sh`, is ad-hoc signed as before.
+
+Why it matters beyond Gatekeeper: macOS keeps the "access files on a
+removable volume" answer against the app's signature. An ad-hoc signature
+changes with every build, so each new installer asked again, and an answer
+kept for an older build made macOS ask over and over while a card was
+written. A Developer ID signature stays the same across versions, so the
+answer is kept.
+
+The files are on the Mac that makes releases, in
+`~/Documents/ZyperOS/signing/` (never in the repository): `devid.p12` (the
+certificate and its key), `p12-password.txt`, and `AuthKey_<id>.p8`, an App
+Store Connect API key with the Developer role, for the notary service. Keep a
+copy of them somewhere safe. They go into five secrets, which only a release
+tag's build reads:
+
+```bash
+S=~/Documents/ZyperOS/signing
+base64 -i $S/devid.p12 | tr -d '\n' | gh secret set APPLE_CERTIFICATE --repo tarikbc/ZyperOS
+gh secret set APPLE_CERTIFICATE_PASSWORD --repo tarikbc/ZyperOS < $S/p12-password.txt
+gh secret set APPLE_API_KEY_P8 --repo tarikbc/ZyperOS < $S/AuthKey_<id>.p8
+gh secret set APPLE_API_KEY_ID --repo tarikbc/ZyperOS --body <id>
+gh secret set APPLE_API_ISSUER --repo tarikbc/ZyperOS --body <issuer id>
+```
+
+The issuer id is on App Store Connect's *Users and Access > Integrations >
+App Store Connect API* page. A tag's build with any of them missing stops
+before it builds, and a tag's app that is not signed by that team, not
+accepted by Gatekeeper or not stapled stops before anything is uploaded.
+
+If the certificate or the API key ever leaks, revoke it (the certificate in
+*Certificates, Identifiers & Profiles*, the key on the API page), make a new
+one, and set the secrets again. The certificate expires on 2027-12-30: make
+a new one before then (a certificate signing request from a new key with
+`openssl req`, then *Developer ID Application* on the portal).
 
 ## Thanks
 

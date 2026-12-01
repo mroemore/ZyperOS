@@ -1,0 +1,15 @@
+# FLAVOR=brick (make brick): the TrimUI Brick's system, its own defconfig
+# with its own toolchain, and the ports' part (zyperos/ports.config).
+# scripts/flavor.sh says what each line is.
+DEVICE=brick
+NAME=TrimUI Brick
+# Allwinner's 4.9 kernel for the A133, built outside Buildroot (make
+# brick-kernel, scripts/build-brick-kernel.sh) before the image
+SOC=a133
+DEFCONFIG=brick_defconfig
+FRAGMENTS=zyperos/ports.config
+OUTPUT=/work/output-brick
+RELEASE=1
+# Its boot.scr boots the LZ4 kernel and its initramfs, rootswitch
+# (boot-slot.cmd); Image stays for U-Boot's own fallback
+SYSTEM_BOOT=Image.lz4 initramfs.cpio.gz

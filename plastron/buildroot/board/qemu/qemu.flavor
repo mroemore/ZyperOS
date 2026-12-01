@@ -1,0 +1,6 @@
+# FLAVOR=qemu (make qemu): ZyperOS on QEMU's virt machine, standing in for
+# the GKD Pixel 2 (ZyperOS's docs/qemu.md). No handheld's system, so no
+# DEVICE. scripts/flavor.sh says what each line is.
+DEFCONFIG=qemu_defconfig
+FRAGMENTS=zyperos/zyperos.config zyperos/ports.config qemu/zyperos-qemu.config
+OUTPUT=/work/output-qemu

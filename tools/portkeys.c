@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* portkeys: the GKD Pixel 2's volume keys while a port runs, and the bar that
+/* portkeys: the handheld's volume keys while a port runs, and the bar that
  * says what they did.
  *
  * ZyperOS and Diatom read the volume keys themselves, and launch.sh stops both
@@ -96,13 +96,37 @@
  * nothing. A press in the meantime shows its bar once the file has settled;
  * MENU and a screenshot wait for it, PK_SETTLE_MS at most.
  *
- * No exclusive grab: the port and gptokeyb still see every key. */
+ * No exclusive grab: the port and gptokeyb still see every key.
+ *
+ * ON EACH HANDHELD. What a key is comes from the handheld's profile (its
+ * table, src/device/<id>_input.h: MENU, the volume keys, the Brick's own
+ * brightness keys F1 and F2), with its thermal zones and its battery's
+ * empty voltage; how its codec, its backlight and its battery are driven is
+ * tools/pkdev_<backend>.c's (tools/pkdev.h). The bar, the in-game menu, the
+ * screenshot and the overlays are the DRM display's, the Pixel 2's (and
+ * QEMU's): on the Brick, whose display is a framebuffer that the port's
+ * PowerVR swap chain holds whole (Diatom's Brick port says why), there is no
+ * card to borrow, so each of them finds no display and says so in the log,
+ * and the keys, POWER, the battery run flat, the heat and Auto Off go on
+ * without them. */
 #include <dirent.h>
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
 #include <errno.h>
 #include <fcntl.h>
+/* The DMA buffer's sync, for a frame read off the DRM display (frame_open):
+ * the kernel's own header from 4.11 on, written out for an older one (the
+ * Brick's 4.9 has no DRM display to read, and builds this all the same) */
+#if __has_include(<linux/dma-buf.h>)
 #include <linux/dma-buf.h>
+#else
+#include <linux/types.h>
+struct dma_buf_sync { __u64 flags; };
+#define DMA_BUF_SYNC_READ      (1 << 0)
+#define DMA_BUF_SYNC_START     (0 << 2)
+#define DMA_BUF_SYNC_END       (1 << 2)
+#define DMA_BUF_IOCTL_SYNC     _IOW('b', 0, struct dma_buf_sync)
+#endif
 #include <linux/input.h>
 #include <linux/kcmp.h>
 #include <math.h>
@@ -123,7 +147,6 @@
 #include <unistd.h>
 
 #include "battempty.h"
-#include "device/pixel2_levels.h"
 #include "heat.h"
 #include "hud.h"
 #include "hudmenu.h"
@@ -136,7 +159,9 @@
 #include "p8fx.h"
 #include "hotkeys.h"
 #include "menukeys.h"
-#include "device/pixel2_input.h"
+#include "device/profile.h"
+#include "pkdev.h"
+#include "thermal.h"
 #include "pkhot.h"
 #include "pkkbd.h"
 #include "pkkeys.h"
@@ -188,31 +213,16 @@ _Static_assert(PK_KEY_VOLUMEUP == KEY_VOLUMEUP && PK_KEY_VOLUMEDOWN == KEY_VOLUM
 #define NLONGS(n)       (((n) + BITS_PER_LONG - 1) / BITS_PER_LONG)
 #define HAS(bits, b)    ((bits[(b) / BITS_PER_LONG] >> ((b) % BITS_PER_LONG)) & 1)
 
-/* The kernel's control structs, vendored as Diatom does (port/pixel2.c) */
-struct pk_ctl_elem_id {
-	unsigned int numid; int iface; unsigned int device, subdevice;
-	unsigned char name[44]; unsigned int index;
-};
-struct pk_aes_iec958 {
-	unsigned char status[24], subcode[147], pad, dig_subframe[4];
-};
-/* Every member kept, not only the one used: the ioctl number carries the
- * struct's size, and a union one member short is a different ioctl */
-struct pk_ctl_elem_value {
-	struct pk_ctl_elem_id id;
-	unsigned int indirect: 1;
-	union {
-		union { long value[128]; long *value_ptr; } integer;
-		union { long long value[64]; long long *value_ptr; } integer64;
-		union { unsigned int item[128]; unsigned int *item_ptr; } enumerated;
-		union { unsigned char data[512]; unsigned char *data_ptr; } bytes;
-		struct pk_aes_iec958 iec958;
-	} value;
-	unsigned char reserved[128];
-};
-#define PK_CTL_ELEM_WRITE  _IOWR('U', 0x13, struct pk_ctl_elem_value)
+/* The handheld this is built for (src/device/<id>_profile.c, mk/cross.mk's
+ * ZYPEROS_PROFILE): its table of codes, its thermal zones, its battery's
+ * empty voltage. How its hardware is driven is tools/pkdev_<backend>.c's. */
+extern const device_profile ZYPEROS_PROFILE;
+#define DEV ZYPEROS_PROFILE
+/* Its MENU, by its table (main): BTN_TRIGGER_HAPPY1 on the Pixel 2,
+ * BTN_MODE on the Brick; and its battery's empty voltage, in mV (its
+ * profile's batt_empty_mv). tools/portkeys-flow-check.c has its own. */
+static int menu_code = PK_BTN_MENU, batt_empty_mv;
 
-#define BACKLIGHT  "/sys/class/backlight/backlight/brightness"
 #define CARD       "/dev/dri/card0"
 #define PANEL_S    0.625f            /* the panel's pixels per launcher unit */
 
@@ -267,20 +277,6 @@ static long now_ms(void)
 
 /* ---- the levels ------------------------------------------------------------ */
 
-static void ctl_write(const char *name, long raw)
-{
-	struct pk_ctl_elem_value v;
-
-	if (mixer < 0) return;
-	memset(&v, 0, sizeof v);
-	v.id.iface = 2;                     /* SNDRV_CTL_ELEM_IFACE_MIXER */
-	snprintf((char *)v.id.name, sizeof v.id.name, "%s", name);
-	/* Both channels: one written alone reads as a balance problem */
-	v.value.integer.value[0] = raw;
-	v.value.integer.value[1] = raw;
-	ioctl(mixer, PK_CTL_ELEM_WRITE, &v);   /* no DAC, no USB control: fine */
-}
-
 static int jack_in(void)
 {
 	unsigned long sw[NLONGS(SW_MAX + 1)] = { 0 };
@@ -292,8 +288,7 @@ static int jack_in(void)
 static void apply_volume(void)
 {
 	if (L.vol < 0) return;
-	ctl_write(GAIN_CTL, px2_gain_raw(L.vol, jack_in()));
-	ctl_write(USB_CTL, px2_usb_raw(L.vol));
+	pkdev_volume(mixer, L.vol, jack_in() != 0);
 }
 
 /* A plug in or out, or a resync that read the jack's switch again: the other
@@ -316,11 +311,7 @@ static void plug_changed(void)
 
 static void apply_brightness(void)
 {
-	FILE *f = fopen(BACKLIGHT, "w");
-
-	if (!f) return;
-	fprintf(f, "%d\n", bright_ladder[L.bright]);
-	fclose(f);
+	pkdev_brightness(L.bright);
 }
 
 /* ---- the bar ----------------------------------------------------------------
@@ -911,38 +902,18 @@ static int n;
 static pkkeys K;
 
 /* The chip's temperature in mC, as the launcher reads it (plat_chip_temp):
- * /tmp/zyperos_fake_temp (C or mC) standing in, else the hotter of the
- * soc-thermal and gpu-thermal zones */
+ * /tmp/zyperos_fake_temp (C or mC) standing in, else the hottest of the
+ * zones the handheld's profile names (src/thermal.h), in whole degrees */
 static bool chip_temp(int *mc)
 {
-	static char zone[2][48];
-	static int nzones = -1;
-	int v = read_level("/tmp/zyperos_fake_temp"), best = -1, i;
+	int v = read_level("/tmp/zyperos_fake_temp");
 
 	if (v >= 0) {
 		*mc = v < 1000 ? v * 1000 : v;
 		return true;
 	}
-	if (nzones < 0) {
-		nzones = 0;
-		for (i = 0; i < 8 && nzones < 2; i++) {
-			char path[64], type[32] = "";
-			ssize_t r;
-			int fd;
-
-			snprintf(path, sizeof path, "/sys/class/thermal/thermal_zone%d/type", i);
-			if ((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0) continue;
-			r = read(fd, type, sizeof type - 1);
-			close(fd);
-			type[r > 0 ? r : 0] = '\0';
-			if (strncmp(type, "soc-thermal", 11) && strncmp(type, "gpu-thermal", 11)) continue;
-			snprintf(zone[nzones++], sizeof zone[0], "/sys/class/thermal/thermal_zone%d/temp", i);
-		}
-	}
-	for (i = 0; i < nzones; i++)
-		if ((v = read_level(zone[i])) > best) best = v;
-	if (best < 0) return false;
-	*mc = best;
+	if ((v = thermal_max_c(DEV.thermal_zones, NULL)) < 0) return false;
+	*mc = v * 1000;
 	return true;
 }
 
@@ -1578,7 +1549,7 @@ static time_t night_looked;
 
 static void port_gamma(void)
 {
-	int raw = bright_ladder[L.bright], n;
+	int raw = pkdev_ladder[L.bright], n;
 	panelgamma_color c;
 
 	if (!held()) {
@@ -1625,7 +1596,7 @@ static void night_tick(void)
 	panelgamma_color_read(PANELGAMMA_COLOR_FILE, &c);
 	c.night = w;
 	c.lift = pk_boost_lift(&BO);
-	n = panelgamma_apply_color(G.fd, bright_ladder[L.bright], &c);
+	n = panelgamma_apply_color(G.fd, pkdev_ladder[L.bright], &c);
 	fprintf(stderr, "portkeys: Night Mode %s%s\n", w ? "on" : "off",
 	        n < 0 ? ": could not set the display's gamma table" : "");
 	if (!borrowed) release(false);
@@ -1659,7 +1630,7 @@ static void lift_start(void)
 	panelgamma_color_read(PANELGAMMA_COLOR_FILE, &c);
 	c.night = night_on;
 	c.lift = pk_boost_lift(&BO);
-	n = panelgamma_apply_color(G.fd, bright_ladder[L.bright], &c);
+	n = panelgamma_apply_color(G.fd, pkdev_ladder[L.bright], &c);
 	fprintf(stderr, "portkeys: the brightness boost's lift %d%s\n", c.lift,
 	        n < 0 ? ": could not set the display's gamma table" : n ? ", loaded" : ", already on");
 	release(false);
@@ -1741,16 +1712,16 @@ static void press(const pk_step *s)
 	if (line[0]) fputs(line, stderr);
 	if (!vol) {
 		if (moved || !s->held) apply_brightness();
-		bar_show(OSDBAR_BRIGHT, L.bright, BRIGHT_MAX);
+		bar_show(OSDBAR_BRIGHT, L.bright, PK_BRIGHT_MAX);
 		if (moved || !s->held || (did & BOOST_GAIN)) port_gamma();
 	} else {
 		if (moved || !s->held) apply_volume();
-		bar_show(OSDBAR_VOLUME, L.vol, VOL_MAX);
+		bar_show(OSDBAR_VOLUME, L.vol, PK_VOL_MAX);
 	}
 	/* And on the side lights, as the launcher does (src/sidelights.h) */
 	if ((vol ? L.vol : L.bright) >= 0) {
 		side_lights_level_line(line, sizeof line, vol, vol ? L.vol : L.bright,
-		                       vol ? VOL_MAX : BRIGHT_MAX);
+		                       vol ? PK_VOL_MAX : PK_BRIGHT_MAX);
 		side_lights_say_to(SIDE_LIGHTS_FIFO, line);
 	}
 	boost_buzz(did);
@@ -1774,11 +1745,11 @@ static void boost_clock(const pkkeys *k)
 		if (!(did & BOOST_GAIN)) continue;
 		if (kind == PK_BRIGHT) {
 			fprintf(stderr, "portkeys: brightness boost 0 -> %d (MENU+VOL+ held)\n", pk_boost_lift(&BO));
-			bar_show(OSDBAR_BRIGHT, L.bright, BRIGHT_MAX);
+			bar_show(OSDBAR_BRIGHT, L.bright, PK_BRIGHT_MAX);
 			port_gamma();
 		} else {
 			fprintf(stderr, "portkeys: volume boost +0 -> +%d dB (VOL+ held)\n", pk_boost_gain(&BO));
-			bar_show(OSDBAR_VOLUME, L.vol, VOL_MAX);
+			bar_show(OSDBAR_VOLUME, L.vol, PK_VOL_MAX);
 		}
 		boost_buzz(did);
 	}
@@ -1807,38 +1778,14 @@ static int read_level(const char *path)
 
 static bool batt_level(int *pct, bool *charging)
 {
-	char st[16];
-	int v = read_level("/tmp/zyperos_fake_batt"), fd;
-	ssize_t r;
-
-	*charging = false;
-	if (v >= 0) {
-		*pct = v;
-		return true;
-	}
-	if ((*pct = read_level("/sys/class/power_supply/battery/capacity")) < 0) return false;
-	v = read_level("/sys/class/power_supply/rk817-charger/online");
-	if (v == 0 || v == 1) {
-		*charging = v == 1;
-		return true;
-	}
-	if ((fd = open("/sys/class/power_supply/battery/status", O_RDONLY | O_CLOEXEC)) >= 0) {
-		r = read(fd, st, sizeof st - 1);
-		close(fd);
-		if (r > 0) {
-			st[r] = '\0';
-			*charging = !strncmp(st, "Charging", 8) || !strncmp(st, "Full", 4);
-		}
-	}
-	return true;
+	return pkdev_battery(pct, charging);
 }
 
 static bool batt_now(int *pct, bool *charging, int *mv)
 {
 	bool ok = batt_level(pct, charging);
-	int uv = ok && !*charging ? read_level("/sys/class/power_supply/battery/voltage_avg") : -1;
 
-	*mv = uv > 0 ? uv / 1000 : 0;
+	*mv = ok && !*charging ? pkdev_battery_mv() : 0;
 	return ok;
 }
 
@@ -2311,7 +2258,7 @@ static int menu_waiting(void)
 		port_input_flush(pg);
 		kill(-pg, SIGCONT);
 	}
-	pk_levels_load(db, BACKLIGHT, &L);
+	pk_levels_load(db, pkdev_backlight_file, pkdev_ladder, &L);
 	pk_boost_load(db, &L, &BO);
 	fprintf(stderr, "portkeys: the menu was up %ld ms while the port started: %s\n", now_ms() - t0,
 	        how == PORT_MENU_QUIT ? "Quit" : how == PORT_MENU_POWER ? "POWER" :
@@ -2435,7 +2382,7 @@ static int menu_show_as(const char *extra)
 	/* The launcher's volume and brightness keys, saved where these are, and
 	 * the boosts it kept beside them, its gain written again (pkkeys.h);
 	 * and On-Screen Stats, as the menu left it */
-	pk_levels_load(db, BACKLIGHT, &L);
+	pk_levels_load(db, pkdev_backlight_file, pkdev_ladder, &L);
 	pk_boost_load(db, &L, &BO);
 	over_load();
 	/* And the hotkeys, which the menu's Controls may have changed, with
@@ -2706,14 +2653,13 @@ static void shot_take(void)
  * MENU held and one more button, as on every screen and in a game: MENU+L1
  * the screenshot (shot_take), MENU+L2 the lock, until the player gives them
  * others (MENU > System > Hotkeys, the launcher's database). pkkeys judges
- * them by the handheld's own table (src/device/pixel2_input.h), so MENU
+ * them by the handheld's own table (its profile's, src/device/<id>_input.h), so MENU
  * then opens nothing as it is let go, and MENU alone still opens the menu.
  *
  * The lock: every input device held (EVIOCGRAB, so the port sees no key),
  * "Locked" and how to open it held over the port (PORT_LOCK_LIGHT), and
  * SELECT and START held together for Hold to Unlock's time give it all back.
  * POWER still turns the handheld off. */
-static const dev_input PX2_IN = PIXEL2_INPUT;
 static unsigned mk_hold_ms = MK_HOLD_DEFAULT;
 
 /* The chords' keys and Hold to Unlock, as the launcher keeps them */
@@ -2722,7 +2668,7 @@ static void mk_keys_load(void)
 	mk_table t;
 
 	pk_menu_keys_load(db, &t);
-	pkkeys_use(&K, &PX2_IN);
+	pkkeys_use(&K, &DEV.input);
 	pkkeys_menu_keys(&K, hk_button(t.key[MK_SHOT]), hk_button(t.key[MK_LOCK]));
 	mk_hold_ms = t.hold_ms;
 	fprintf(stderr, "portkeys: MENU's chords: +%s the screenshot, +%s the lock, %u ms to unlock\n",
@@ -2773,7 +2719,7 @@ static void lock_end(void)
 /* A key while locked: SELECT and START, by the table, toward the unlock */
 static void lock_key(uint16_t code, int32_t value)
 {
-	const in_button b = dev_button_of_code(&PX2_IN, code);
+	const in_button b = dev_button_of_code(&DEV.input, code);
 
 	if (value == 2) return;
 	if (b == IN_SELECT) LK.sel = value != 0;
@@ -2873,7 +2819,7 @@ static int hot_do(unsigned acts)
  * the hotkeys go, and as this ends. The kernel lets go of a grab and takes a
  * uinput pad away with the process, so a crash leaves PICO-8 the joypad as
  * before (it has it open all along, merged with this one into its player 1:
- * merge_joysticks 2, sd/pixel2/PICO-8.sh). While it holds the joypad,
+ * merge_joysticks 2, sd/zyperos/PICO-8.sh). While it holds the joypad,
  * zyhome, which reads it, hears nothing, so MENU+START held is this
  * process's then: zyhome's way out for a port (CTL_HOME_FLAG, USR2). An
  * injected press (px2-input) still comes here: a write to the joypad's node
@@ -2997,14 +2943,14 @@ static void pad_home(void)
 static void vpad_event(uint16_t code, int32_t value, int64_t ms)
 {
 	if (!vpad_held || value == 2) return;
-	if (value == 1 && ms <= vpad_grab_ms && code != PK_BTN_MENU && pkhot_bit(code)) {
+	if (value == 1 && ms <= vpad_grab_ms && code != menu_code && pkhot_bit(code)) {
 		fprintf(stderr, "portkeys: a press as the joypad was taken; let go of it again\n");
 		vpad_let_go();
 		return;
 	}
 	vpad_forward();
-	if (code == PK_BTN_MENU || code == PKHOT_BTN_START)
-		zychord_key(&ZC, code == PK_BTN_MENU, value != 0, now_ms());
+	if (code == menu_code || code == PKHOT_BTN_START)
+		zychord_key(&ZC, code == menu_code, value != 0, now_ms());
 }
 
 /* After a resync of the joypad (resync_devices): the pad PICO-8 reads as
@@ -3138,7 +3084,7 @@ static void end_port(void)
 /* The battery run flat over a port, by the launcher's rule (battery_empty,
  * src/zyperdraw.c, and src/battempty.h): off the charger, BATT_EMPTY_PCT or
  * under on two readings in a row 5 s apart, or the voltage under the Pixel
- * 2's empty voltage (PX2_BATT_EMPTY_MV, src/device/pixel2_levels.h) on three
+ * 2's empty voltage (its profile's batt_empty_mv, batt_empty_mv here) on three
  * whatever the level says, so one stray reading never powers off. It ends
  * the port and powers off as POWER does, while the card can still be let go
  * of, where the PMIC's own cut would leave it mounted. Auto Off runs over
@@ -3156,7 +3102,7 @@ static batt_verdict batt_flat(bool ok, int pct, bool charging, int mv)
 {
 	batt_verdict was = batt_said;
 
-	batt_said = batt_empty_note(&batt_run, ok, pct, charging, mv, PX2_BATT_EMPTY_MV);
+	batt_said = batt_empty_note(&batt_run, ok, pct, charging, mv, batt_empty_mv);
 	return was == BATT_FINE ? batt_said : BATT_FINE;
 }
 
@@ -3335,7 +3281,8 @@ static void key_seen(int i, const struct input_event *e)
 {
 	idle_input = true;
 	if (!has_menu[i]) return;
-	hot_pending |= pkhot_key(&HOT, e->code, e->value,
+	/* MENU by pkhot's own code for it, whatever the handheld's is */
+	hot_pending |= pkhot_key(&HOT, e->code == menu_code ? PK_BTN_MENU : e->code, e->value,
 	                         (uint64_t)((int64_t)e->input_event_sec * 1000 + e->input_event_usec / 1000));
 	/* ...and, while portkeys holds the joypad, to the pad PICO-8 reads at
 	 * once (vpad_event); START under MENU there is MENU+START's, so MENU let
@@ -3358,13 +3305,15 @@ static uint32_t pad_held(const unsigned long *down)
 	static const uint16_t codes[] = {
 		PKHOT_BTN_SOUTH, PKHOT_BTN_EAST, PKHOT_BTN_NORTH, PKHOT_BTN_WEST, PKHOT_BTN_TL, PKHOT_BTN_TR,
 		PKHOT_BTN_TL2, PKHOT_BTN_TR2, PKHOT_BTN_SELECT, PKHOT_BTN_START, PKHOT_BTN_UP,
-		PKHOT_BTN_UP + 1, PKHOT_BTN_UP + 2, PKHOT_BTN_UP + 3, PK_BTN_MENU,
+		PKHOT_BTN_UP + 1, PKHOT_BTN_UP + 2, PKHOT_BTN_UP + 3,
 	};
 	uint32_t held = 0;
 	size_t k;
 
 	for (k = 0; k < sizeof codes / sizeof codes[0]; k++)
 		if (HAS(down, codes[k])) held |= pkhot_bit(codes[k]);
+	/* MENU as pkhot counts it, whatever its code is here */
+	if (menu_code >= 0 && HAS(down, menu_code)) held |= pkhot_bit(PK_BTN_MENU);
 	return held;
 }
 
@@ -3449,7 +3398,7 @@ static void resync_devices(bool *plugged)
 				continue;
 			}
 			if (has_menu[i]) {
-				pkkeys_menu_state(&K, K.menu_held || HAS(down, BTN_TRIGGER_HAPPY1));
+				pkkeys_menu_state(&K, K.menu_held || (menu_code >= 0 && HAS(down, menu_code)));
 				/* and SELECT's rule from what is down now (pkhot_resync) */
 				pkhot_resync(&HOT, pad_held(down));
 				vpad_resync();
@@ -3465,6 +3414,12 @@ int main(int argc, char **argv)
 	int i, clk_err = 0;
 	DIR *d = opendir("/dev/input");
 	struct dirent *e;
+	/* The handheld's MENU and brightness key, by its table, and its
+	 * battery's empty voltage, by its profile */
+	const int bright_code = dev_code_of(&DEV.input, IN_BRIGHTUP);
+
+	menu_code = dev_code_of(&DEV.input, IN_MENU);
+	batt_empty_mv = DEV.batt_empty_mv;
 
 	/* --follow PID first, from launch.sh for a program MP4 plays on over
 	 * (follow_hold) */
@@ -3508,7 +3463,7 @@ int main(int argc, char **argv)
 	/* As the launcher starts: the saved levels, or for the backlight the
 	 * rung nearest what the panel is at. A volume never saved stays
 	 * untouched until the first press, which starts from the middle. */
-	pk_levels_load(db, BACKLIGHT, &L);
+	pk_levels_load(db, pkdev_backlight_file, pkdev_ladder, &L);
 	/* And the boosts past the top kept beside them (pkkeys.h): the volume's
 	 * gain written to the file the port's plugin reads, so the port starts
 	 * with it; the backlight's lift below, with Night Mode's warmth */
@@ -3567,10 +3522,12 @@ int main(int argc, char **argv)
 	shot_notice_load();
 	lock_notice_load();
 
-	/* Every event device with a volume key or MENU (BTN_TRIGGER_HAPPY1, on
-	 * the joypad), and the headphone switch: found by what they report
-	 * rather than by number, which follows probe order. The order found in
-	 * no longer matters: the events are handled in the order of their times. */
+	/* Every event device with a volume key, MENU or a brightness key (by
+	 * the handheld's table: MENU is BTN_TRIGGER_HAPPY1 on the Pixel 2's
+	 * joypad, BTN_MODE on the Brick's pad, which has its F1 and F2 too), and
+	 * the headphone switch: found by what they report rather than by number,
+	 * which follows probe order. The order found in no longer matters: the
+	 * events are handled in the order of their times. */
 	while (d && (e = readdir(d)) && n < 7) {
 		char path[300];
 		unsigned long keys[NLONGS(KEY_MAX)] = { 0 }, sw[NLONGS(SW_MAX + 1)] = { 0 };
@@ -3597,10 +3554,11 @@ int main(int argc, char **argv)
 		/* The power key, on a file of its own (power_read) */
 		if (powfd < 0 && HAS(keys, KEY_POWER))
 			powfd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (HAS(keys, KEY_VOLUMEUP) || HAS(keys, BTN_TRIGGER_HAPPY1) ||
+		if (HAS(keys, KEY_VOLUMEUP) || (menu_code >= 0 && HAS(keys, menu_code)) ||
+		    (bright_code >= 0 && HAS(keys, bright_code)) ||
 		    (jack < 0 && HAS(sw, SW_HEADPHONE_INSERT))) {
 			if (jack < 0 && HAS(sw, SW_HEADPHONE_INSERT)) jack = fd;
-			has_menu[n] = HAS(keys, BTN_TRIGGER_HAPPY1);
+			has_menu[n] = menu_code >= 0 && HAS(keys, menu_code);
 			has_vol[n] = HAS(keys, KEY_VOLUMEUP) || HAS(keys, KEY_VOLUMEDOWN);
 			fds[n].fd = fd;
 			fds[n++].events = POLLIN;
@@ -3678,7 +3636,7 @@ int main(int argc, char **argv)
 				v = batt_flat(ok, pct, charging, mv);
 				if (v == BATT_EMPTY_VOLTAGE)
 					fprintf(stderr, "portkeys: battery %d mV, under %d mV on %d readings in a row, at %d%%; empty, the port ends\n",
-					        mv, PX2_BATT_EMPTY_MV, BATT_EMPTY_MV_READINGS, pct);
+					        mv, batt_empty_mv, BATT_EMPTY_MV_READINGS, pct);
 				else if (v == BATT_EMPTY_LEVEL)
 					fprintf(stderr, "portkeys: battery %d%%, empty; the port ends\n", pct);
 				if (v != BATT_FINE) end_port();

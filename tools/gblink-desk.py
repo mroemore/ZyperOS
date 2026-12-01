@@ -21,7 +21,7 @@ side, and the counts read off its screen (and the stand-in's). In SDL's dummy
 window unless --window. The shots and the log stay in --keep (default a
 folder named in the output).
 """
-import argparse, importlib.machinery, importlib.util, os, select, shutil, signal, socket, struct
+import argparse, importlib.machinery, importlib.util, json, os, select, shutil, signal, socket, struct
 import subprocess, sys, tempfile, time, zlib
 from pathlib import Path
 
@@ -34,9 +34,15 @@ gd = importlib.util.module_from_spec(_sp)
 _sp.loader.exec_module(gd)
 gbrom = gd.gbrom
 
-STANDIN_HOST, STANDIN_PORT = "127.0.0.1", 56398
-# MENU's Game tab: Continue, Save, Load, Quick Slot, then Link Cable
+STANDIN_HOST = "127.0.0.1"
+# MENU's Game tab: its first row, and the row the walk goes down to
+FIRST_ROW, LINK_ROW = "Continue", "Link Cable"
+# ...four rows down (Continue, Save, Load, Quick Slot): tools/link-core-check.py
+# counts them
 ROW_DOWNS = 4
+# How long a wait for an event may take before it is called missing: far
+# beyond the slowest runner's answer, reached only when it never comes
+CEILING = 30
 
 
 def png_pixels(path):
@@ -100,14 +106,20 @@ def desk_screen(path):
 
 class StandIn:
     """A host as src/link.c's: its Diatom the server once a hello comes,
-    welcome and beats to the hello's address at STANDIN_PORT"""
+    welcome and beats back to the hello's address and port. Its ports are
+    free ones of this run's, not the handheld's 56399 and 56400: two runs at
+    once (two worktrees' gates) each meet their own host. The beat socket
+    is bound to port 0 and says the one it got (`beat_port`); the core's
+    port is one found free (`game_port`), as Gambatte's server says none"""
     def __init__(self, tmp, core, rom):
         self.d = gd.Diatom("standin", str(ROOT / "diatom/build/gblink/diatom"), str(tmp))
         self.d.wait("READY", 5)
         assert self.d.run(core, rom), "the stand-in's Diatom did not run the game"
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.s.bind((STANDIN_HOST, 56399))
+        self.s.bind((STANDIN_HOST, 0))
+        self.beat_port = self.s.getsockname()[1]
+        self.game_port = gd.free_port()
         self.peer, self.sent, self.heard, self.hello_from = None, 0.0, 0.0, None
 
     def tick(self):
@@ -117,20 +129,20 @@ class StandIn:
             kind, who = gd.wire_read(b)
             if kind == "hello" and not self.peer:
                 self.hello_from = (who, frm)
-                if not self.d.link("server", STANDIN_HOST):
+                if not self.d.link("server", STANDIN_HOST, self.game_port):
                     print("standin: its Diatom refused the server's options")
-                self.peer = frm[0]
-                self.s.sendto(gd.wire("welcome", "Pixel 2 5TND", "test"), (self.peer, STANDIN_PORT))
-            elif self.peer and frm[0] == self.peer:
+                self.peer = frm
+                self.s.sendto(gd.wire("welcome", "Pixel 2 5TND", "test"), self.peer)
+            elif self.peer and frm == self.peer:
                 self.heard = time.time()
             r, _, _ = select.select([self.s], [], [], 0)
         if self.peer and time.time() - self.sent > 0.5:
-            self.s.sendto(gd.wire("beat", "Pixel 2 5TND", "test"), (self.peer, STANDIN_PORT))
+            self.s.sendto(gd.wire("beat", "Pixel 2 5TND", "test"), self.peer)
             self.sent = time.time()
 
     def end(self):
         if self.peer:
-            for _ in range(2): self.s.sendto(gd.wire("bye", "Pixel 2 5TND", ""), (self.peer, STANDIN_PORT))
+            for _ in range(2): self.s.sendto(gd.wire("bye", "Pixel 2 5TND", ""), self.peer)
         self.d.end()
 
 
@@ -166,14 +178,15 @@ def ensure_built(build=True):
     if build and subprocess.run(["make", "-C", str(ROOT / "diatom"), "--no-print-directory",
                                  "BUILD=build/gblink", "all"], stdout=subprocess.DEVNULL).returncode:
         sys.exit("Diatom did not build")
-    core = None
-    for ext in ("dylib", "so"):
-        p = ROOT / f"build-native/gblink/gambatte_libretro.{ext}"
-        if p.exists(): core = p
+    if os.environ.get("GBLINK_CORE"):
+        return Path(os.environ["GBLINK_CORE"])
+    # build-native/gblink's, or the one in this user's cache, built if need be
+    path = ["sh", str(ROOT / "tools/gblink-core.sh"), "--path"]
+    core = subprocess.run(path, stdout=subprocess.PIPE, text=True).stdout.strip()
     if not core:
-        subprocess.run(["sh", str(ROOT / "tools/gblink-core.sh")], check=True)
-        core = next((ROOT / "build-native/gblink").glob("gambatte_libretro.*"))
-    return core
+        subprocess.run(path[:2], check=True)
+        core = subprocess.run(path, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+    return Path(core)
 
 
 def main():
@@ -201,9 +214,13 @@ def main():
     env.update(ZYPEROS_DESK_FORCE="1", ZYPEROS_DESK_LINK_CABLE="1")
     if not a.window:
         env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
-    if a.mode == "standin":
-        env.update(ZYPEROS_DESK_LINK_HOST=STANDIN_HOST, ZYPEROS_DESK_LINK_PORT=str(STANDIN_PORT))
     standin = StandIn(tmp, str(core), str(rom)) if a.mode == "standin" else None
+    if standin:
+        # The joiner's beat socket on any free port (0): the stand-in answers
+        # the port its hello came from
+        env.update(ZYPEROS_DESK_LINK_HOST=STANDIN_HOST, ZYPEROS_DESK_LINK_PORT="0",
+                   ZYPEROS_DESK_LINK_HOST_PORT=str(standin.beat_port),
+                   ZYPEROS_DESK_LINK_GAME_PORT=str(standin.game_port))
 
     dp = start_diatom(card, env, tmp)
     sock = Path(tempfile.gettempdir()) / f"gblink-desk-{os.getpid()}.sock"
@@ -248,30 +265,74 @@ def main():
             idle(0.1)
         return False
 
+    def until(ok, secs=CEILING):
+        """True as soon as ok() says so, the stand-in kept going meanwhile;
+        False at `secs`"""
+        end = time.time() + secs
+        while time.time() < end:
+            if ok(): return True
+            idle(0.05)
+        return False
+
+    def state():
+        return json.loads(ask("state") or "{}")
+
+    def focus():
+        """The row under the cursor of the menu last drawn (desk's `state`)"""
+        return state().get("focus")
+
+    def in_game():
+        """The keys go to the game: desk mode shows Diatom's frames and hands
+        it the buttons (desk's `state`, `game`)"""
+        return state().get("game") is True
+
     def tap(key):
+        """A press let go after 100 ms, waited out: a press of a key still
+        held is no press (desk's `state`, `held`)"""
         ask(f"tap {key} 100")
-        idle(0.5)
+        until(lambda: not state().get("held"))
 
     rc = 1
     try:
-        for _ in range(200):
-            if sock.exists(): break
-            time.sleep(0.05)
-        idle(2)
+        # Every step waits for what the last one did, never for a time: a
+        # key pressed before its screen reads keys is the game's or is
+        # flushed as that screen opens (MENU's own), and under load a fixed
+        # wait was too short: a Down went before the menu took keys and the
+        # walk stopped on Quick Slot (the merge train's gate, 2026-11-30)
+        until(lambda: (ctl / "ctl.sock").exists() and logged("boot: first frame"))
         c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         c.settimeout(20)
         c.connect(str(ctl / "ctl.sock"))
         c.sendall(f"open\tpath={rom}\tcore=gambatte\n".encode())
         print("open:", c.makefile().readline().strip())
-        idle(4)
+        # The game runs and has the keys: Diatom reads them from its first
+        # frame on
+        dlog = tmp / "diatom.log"
+        until(lambda: "diatom: warmup " in dlog.read_text(errors="replace") and in_game())
         tap("menu")
-        for _ in range(ROW_DOWNS): tap("down")
+        until(lambda: focus() == FIRST_ROW)
+        for _ in range(16):
+            was = focus()
+            if was == LINK_ROW: break
+            tap("down")
+            if not until(lambda: focus() != was): break
+        print("MENU's row:", focus())
         tap("a")
-        idle(1)
+        on_cable = wait_for("On the USB-C cable", CEILING)
         ask(f"shot {keep}/1-tiles.png")
-        on_cable = logged("On the USB-C cable")
         print("the Link Cable page:", "the cable's tiles" if on_cable else "NOT the cable's (see 1-tiles.png)")
-        tap("right")
+        # Join, as the page offers it: on the end of the cable that gives
+        # the power (desk mode's, the joiner's) the page opens on Join, and
+        # Host is refused there; a page that opens on Host is moved to Join
+        opens = wait_for("link: the page opens on ", 3)
+        tile = ""
+        if opens:
+            for l in logpath.read_text(errors="replace").splitlines():
+                if l.startswith("link: the page opens on "):
+                    tile = l[len("link: the page opens on "):].split(" ", 1)[0]
+        print("the page opens on:", tile or "NOTHING SAID (see the log)")
+        if tile == "Host":
+            tap("right")
         tap("a")
         joined = wait_for("link: joining on the cable", 5)
         print("Join:", "joining on the cable" if joined else "NOTHING (see the log)")
@@ -283,9 +344,17 @@ def main():
         if not linked:
             print("not linked")
             return 1
-        idle(1)
+        # The page closed and the game has the keys again
+        until(in_game)
         tap("start")          # this side clocks first
-        idle(10)
+        # Both screens say how it went (the ROM's PASS or FAIL), however
+        # long the bytes take on a busy computer
+        def said():
+            ask(f"shot {keep}/2-linked.png")
+            v, _ = desk_screen(keep / "2-linked.png")
+            sv = standin.d.look()[0] if standin else {"STATUS": "PASS"}
+            return all(x and x.get("STATUS") in ("PASS", "FAIL") for x in (v, sv))
+        until(said)
         ask(f"shot {keep}/2-linked.png")
         v, rows = desk_screen(keep / "2-linked.png")
         print("this computer's screen:", v if v else rows)

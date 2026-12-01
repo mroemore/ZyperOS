@@ -5,8 +5,8 @@
  * R36SBOOT at 1, root A at 2, games at 3, root B at 4 (plastron's
  * board/r36s/genimage.cfg and board/zyperos/post-image-slots.sh).
  *
- * Its helpers for a first test card: Home (MENU+START, tools/zyhome.c, which
- * knows its FN) and System Update. Not yet PortMaster's ports and their
+ * Its helpers for a first test card: Home (MENU+START, tools/zyhome.c, its
+ * FN from src/device/r36s_input.h) and System Update. Not yet PortMaster's ports and their
  * keys (tools/portkeys.c reads the Pixel 2's MENU code alone), NES Player 2
  * or your PICO-8's Shader and Border: each when it is tried on one. */
 #include "build.h"

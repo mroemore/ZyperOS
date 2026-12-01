@@ -72,11 +72,26 @@ version_of() {
 }
 
 SYS_V=0
+SYS_VER=
 if [ -f "$SYSTEM" ]; then
 	while read -r k val; do
-		[ "$k" = version ] && version_num "$val" && SYS_V=$v
+		[ "$k" = version ] && SYS_VER=$val && version_num "$val" && SYS_V=$v
 	done < "$SYSTEM"
 fi
+
+# MENU > Update Channel as the launcher last wrote it (update_channel in the
+# state folder: stable or test; docs/updates.md, "Channels"). On Stable a
+# test build (a version with a suffix) never goes in: one staged on Test and
+# made ready after the player went back to Stable, with no look since, is
+# removed here. Not the image's own ZyperOS folder, which a new system's
+# first start stages: that folder goes with its system. No copy (a launcher
+# from before the channel): as before.
+stable_refuses() {
+	case $1 in *-*) ;; *) return 1 ;; esac
+	[ "$1" != "$SYS_VER" ] || return 1
+	[ -f "$STATE/update_channel" ] && read -r chan < "$STATE/update_channel" || return 1
+	[ "$chan" = stable ]
+}
 
 # A version that may be gone back to: has a VERSION, not older than the image's
 prev_ok() {
@@ -144,6 +159,11 @@ if [ -f "$NEXT/.ready" ] && [ -d "$LIVE" ]; then
 	if [ "$want" != "$have" ]; then
 		say "the staged update says $want but holds $have: removed"
 		rm -rf "$NEXT"
+	elif stable_refuses "$want"; then
+		say "the staged update $want is a test build and Update Channel is Stable: removed"
+		rm -rf "$NEXT"
+		sync
+		rm -f "$STATE/status" "$STATE/latest.txt"
 	else
 		from=$(cat "$LIVE/VERSION" 2>/dev/null)
 		carry_state "$LIVE" "$NEXT"

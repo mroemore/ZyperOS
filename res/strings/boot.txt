@@ -162,3 +162,87 @@ fr = Bloqué ? Maintenez POWER 10 s, puis rallumez.
 de = Hängt es? Halte POWER 10 s, dann einschalten.
 ja = 止まったら POWER を 10 秒長押しして再起動。
 it = Bloccata? Tieni POWER per 10 s, poi riaccendi.
+
+# The card's check (C3) after a power-off that was not clean, which on a full
+# card takes minutes: from 5 s, over Zyper, the time it has taken (label) and
+# under it the time left or a note (meta), with a bar under the step (DESIGN.md
+# 11.20, "Checking the card"). Templates: tools/genbootslow.py draws the words
+# and each digit as pictures, and the splash puts the numbers in. %d is a
+# whole number; keep each one, in the order the line needs.
+
+[boot.check_s]
+note = Over Zyper while the card is checked: how long the check has taken so far, under a minute. %d is the seconds. A duration as a clock shows it, no words around it; the line under it says what it is for.
+en = %d s
+zh-Hans = %d 秒
+es = %d s
+pt-BR = %d s
+fr = %d s
+de = %d s
+ja = %d 秒
+it = %d s
+
+[boot.check_min_s]
+note = The same, from a minute: the minutes, then the seconds
+en = %d min %d s
+zh-Hans = %d 分 %d 秒
+es = %d min %d s
+pt-BR = %d min %d s
+fr = %d min %d s
+de = %d min %d s
+ja = %d 分 %d 秒
+it = %d min %d s
+
+[boot.check_h_min]
+note = The same, from an hour: the hours, then the minutes
+en = %d h %d min
+zh-Hans = %d 小时 %d 分钟
+es = %d h %d min
+pt-BR = %d h %d min
+fr = %d h %d min
+de = %d h %d min
+ja = %d 時間 %d 分
+it = %d h %d min
+
+[boot.check_left_s]
+note = Under the time it has taken: about how long the check still needs, under a minute, from what the card's last check read. %d is the seconds, in tens (20, 30, 40). At most 896 units at meta size (37).
+en = About %d s left
+zh-Hans = 大约还需 %d 秒
+es = Quedan unos %d s
+pt-BR = Faltam cerca de %d s
+fr = Environ %d s restantes
+de = Noch etwa %d s
+ja = 残り約 %d 秒
+it = Mancano circa %d s
+
+[boot.check_left_min]
+note = The same in minutes, rounded up: %d is the minutes
+en = About %d min left
+zh-Hans = 大约还需 %d 分钟
+es = Quedan unos %d min
+pt-BR = Faltam cerca de %d min
+fr = Environ %d min restantes
+de = Noch etwa %d min
+ja = 残り約 %d 分
+it = Mancano circa %d min
+
+[boot.check_almost]
+note = The same, with less than 15 seconds left
+en = Almost done
+zh-Hans = 快完成了
+es = Casi listo
+pt-BR = Quase pronto
+fr = Presque terminé
+de = Fast fertig
+ja = まもなく完了します
+it = Quasi finito
+
+[boot.check_long]
+note = In place of the time left when there is no fair estimate: the card's first check, or a card that holds more than at its last check. Calm: why it is slow, not an alarm. At most 896 units at meta size (37).
+en = This can take a few minutes on a full card
+zh-Hans = 存储卡较满时可能需要几分钟
+es = En una tarjeta llena puede tardar unos minutos
+pt-BR = Num cartão cheio, pode levar alguns minutos
+fr = Une carte pleine peut prendre quelques minutes
+de = Bei voller Karte kann es einige Minuten dauern
+ja = カードがいっぱいだと数分かかることがあります
+it = Con la scheda piena può volerci qualche minuto

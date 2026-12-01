@@ -25,6 +25,7 @@ extern const char *shot_look;
 extern const char *shot_look_page;
 extern int shot_homesys;        /* --homesys-page ROW: MENU > Home Systems' page, or -1 */
 extern int shot_lights;         /* --lights-page ROW: MENU > Side Lights' page, or -1 */
+extern int shot_coreopts;       /* --coreopts-page ROW: in-game Core Settings host shot, or -1 */
 extern int shot_look_row;
 extern int shot_kb_layer;
 extern int shot_kb;
@@ -215,6 +216,11 @@ extern const char *shot_menu_label;
 bool shot_status_parse(const char *spec);
 void shot_motion(app *a);
 void shot_portload_take(app *a);
+/* --loadstate KIND, --loadstate-stage, --loadstate-fill: a game's loading
+ * picture (src/loadstate.h) */
+extern const char *shot_loadstate, *shot_loadstate_stage;
+extern float shot_loadstate_fill;
+void shot_loadstate_take(app *a);
 void take_shot(app *a);
 
 #endif

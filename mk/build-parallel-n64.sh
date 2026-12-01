@@ -22,8 +22,12 @@
 #
 # The result is checked before it is installed, as build-flycast2021.sh does:
 # no unversioned undefined symbol (it would not dlopen) but OpenGL ES's own.
-# No patch of ours; mk/core-stamp.sh stamps it all the same, so a core built
-# from another commit is never put on a card.
+#
+# One patch of ours, mk/patches/parallel-n64-andimm64-genimm.patch: the
+# aarch64 dynarec encoded an AND's immediate inside assert(), which this
+# release build (NDEBUG) drops, so SDL/SDR stored through a broken address
+# and Conker's Bad Fur Day crashed (the patch says more). mk/core-stamp.sh
+# stamps the core with it, so a core built without it is never put on a card.
 #
 # Glide64 embeds __DATE__ ("G64 Mk2Date: …"), so the sha256 would change every
 # day. SOURCE_DATE_EPOCH freezes that to the day the pin below was first
@@ -36,7 +40,7 @@ SRC=${1:-/tmp/zyperos-parallel-n64}
 PIN=334998e6129debe50f7ef9c5cd1e995460ae2da8   # libretro/parallel-n64, ROGUE OS's "2.0-rc2 334998e"
 TAR_SHA=8fa8b47f718c8f8d003108c22c67b906995c8315aa9dd385eb413bb70b68d7d7
 SOURCE_DATE_EPOCH=1794096000   # 2026-11-08T00:00:00Z; __DATE__ "Nov  8 2026"
-SHA=ecbf976ef2c1c0b88ab92ed8cc8f2c5cf4afc3293ed6ba27559be5a621bcbaba
+SHA=46ee274c8190fa3053b75479f860eeac398e01ae21ab06dde2070d79540a3243
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
 command -v curl   >/dev/null || { echo "need curl" >&2; exit 1; }
@@ -49,6 +53,8 @@ GOT=$(shasum -a 256 "$TAR" | cut -d' ' -f1)
 [ "$GOT" = "$TAR_SHA" ] || { echo "!! source sha256 $GOT, expected $TAR_SHA" >&2; exit 1; }
 rm -rf "$SRC/parallel-n64-$PIN"
 tar -xzf "$TAR" -C "$SRC"
+(cd "$SRC/parallel-n64-$PIN" &&
+ patch -s -p1 < "$ROOT/mk/patches/parallel-n64-andimm64-genimm.patch")
 
 docker run --rm --platform linux/arm64 -v "$SRC/parallel-n64-$PIN:/src" -w /src \
 	-e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" zyperos-flycast2021 bash -c '
@@ -75,5 +81,5 @@ mkdir -p "$ROOT/vendor/cores"
 cp "$SO" "$ROOT/vendor/cores/parallel_n64_libretro.so"
 echo "  built  parallel_n64 ($PIN)"
 echo "  sha256 $GOT"
-# Which commit it is, for mk/payload.sh to hold it to (mk/core-stamp.sh)
+# Which patch is in it, for mk/payload.sh to hold it to (mk/core-stamp.sh)
 sh "$ROOT/mk/core-stamp.sh" write parallel_n64

@@ -12,7 +12,9 @@
  *
  * Options: --card DIR (/mnt/SDCARD), --device NAME (pixel2), --source URL,
  * --cacert FILE, --keys DIR (/etc/zyperos/update-keys), --system FILE
- * (/etc/zyperos/system), --min-battery PCT (25). See docs/updates.md.
+ * (/etc/zyperos/system), --min-battery PCT (25), --channel stable|test
+ * (stable), --releases URL (GitHub's release list, which the Test channel
+ * reads). See docs/updates.md.
  *
  * Exit status: 0 done (check: an update is there), 1 nothing to do (check:
  * up to date), 2 refused or failed (the status file says why), 3 another
@@ -44,6 +46,9 @@
 #endif
 #define DEFAULT_SOURCE "https://github.com/tarikbc/ZyperOS/releases/latest/download/"
 #define LATEST_PART    "/releases/latest/download/"
+/* The Test channel's list of releases (docs/updates.md, "Channels"): the
+ * newest 30, as GitHub orders them, newest first */
+#define DEFAULT_RELEASES "https://api.github.com/repos/tarikbc/ZyperOS/releases?per_page=30"
 #define SPACE_MARGIN   (32ull << 20)
 #define RUN_GAP        (512u << 10)   /* fetch through a gap this small rather than ask again */
 
@@ -53,6 +58,9 @@ static struct {
 	char keys[PATH_MAX], system[PATH_MAX], cacert[PATH_MAX];
 	char source[1024];
 	bool source_given;          /* not the default: http and file allowed (tests) */
+	char releases[1024];        /* the release list the Test channel reads */
+	bool releases_given;        /* not the default: http and file allowed (tests) */
+	bool test;                  /* the Test channel: release candidates too */
 	int min_battery;
 	char sys_version[32];
 	int sys_level;
@@ -274,7 +282,7 @@ static void curl_common(CURL *c)
 #if LIBCURL_VERSION_NUM >= 0x075500
 	/* GitHub's own address and its download host are HTTPS; a source set
 	 * for a test (a file:// folder, a server on the cable) may be anything */
-	curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, C.source_given ? "https,http,file" : "https");
+	curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, C.source_given || C.releases_given ? "https,http,file" : "https");
 	curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
 #endif
 }
@@ -302,14 +310,20 @@ static int progress_cb(void *u, curl_off_t dt, curl_off_t dn, curl_off_t ut, cur
 	return g_stop ? 1 : 0;
 }
 
-static bool fetch_text(const char *url, struct membuf *b, char *err, size_t errn)
+static bool fetch_text_as(const char *url, const char *accept, struct membuf *b, char *err, size_t errn)
 {
 	CURLcode rc;
-	char eb[CURL_ERROR_SIZE] = "";
+	char eb[CURL_ERROR_SIZE] = "", h[160];
+	struct curl_slist *hl = NULL;
 
 	memset(b, 0, sizeof *b);
 	curl_common(g_curl);
 	curl_easy_setopt(g_curl, CURLOPT_URL, url);
+	if (accept) {
+		snprintf(h, sizeof h, "Accept: %s", accept);
+		hl = curl_slist_append(hl, h);
+		curl_easy_setopt(g_curl, CURLOPT_HTTPHEADER, hl);
+	}
 	curl_easy_setopt(g_curl, CURLOPT_WRITEFUNCTION, mem_write);
 	curl_easy_setopt(g_curl, CURLOPT_WRITEDATA, b);
 	curl_easy_setopt(g_curl, CURLOPT_ERRORBUFFER, eb);
@@ -317,6 +331,8 @@ static bool fetch_text(const char *url, struct membuf *b, char *err, size_t errn
 	curl_easy_setopt(g_curl, CURLOPT_NOPROGRESS, 0L);
 	curl_easy_setopt(g_curl, CURLOPT_XFERINFOFUNCTION, progress_cb);
 	rc = curl_easy_perform(g_curl);
+	curl_easy_setopt(g_curl, CURLOPT_HTTPHEADER, NULL);
+	curl_slist_free_all(hl);
 	if (rc != CURLE_OK) {
 		snprintf(err, errn, "%s", eb[0] ? eb : curl_easy_strerror(rc));
 		free(b->p);
@@ -325,6 +341,11 @@ static bool fetch_text(const char *url, struct membuf *b, char *err, size_t errn
 	}
 	if (!b->p) { snprintf(err, errn, "empty answer"); return false; }
 	return true;
+}
+
+static bool fetch_text(const char *url, struct membuf *b, char *err, size_t errn)
+{
+	return fetch_text_as(url, NULL, b, err, errn);
 }
 
 static void manifest_url(char *out, size_t n)
@@ -531,6 +552,8 @@ static bool staged_ready(const up_manifest *m)
 /* ---- the system slots (update/slots.c) ------------------------------------ */
 
 static bool copy_checked(const char *src, const char *tmp, const up_file *f);
+static bool channel_refuses(const char *version);
+static int refuse_test_build(const char *version);
 
 static bool g_slots;    /* a card with two system slots, booted by them */
 static bool g_sys_too_big; /* the newest system does not fit this card's slots */
@@ -656,6 +679,12 @@ static int install_system(const up_manifest *m)
 			say("error", "cannot put %s on the boot partition", f->path);
 			return 2;
 		}
+	}
+	/* Back on Stable while it was written: the slot stays one that holds
+	 * no system (set above), and the running slot starts next */
+	if (channel_refuses(m->version)) {
+		up_boot_close();
+		return refuse_test_build(m->version);
 	}
 	up_bootstate_read(boot, &bs);
 	snprintf(bs.slot, sizeof bs.slot, "%c", other);
@@ -787,6 +816,187 @@ static bool system_offered(void)
 	return yes;
 }
 
+/* ---- the update channel (docs/updates.md, "Channels") --------------------- */
+
+/* The source is a GitHub release address (.../releases/latest/download/, the
+ * default, or a test server laid out the same): the channel picks among its
+ * releases. A folder on the cable or a test server's own is used as it is. */
+static bool channel_applies(void)
+{
+	return strstr(C.source, LATEST_PART) != NULL;
+}
+
+/* The Test channel: the newest release candidate that carries this device's
+ * list, when it is newer than the newest stable release, read from GitHub's
+ * release list; then the source is that release's own folder. Otherwise the
+ * source stays the latest release's, as on Stable: no candidate, a stable
+ * release as new or newer, or a list that cannot be read (said in the log;
+ * Test never offers less than Stable). The list only picks an address: what
+ * is found there is checked as every list is. Once a run. */
+static void channel_pick(void)
+{
+	static bool done;
+	struct membuf b;
+	char err[300], asset[96];
+	const char *at;
+	up_pick pk;
+
+	if (done || !C.test || !channel_applies()) return;
+	done = true;
+	snprintf(asset, sizeof asset, "ZyperOS-%s-update.txt", C.device);
+	if (!fetch_text_as(C.releases, "application/vnd.github+json", &b, err, sizeof err)) {
+		logf_("test channel: cannot read the release list (%s): the latest stable release only", err);
+		return;
+	}
+	if (!up_releases_pick(b.p, b.n, asset, &pk, err, sizeof err)) {
+		free(b.p);
+		logf_("test channel: %s: the latest stable release only", err);
+		return;
+	}
+	free(b.p);
+	if (!pk.rc[0]) {
+		logf_("test channel: no release candidate with %s among %d releases", asset, pk.releases);
+		return;
+	}
+	if (pk.stable[0] && up_version_cmp(pk.rc + 1, pk.stable + 1) <= 0) {
+		logf_("test channel: %s is newer than the newest release candidate, %s", pk.stable, pk.rc);
+		return;
+	}
+	at = strstr(C.source, LATEST_PART);
+	logf_("test channel: %s (the newest stable release: %s)", pk.rc, pk.stable[0] ? pk.stable : "none");
+	{
+		char src[sizeof C.source];
+		snprintf(src, sizeof src, "%.*s/releases/download/%s/", (int)(at - C.source), C.source, pk.rc);
+		snprintf(C.source, sizeof C.source, "%s", src);
+	}
+}
+
+/* A folder's staged version: its .ready, else its list's version line (read,
+ * not trusted: only to decide whether this program's own staging goes) */
+static bool staged_version(const char *dir, char *out, size_t n)
+{
+	char p[PATH_MAX], line[128];
+	FILE *f;
+
+	snprintf(p, sizeof p, "%s/.ready", dir);
+	if (read_small(p, out, n)) return true;
+	snprintf(p, sizeof p, "%s/.update", dir);
+	if (!(f = fopen(p, "r"))) return false;
+	out[0] = 0;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "version ", 8)) { snprintf(out, n, "%s", line + 8); break; }
+		if (!strncmp(line, "end ", 4)) break;
+	}
+	fclose(f);
+	return out[0] != 0;
+}
+
+/* Back on Stable: what Test brought that is not in yet goes, as Stable never
+ * installs a release candidate. A candidate's folder staged in
+ * ZyperOS.next or its system in .zyperos-system, and a candidate's system
+ * written into the other slot and waiting for the next start: the running
+ * slot starts next, and the other slot holds no system Roll Back may go to.
+ * What is already installed stays (no step back: docs/updates.md). */
+static void drop_test_builds(void)
+{
+	const char *dirs[2] = { g_next_folder, g_sysnext };
+	char v[32], err[200];
+	int i;
+
+	for (i = 0; i < 2; i++)
+		if (staged_version(dirs[i], v, sizeof v) && strchr(v, '-')) {
+			rm_rf(dirs[i]);
+			logf_("stable channel: the staged test build %s goes (%s)", v, dirs[i]);
+		}
+	if (g_slots) {
+		const char *boot = up_boot_open(err, sizeof err);
+		up_bootstate bs;
+		char other = up_slot_other();
+
+		if (boot && up_bootstate_read(boot, &bs) && bs.slot[0] == other && !strcmp(bs.trial, "1") &&
+		    strchr(up_bootstate_version(&bs, other), '-')) {
+			snprintf(v, sizeof v, "%s", up_bootstate_version(&bs, other));
+			snprintf(bs.slot, sizeof bs.slot, "%c", up_slot_running());
+			strcpy(bs.trial, "0");
+			strcpy(bs.try_, "0");
+			up_bootstate_set_version(&bs, other, "-");
+			if (up_bootstate_write(boot, &bs))
+				logf_("stable channel: test system %s in slot %c will not start; slot %c starts next", v, other,
+				      up_slot_running());
+		}
+		if (boot) up_boot_close();
+	}
+	sync();
+}
+
+/* The channel the last look was on, kept in the state folder ("channel"),
+ * against the one asked for now. A change sends the lists the last look
+ * kept away, so the next download looks again on this channel; back on
+ * Stable, the test builds not yet in go too. Only for a GitHub source: a
+ * look over the cable changes nothing here. */
+static bool channel_switch(void)
+{
+	char p[PATH_MAX], was[16] = "";
+	const char *now = C.test ? "test" : "stable";
+
+	if (!channel_applies()) return false;
+	snprintf(S.channel, sizeof S.channel, "%s", C.test ? "test" : "");
+	snprintf(p, sizeof p, "%s/channel", C.state);
+	if (!read_small(p, was, sizeof was)) snprintf(was, sizeof was, "stable");
+	if (!strcmp(was, now)) return false;
+	logf_("channel: %s (was %s)", now, was);
+	snprintf(p, sizeof p, "%s/latest.txt", C.state);
+	unlink(p);
+	snprintf(p, sizeof p, "%s/latest-system.txt", C.state);
+	unlink(p);
+	if (!C.test) drop_test_builds();
+	snprintf(p, sizeof p, "%s/channel", C.state);
+	write_file(p, now, strlen(now));
+	return true;
+}
+
+/* MENU > Update Channel as the launcher has it now: its copy of the
+ * setting in the state folder ("update_channel", stable or test), written
+ * at every change and at a start when it differs. A download started on
+ * Test may end after the player went back to Stable, so what makes a test
+ * build installable asks this, not the --channel it was started with. No
+ * copy (a launcher from before it): --channel. */
+static bool channel_test_now(void)
+{
+	char p[PATH_MAX], v[16];
+
+	snprintf(p, sizeof p, "%s/update_channel", C.state);
+	if (read_small(p, v, sizeof v)) {
+		if (!strcmp(v, "test")) return true;
+		if (!strcmp(v, "stable")) return false;
+	}
+	return C.test;
+}
+
+/* A test build (a version with a suffix) goes in only on Test. On Stable a
+ * download of one is refused when it starts and again where it would become
+ * installable: before the staged folder's .ready, and before the other
+ * slot's bootstate names it (and update/apply.sh refuses a .ready one at the
+ * next start). What is staged of it goes. Over the cable as over the
+ * network: Stable never installs one. */
+static bool channel_refuses(const char *version)
+{
+	return strchr(version, '-') && !channel_test_now();
+}
+
+static int refuse_test_build(const char *version)
+{
+	char p[PATH_MAX];
+
+	rm_rf(C.next);
+	snprintf(p, sizeof p, "%s/%s", C.state, latest_name());
+	unlink(p);
+	sync();
+	say("error", "%s is a test build and Update Channel is Stable: not installed", version);
+	return 2;
+}
+
 /* check: the newest release's list, and what it means for this device.
  * Returns 0 when there is something to install (or it is staged), 1 when
  * up to date, 2 otherwise. On 0 the checked list is kept as latest.txt, for
@@ -803,6 +1013,7 @@ static int do_check(up_manifest *m, bool keep)
 		return 2;
 	}
 	say("checking", NULL);
+	channel_pick();
 	manifest_url(url, sizeof url);
 	if (!fetch_text(url, &b, err, sizeof err)) {
 		say("error", "could not read %s: %s", url, err);
@@ -1239,6 +1450,13 @@ static int do_download(void)
 	snprintf(S.version, sizeof S.version, "%s", m.version);
 	S.size = m.total;
 	if (up_version_cmp(m.version, S.installed) <= 0) { say("uptodate", "%s is installed", m.version); up_manifest_free(&m); return 1; }
+	if (channel_refuses(m.version)) {
+		char v[32];
+
+		snprintf(v, sizeof v, "%s", m.version);
+		up_manifest_free(&m);
+		return refuse_test_build(v);
+	}
 	if (!G_SYS && up_version_cmp(m.min_system, C.sys_version) > 0) {
 		say("needs-system", "%s needs system %s; this one is %s", m.version, m.min_system, C.sys_version);
 		up_manifest_free(&m);
@@ -1418,6 +1636,15 @@ static int do_download(void)
 	snprintf(p, sizeof p, "%s/.staged", C.next);
 	unlink(p);
 	sync();
+	/* Back on Stable while it downloaded: no .ready for a test build */
+	if (channel_refuses(m.version)) {
+		char v[32];
+
+		snprintf(v, sizeof v, "%s", m.version);
+		free(need);
+		up_manifest_free(&m);
+		return refuse_test_build(v);
+	}
 	{
 		char v[40];
 		snprintf(v, sizeof v, "%s\n", m.version);
@@ -1476,10 +1703,43 @@ static int do_rollback(void)
 	return 0;
 }
 
+/* check: on a card with slots, a newer system first, which brings its own
+ * ZyperOS folder (the image's, switched in at its first start). A release
+ * with no system list, or none newer, leaves the folder's check to say what
+ * there is. do_check's return. */
+static int check_all(void)
+{
+	up_manifest m;
+	int rc = 1;
+
+	if (g_slots && read_system()) {
+		use_system(true);
+		slots_status();
+		rc = do_check(&m, true);
+		if (rc != 2 && S.version[0]) up_manifest_free(&m);
+		if (rc != 0) {
+			char p[PATH_MAX];
+			snprintf(p, sizeof p, "%s/%s", C.state, latest_name());
+			unlink(p);
+		}
+	}
+	/* A system too big for the card is the news: the folder's check
+	 * would only say it needs that system */
+	if (rc != 0 && !g_sys_too_big) {
+		use_system(false);
+		S.version[0] = 0;
+		S.download = S.size = 0;
+		rc = do_check(&m, true);
+		if (rc != 2 && S.version[0]) up_manifest_free(&m);
+	}
+	return rc;
+}
+
 static void usage(void)
 {
 	fprintf(stderr, "usage: zyperos-update check|download|rollback|confirm|status [--card DIR] [--device NAME]\n"
-	                "       [--source URL] [--cacert FILE] [--keys DIR] [--system FILE] [--min-battery PCT]\n");
+	                "       [--source URL] [--cacert FILE] [--keys DIR] [--system FILE] [--min-battery PCT]\n"
+	                "       [--channel stable|test] [--releases URL]\n");
 	exit(2);
 }
 
@@ -1521,6 +1781,14 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--keys") && i + 1 < argc) keys = argv[++i];
 		else if (!strcmp(a, "--system") && i + 1 < argc) sys = argv[++i];
 		else if (!strcmp(a, "--min-battery") && i + 1 < argc) C.min_battery = atoi(argv[++i]);
+		else if (!strcmp(a, "--channel") && i + 1 < argc) {
+			const char *ch = argv[++i];
+			if (strcmp(ch, "stable") && strcmp(ch, "test")) usage();
+			C.test = !strcmp(ch, "test");
+		} else if (!strcmp(a, "--releases") && i + 1 < argc) {
+			snprintf(C.releases, sizeof C.releases, "%s", argv[++i]);
+			C.releases_given = true;
+		}
 		else if (a[0] != '-' && !cmd) cmd = a;
 		else usage();
 	}
@@ -1573,6 +1841,7 @@ int main(int argc, char **argv)
 	if (cacert) snprintf(C.cacert, sizeof C.cacert, "%s", cacert);
 	if (C.source[0] && C.source[strlen(C.source) - 1] != '/' && strlen(C.source) + 1 < sizeof C.source)
 		strcat(C.source, "/");
+	if (!C.releases[0]) snprintf(C.releases, sizeof C.releases, "%s", DEFAULT_RELEASES);
 
 	if (mkdirs(C.state)) { fprintf(stderr, "zyperos-update: cannot make %s\n", C.state); return 2; }
 	snprintf(p, sizeof p, "%s/status", C.state);
@@ -1611,39 +1880,22 @@ int main(int argc, char **argv)
 
 	g_slots = up_slots_init();
 	if (!strcmp(cmd, "check")) {
-		up_manifest m;
-		/* A card with slots: a newer system first, which brings its own
-		 * ZyperOS folder (the image's, switched in at its first start).
-		 * A release with no system list, or none newer, leaves the folder's
-		 * check to say what there is. */
-		rc = 1;
-		if (g_slots && read_system()) {
-			use_system(true);
-			slots_status();
-			rc = do_check(&m, true);
-			if (rc != 2 && S.version[0]) up_manifest_free(&m);
-			if (rc != 0) {
-				char p[PATH_MAX];
-				snprintf(p, sizeof p, "%s/%s", C.state, latest_name());
-				unlink(p);
-			}
-		}
-		/* A system too big for the card is the news: the folder's check
-		 * would only say it needs that system */
-		if (rc != 0 && !g_sys_too_big) {
-			use_system(false);
-			S.version[0] = 0;
-			S.download = S.size = 0;
-			rc = do_check(&m, true);
-			if (rc != 2 && S.version[0]) up_manifest_free(&m);
-		}
+		channel_switch();
+		rc = check_all();
 	} else if (!strcmp(cmd, "download")) {
 		/* Behind the launcher and a running game */
 		setpriority(PRIO_PROCESS, 0, 10);
-		read_system();
-		use_system(g_slots && system_offered());
-		slots_status();
-		rc = do_download();
+		/* On another channel than the last look: look again first, as
+		 * check does, for the lists the download takes */
+		rc = channel_switch() ? check_all() : 0;
+		if (rc == 0) {
+			S.version[0] = 0;
+			S.download = S.size = 0;
+			read_system();
+			use_system(g_slots && system_offered());
+			slots_status();
+			rc = do_download();
+		}
 	} else if (!strcmp(cmd, "rollback")) {
 		read_system();
 		rc = g_slots ? rollback_system() : 1;

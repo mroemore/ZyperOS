@@ -7,6 +7,7 @@
 
 #include "sysupdate.h"
 
+#include "confirmq.h"
 #include "i18n.h"
 
 static const struct { const char *word; su_state st; } STATES[] = {
@@ -83,7 +84,33 @@ int su_version_cmp(const char *a, const char *b)
 	}
 	if (*a == '-' && *b != '-') return -1;
 	if (*b == '-' && *a != '-') return 1;
-	return strcmp(a, b) < 0 ? -1 : strcmp(a, b) > 0;
+	if (*a != '-') return strcmp(a, b) < 0 ? -1 : strcmp(a, b) > 0;
+	/* Both have a suffix: its parts, split at '.', as semver compares
+	 * them, so 1.1.1-rc.10 is after 1.1.1-rc.9 (by their bytes it came
+	 * before): two numbers as numbers, a number before a word, words by
+	 * their bytes, and fewer parts before more when the rest are equal */
+	a++;
+	b++;
+	while (*a && *b) {
+		size_t na = strcspn(a, "."), nb = strcspn(b, ".");
+		int da = na && strspn(a, "0123456789") >= na, db = nb && strspn(b, "0123456789") >= nb;
+
+		if (da && db) {
+			unsigned long x = strtoul(a, NULL, 10), y = strtoul(b, NULL, 10);
+			if (x != y) return x < y ? -1 : 1;
+		} else if (da != db) {
+			return da ? -1 : 1;
+		} else {
+			int c = memcmp(a, b, na < nb ? na : nb);
+			if (c) return c < 0 ? -1 : 1;
+			if (na != nb) return na < nb ? -1 : 1;
+		}
+		a += na;
+		b += nb;
+		if (*a == '.') a++;
+		if (*b == '.') b++;
+	}
+	return *a ? 1 : *b ? -1 : 0;
 }
 
 void su_size(unsigned long long b, char *buf, size_t n)
@@ -242,6 +269,11 @@ void su_page_build(const su_view *v, su_page *p)
 			snprintf(p->sub, sizeof p->sub, T(S_UPDATE_UP_TO_DATE_CHECKED), v->checked);
 		else
 			snprintf(p->sub, sizeof p->sub, "%s", T(S_UPDATE_UP_TO_DATE));
+		/* A test build on Stable: Stable never steps back to an older
+		 * release, so it waits for a stable release newer than this
+		 * (docs/updates.md, "Channels") */
+		if (!v->test && strchr(v->installed, '-'))
+			snprintf(p->line, sizeof p->line, T(S_UPDATE_STABLE_WAITS), v->installed);
 		if (v->wifi) key(p, "A", T(S_UPDATE_LOOK_AGAIN), SUA_CHECK);
 		break;
 	}
@@ -362,10 +394,19 @@ void su_page_build(const su_view *v, su_page *p)
 		p->to[0] = 0;
 		if (p->nkeys && p->keys[0].act == SUA_DOWNLOAD) snprintf(p->keys[0].label, sizeof p->keys[0].label, "%s", T(S_UPDATE_TRY_AGAIN));
 	}
+	/* On Test, said where the bar goes while nothing else is there */
+	if (v->test && !p->bar && !p->line[0] && !p->warn[0] &&
+	    (s == SU_IDLE || s == SU_UPTODATE || s == SU_AVAILABLE))
+		snprintf(p->line, sizeof p->line, "%s", T(S_UPDATE_ON_TEST));
 	key(p, "B", T(S_UPDATE_BACK), SUA_BACK);
 	rollback_key(p, v);
 	/* A problem takes What's New's place */
 	if (p->warn[0]) p->notes = false;
+}
+
+bool su_channel_next(bool test, int answer)
+{
+	return !test && answer == CQ_RIGHT;
 }
 
 su_auto_do su_auto_step(su_auto *a, const su_view *v, unsigned now_ms, long long now_s)

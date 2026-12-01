@@ -1,5 +1,5 @@
 CHECKS += check-pico8-wget
-#| your PICO-8's wget (`sd/pixel2/PICO-8-wget.sh`, `ZyperOS/pico8/bin/wget` on the card: pico8_64
+#| your PICO-8's wget (`sd/zyperos/PICO-8-wget.sh`, `ZyperOS/pico8/bin/wget` on the card: pico8_64
 #| downloads every Splore list and cart with `wget`, and busybox's has no HTTPS) against a stand-in
 #| curl and system wget: Splore's two calls (`-q -O FILE`, and a post with `--post-file`) go to
 #| curl with redirects followed, HTTP and HTTPS only, ZyperOS's certificate bundle, no `-k` and no

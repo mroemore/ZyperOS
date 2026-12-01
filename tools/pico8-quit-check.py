@@ -4,7 +4,7 @@
 ends a game in Diatom (1.1.0-rc.8: "menu and then X on the pico 8 has to be
 done twice for it to close pico 8").
 
-sd/pixel2/PICO-8.sh execs pico8_64, so PICO-8 is its own group's leader and
+sd/zyperos/PICO-8.sh execs pico8_64, so PICO-8 is its own group's leader and
 the only process in it. launch.sh's port_end TERMs a port's processes but its
 script at once and the whole group 2 s later, giving a script the time to
 clean up after its game; with no other process in the group, PICO-8 got its

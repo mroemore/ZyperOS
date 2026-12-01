@@ -58,15 +58,20 @@ bool status_rssi_dbm(const char *text, int *dbm)
  * is how far past the edge it is, over a pixel's width, which is the whole of
  * the antialiasing and the same at every scale. src/osdbar.c's way, with the
  * shapes these marks need: a ring for the battery's outline, a polyline for
- * the rune, a sector and arcs opening upward for the fan, and a polygon for
- * the bolt, which is not convex. */
+ * the rune, a sector and arcs opening upward for the fan, a polygon for
+ * the bolt, which is not convex, and a hook for each link of the phone's
+ * chain. */
 
 typedef struct {
-	enum { SH_BOX, SH_RING, SH_LINES, SH_SECTOR, SH_ARC, SH_POLY, SH_SWEEP } kind;
+	enum { SH_BOX, SH_RING, SH_LINES, SH_SECTOR, SH_ARC, SH_POLY, SH_SWEEP, SH_HOOK } kind;
 	float a, b, c, d, r;   /* box, ring: x0 y0 x1 y1 and the corner radius;
 	                          sector, arc: center a b, radius c, half-angle d
 	                          about straight up; sweep: center a b, radius c,
-	                          from straight up clockwise through angle d */
+	                          from straight up clockwise through angle d;
+	                          hook: half a circle about a b of radius c and
+	                          two straight arms d long from its ends, toward
+	                          the right for d > 0 (the circle's half on the
+	                          left), toward the left for d < 0 */
 	float w;               /* half the width of a ring, a line or an arc */
 	int   n;               /* SH_LINES, SH_POLY: points in p */
 	float p[12];
@@ -136,6 +141,16 @@ static float sd(const shape *s, float x, float y)
 		d0 = sqrtf(h * h + (u - s->c) * (u - s->c));
 		d1 = sqrtf((h - ex) * (h - ex) + (u - ey) * (u - ey));
 		return (d0 < d1 ? d0 : d1) - s->w;
+	}
+	case SH_HOOK: {
+		/* along the arms (h) and across them (v), the arms' side first */
+		float len = fabsf(s->d), h = (x - s->a) * (s->d < 0 ? -1.0f : 1.0f);
+		float v = fabsf(y - s->b);
+
+		if (h <= 0) return fabsf(sqrtf(h * h + v * v) - s->c) - s->w;
+		if (h <= len) return fabsf(v - s->c) - s->w;
+		/* round caps past the arms' ends */
+		return sqrtf((h - len) * (h - len) + (v - s->c) * (v - s->c)) - s->w;
 	}
 	}
 	return 1e9f;
@@ -358,6 +373,21 @@ static void muted_mark(canvas *cv, const ds_theme *th)
 	paint(cv, &b, th->text_soft);
 }
 
+/* Online through a phone's USB tethering, in its 30 (My pick in the phone
+ * tethering lab, 2026-11-30): two links of a chain, each half a circle of
+ * radius 4.5 with arms 4 long toward the other, and a bar 10 long through
+ * both, a 3-unit stroke as the rune's, in **text-soft** */
+static void tether_mark(canvas *cv, const ds_theme *th)
+{
+	shape left = { .kind = SH_HOOK, .a = 8.5f, .b = 12, .c = 4.5f, .d = 4, .w = 1.5f };
+	shape right = { .kind = SH_HOOK, .a = 21.5f, .b = 12, .c = 4.5f, .d = -4, .w = 1.5f };
+	shape bar = { .kind = SH_LINES, .n = 2, .p = { 10, 12, 20, 12 }, .w = 1.5f };
+
+	paint(cv, &left, th->text_soft);
+	paint(cv, &right, th->text_soft);
+	paint(cv, &bar, th->text_soft);
+}
+
 /* The calculating mark, three dots in the number's place (Time Left, before
  * it has a time): each 6 across, 10.5 apart, on the row's middle, filling in
  * turn, `step` of them in **text-soft** and the rest in **track**, as the
@@ -402,6 +432,7 @@ static void usb_mark(canvas *cv, const ds_theme *th)
 #define W_PHONES 24
 #define W_MUTED  26
 #define W_WIFI 36
+#define W_TETHER 30
 #define W_BATT STATUS_BATT_W
 
 static int wifi_of(const status_marks *m)
@@ -420,6 +451,7 @@ int status_marks_width(const status_marks *m)
 	if (m->bt) { w += W_BT; n++; }
 	if (m->phones) { w += W_PHONES; n++; }
 	if (wifi_of(m) != STATUS_WIFI_NONE) { w += W_WIFI; n++; }
+	if (m->tether) { w += W_TETHER; n++; }
 	if (m->muted) { w += W_MUTED; n++; }
 	if (m->batt >= 0) { w += W_BATT; n++; }
 	if (m->batt >= 0 && m->pct_w > 0) w += m->pct_w + STATUS_PCT_GAP;
@@ -446,7 +478,8 @@ void status_marks_render(uint32_t *px, int w, int h, int stride, float scale,
 	th = theme_at(theme);
 
 	/* Left to right: a plug waiting, File Transfer, the rune, headphones,
-	 * the fan, the mute switch down, the battery, at the row's right end */
+	 * the fan, the phone's link, the mute switch down, the battery, at the
+	 * row's right end */
 	if (m->usb) {
 		cv.mw = W_USB;
 		usb_mark(&cv, th);
@@ -476,6 +509,11 @@ void status_marks_render(uint32_t *px, int w, int h, int stride, float scale,
 		cv.mw = W_WIFI;
 		wifi_mark(&cv, wifi, th);
 		cv.ox += W_WIFI + STATUS_GAP;
+	}
+	if (m->tether) {
+		cv.mw = W_TETHER;
+		tether_mark(&cv, th);
+		cv.ox += W_TETHER + STATUS_GAP;
 	}
 	if (m->muted) {
 		cv.mw = W_MUTED;

@@ -8,7 +8,9 @@
  * EXIT before the answer: px2-open's quit, a crash) is not eaten, but left
  * for the wait loop, whose plat_resident_wait then says the game is over.
  * A crash's EXIT lets the socket go, so the launcher starts a new resident.
- * And the pid file a resident the launcher started again is written to
+ * A start whose load fails after its LOADING: the ERROR stops the loading
+ * picture's drawing (plat_resident_load_over) as a RUNNING does. And the pid
+ * file a resident the launcher started again is written to
  * (plat_resident_note_pid). No SDL window: SDL_GetTicks only. */
 #include <signal.h>
 #include <stdio.h>
@@ -21,10 +23,24 @@
 #include <unistd.h>
 
 #include "../src/device.h"
+#include "../src/i18n.h"
 #include "../src/osdbar.h"
 #include "../src/platform.h"
 
 static int failures;
+
+/* Paths and spawn/i18n that plat_resident_restart reads; unused by the
+ * socket tests below, but linked because resident.c holds the restart. */
+const char *P_ROOT = "/tmp";
+const char *P_CARD = "/tmp";
+lang i18n_lang(void) { return LANG_EN; }
+const char *lang_code(lang l) { (void)l; return "en"; }
+long plat_spawn_detached_pid(char *const argv[], const char *const envkv[],
+                             const char *workdir)
+{
+	(void)argv; (void)envkv; (void)workdir;
+	return -1;
+}
 
 /* What plat_resident_sync_line is given to wait for an answer the fake Diatom sends: it returns
  * as soon as the answer comes, so this is only how long a broken reader keeps the check. 1000 ms
@@ -47,6 +63,7 @@ int  plat_brightness_get(void) { return -1; }
 void plat_brightness_set(int level) { (void)level; }
 int  plat_coreopt_count(const char *tag) { (void)tag; return 0; }
 const char *plat_coreopt(const char *tag, int i) { (void)tag; (void)i; return NULL; }
+void plat_coreopts_invalidate(void) {}
 bool plat_mute_poll(bool own_volume) { (void)own_volume; return false; }
 bool plat_muted(void) { return false; }
 /* No lid on this check's device: POWER keeps the turn-off path, and the
@@ -223,8 +240,57 @@ static void fake_game(int listener)
 	}
 }
 
+/* A Diatom asked for its options: a list longer than a line goes on in
+ * OPTMORE lines after its OPTION line's more= (diatom/src/options.c), the
+ * last option's too, and here they come a moment after it, as a loaded
+ * device may send them; then the answer to the next line asked */
+static void fake_options(int listener)
+{
+	static const char *const first =
+		"OPTIONS\tcount=2\n"
+		"OPTION\tkey=gambatte_gb_colorization\tvalue=internal\tdefault=disabled\t"
+		"values=disabled|auto|GBC|SGB|internal|custom\tdesc=GB Colorization\n"
+		"OPTION\tkey=gambatte_gb_palette_twb64_1\tvalue=TWB64 001 - Aqours Blue\t"
+		"default=TWB64 001 - Aqours Blue\tvalues=TWB64 001 - Aqours Blue\tdesc=TWB64 Pack 1\tmore=2\n";
+	static const char *const rest =
+		"OPTMORE\tkey=gambatte_gb_palette_twb64_1\tvalues=TWB64 002 - Anime Expo Ver.\n"
+		"OPTMORE\tkey=gambatte_gb_palette_twb64_1\tvalues=TWB64 100 - Precure Marble Raspberry\n"
+		"NOPE\tthere\n";
+	char buf[512];
+	int c = accept(listener, NULL, NULL);
+
+	if (c < 0) _exit(1);
+	if (write(c, "READY\tproto=14\tstate=idle\n", 26) != 26) _exit(1);
+	if (read(c, buf, sizeof buf) <= 0) _exit(1);         /* OPTIONS */
+	if (write(c, first, strlen(first)) != (ssize_t)strlen(first)) _exit(1);
+	{
+		struct timespec later = { 0, 300 * 1000000L };
+
+		nanosleep(&later, NULL);
+	}
+	if (write(c, rest, strlen(rest)) != (ssize_t)strlen(rest)) _exit(1);
+	while (read(c, buf, sizeof buf) > 0) {}
+	_exit(0);
+}
+
+static char options_got[1024];
+static int options_lines;
+
+static void option_line(const char *line, void *ctx)
+{
+	(void)ctx;
+	options_lines++;
+	strncat(options_got, line, sizeof options_got - strlen(options_got) - 2);
+	strcat(options_got, "\n");
+}
+
+/* What the fake below says to a STEP line (a check's own, no command of
+ * Diatom's): nothing, unless a check sets it before the fork */
+static const char *refusing_later = "";
+
 /* A Diatom whose core would not load: it answers a RUN with the ERROR its
- * real one sends (diatom/src/corefail.h), and any other line with nothing */
+ * real one sends (diatom/src/corefail.h), a STEP with refusing_later, and
+ * any other line with nothing */
 static void fake_refusing(int listener, const char *error)
 {
 	char buf[1024];
@@ -242,10 +308,39 @@ static void fake_refusing(int listener, const char *error)
 		while ((nl = memchr(buf, '\n', used))) {
 			size_t len = (size_t)(nl - buf) + 1;
 
-			if (!strncmp(buf, "RUN\t", 4) && write(c, error, strlen(error)) != (ssize_t)strlen(error)) _exit(1);
+			if (!strncmp(buf, "RUN\t", 4)) {
+				if (write(c, error, strlen(error)) != (ssize_t)strlen(error)) _exit(1);
+			} else if (!strncmp(buf, "STEP\n", 5)) {
+				if (*refusing_later &&
+				    write(c, refusing_later, strlen(refusing_later)) != (ssize_t)strlen(refusing_later))
+					_exit(1);
+			}
 			memmove(buf, buf + len, used - len);
 			used -= len;
 		}
+	}
+}
+
+/* The loading picture's drawing (src/loadstate.c's loadstate_answer), as the
+ * launcher's: how often it began, and, when it asks the fake Diatom for a
+ * line first (`loading_asks`), how many of its steps it took before
+ * plat_resident_load_over said the load had ended, at most LOADING_STEPS.
+ * A step is 1 ms here; on a Pixel 2 the whole drawing is 170 to 340 ms. */
+#define LOADING_STEPS SYNC_MS
+static int loading_began, loading_steps;
+static bool loading_asks, loading_stopped;
+
+static void drew_loading(const char *path, int w, int h, unsigned seq, const char *stage)
+{
+	(void)path; (void)w; (void)h; (void)seq; (void)stage;
+	loading_began++;
+	loading_steps = 0;
+	loading_stopped = false;
+	if (loading_asks) plat_resident_line("STEP");
+	while (loading_steps < LOADING_STEPS) {
+		if ((loading_stopped = plat_resident_load_over())) return;
+		loading_steps++;
+		usleep(1000);
 	}
 }
 
@@ -458,6 +553,68 @@ int main(void)
 		r = refused_by("", &e, &got, 2);
 		CHECK(!got, "a new game starts with nothing left over from the last");
 	}
+
+	/* A load that failed after its LOADING (src/loadstate.h): the ERROR ends
+	 * the drawing of its picture as a RUNNING does, at once, nothing drawn
+	 * for a game that never started. It was drawn in full first, 170 to 340
+	 * ms on a Pixel 2, as plat_resident_load_over looked for RUNNING and
+	 * EXIT alone. */
+	printf("a start whose load failed after it asked for its picture:\n");
+	{
+		plat_start_error e;
+		bool got;
+		int r;
+
+		plat_resident_on_loading(drew_loading);
+		loading_began = 0;
+		loading_asks = false;
+		r = refused_by("LOADING\tpath=/tmp/loading.dtld\tw=640\th=480\tseq=7\tstage=load\n"
+		               "ERROR\tcode=core_load\tmsg=/c/x_libretro.so\twhy=library\tname=libfoo.so.2\tversion=\n",
+		               &e, &got, 0);
+		CHECK(r == RES_DEAD && got && !strcmp(e.why, "library"), "the game never started, and why is kept");
+		CHECK(loading_began == 0, "LOADING, its ERROR behind it: the picture is not begun (none made)");
+
+		/* The ERROR comes while it draws: the fake says it to the line the
+		 * drawing sends, so it comes after the drawing began */
+		loading_began = 0;
+		loading_asks = true;
+		refusing_later = "ERROR\tcode=core_load\tmsg=/c/x_libretro.so\twhy=library\tname=\tversion=\n";
+		r = refused_by("LOADING\tpath=/tmp/loading.dtld\tw=640\th=480\tseq=8\tstage=load\n", &e, &got, 0);
+		refusing_later = "";
+		loading_asks = false;
+		CHECK(loading_began == 1, "LOADING alone: the picture is begun");
+		CHECK(loading_stopped && loading_steps < LOADING_STEPS,
+		      "an ERROR while it draws stops it at its next step, not at its end");
+		if (!loading_stopped) printf("         it took all %d steps\n", loading_steps);
+		CHECK(r == RES_DEAD, "and the wait loop still reads the ERROR: the game never started");
+		plat_resident_on_loading(NULL);
+	}
+
+	/* Core Settings' list (src/coreopts_page.c): the last option's
+	 * OPTMORE lines are waited for and handed over with the rest */
+	printf("a core's options, a long list carried on:\n");
+	snprintf(path, sizeof path, "/tmp/zyperos-resident-check-opts-%d.sock", (int)getpid());
+	unlink(path);
+	listener = socket(AF_UNIX, SOCK_STREAM, 0);
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
+	if (listener < 0 || bind(listener, (struct sockaddr *)&a, sizeof a) != 0 || listen(listener, 1) != 0) {
+		printf("FAIL: no socket at %s\n", path);
+		return 1;
+	}
+	if ((pid = fork()) == 0) fake_options(listener);
+	close(listener);
+	setenv("ZYPEROS_DIATOM_SOCKET", path, 1);
+	CHECK(plat_resident_options(option_line, NULL, SYNC_MS) && options_lines == 4,
+	      "both OPTION lines and the two OPTMORE lines after the last, which came later");
+	CHECK(strstr(options_got, "OPTMORE\tkey=gambatte_gb_palette_twb64_1\tvalues=TWB64 100 - Precure Marble Raspberry\n") != NULL,
+	      "  ...the last one too");
+	CHECK(plat_resident_sync_line("NOPE\t", out, sizeof out, SYNC_MS) && !strcmp(out, "NOPE\tthere"),
+	      "and the next answer is the next line, none of the list's left behind");
+	kill(pid, SIGTERM);
+	waitpid(pid, NULL, 0);
+	unlink(path);
 
 	/* The pid file a resident the launcher started again goes in, where
 	 * launch.sh looks before it starts one of its own */

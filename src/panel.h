@@ -713,6 +713,7 @@ extern int g_saver_s;
 extern const int CHARGE_LIMITS[4];
 extern int g_charge_limit;
 extern bool g_usb_auto;
+extern bool g_up_test;
 extern unsigned g_usb_wait;
 extern bool shot_usb_menu;
 extern const char *const BATT_IDS[BATT_MODES];
@@ -757,6 +758,7 @@ void saver_save(int seconds);
 void charge_limit_apply(void);
 void clock24_save(bool on);
 void usb_auto_save(bool on);
+void up_channel_save(bool test);
 bool shot_time(time_t *t);
 wifi_state menu_wifi(char *ssid, int cap);
 bool xfer_link_up(void);
@@ -849,7 +851,10 @@ leave_end panel_leave_run(app *a, void (*backdrop)(app *, void *, float),
                           void *ctx);
 int menu_measure(const menu_row *rows, int n, const char *heading);
 p2_state p2_row_state(void);
-void player2_page(app *a, SDL_Texture *bg);
+/* NES Player 2's page over the paused game (src/player2_screen.c). True when
+ * X closed it: X is Quit from the page as from the in-game menu's rows, and
+ * the caller, the menu, quits the game as its Quit row does. */
+bool player2_page(app *a, SDL_Texture *bg);
 bool is_port(const system_cfg *s);
 
 /* SELECT: MP4, over whatever is on screen */

@@ -64,6 +64,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/inotify.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -151,19 +152,21 @@ static int find_files(void)
 	return (host_state[0] || fixed_role) && role_file[0] ? 0 : -1;
 }
 
+/* DEFAULTS' text, kept for the board's diagnostics (log_facts) */
+static char defaults[4096];
+
 /* ROLE=host or ROLE=device in DEFAULTS, a line of its own (rule.c) */
 static const char *read_fixed(void)
 {
-	char text[2048];
 	ssize_t got;
 	int fd = open(DEFAULTS, O_RDONLY | O_CLOEXEC);
 
 	if (fd < 0)
 		return NULL;
-	got = read(fd, text, sizeof text - 1);
+	got = read(fd, defaults, sizeof defaults - 1);
 	close(fd);
-	text[got > 0 ? got : 0] = '\0';
-	return ur_fixed_role(text);
+	defaults[got > 0 ? got : 0] = '\0';
+	return ur_fixed_role(defaults);
 }
 
 static unsigned now_ms(void)
@@ -412,10 +415,98 @@ static int line_probe(void)
 	return ran;
 }
 
+/* A board's own diagnostics, named in its DEFAULTS (rule.c, ur_default):
+ *
+ * - FACTS_REGULATORS, regulators by their names, each one's state, voltage
+ *   and users (/sys/class/regulator): the R36S's vcc_host, the OTG port's
+ *   5 V as the controller's vbus-supply, usb_midu, the RK817's boost, and
+ *   otg_switch, the RK817's switch out of its charger input (the DC side);
+ * - FACTS_PX30_USB2PHY, the RK3326's USB2 PHY's GRF base: its OTG port's
+ *   status and control registers (rule.c, ur_usb2phy_line), read through
+ *   /dev/mem, read-only. The R36S's device tree leaves that port disabled,
+ *   so no driver reads its ID pin or its B-valid there; the kernel's PHY
+ *   driver reads the same status register for the host port every minute,
+ *   so reading it is safe.
+ *
+ * What test.6 asks of the R36S's port (2026-11-29): whether its 5 V reaches
+ * the regulators that feed it, and whether the PHY sees its ID pin, its 5 V
+ * and its lines move at a plug. Nothing written to any of them. */
+static const volatile unsigned *phy_grf; /* the GRF page, mapped once */
+static int phy_grf_tried;
+static char phy_grf_why[96];             /* why it is not, for the facts */
+
+static void phy_grf_map(void)
+{
+	char v[32];
+	unsigned long base;
+	long page = sysconf(_SC_PAGESIZE);
+	void *m;
+	int fd;
+
+	if (phy_grf_tried) return;
+	phy_grf_tried = 1;
+	if (!ur_default(defaults, "FACTS_PX30_USB2PHY", v, sizeof v) || page <= 0)
+		return;
+	base = strtoul(v, NULL, 0);
+	if (!base || (base & ((unsigned long)page - 1))) {
+		snprintf(phy_grf_why, sizeof phy_grf_why, "unread (%.32s is not a page's start)", v);
+		return;
+	}
+	if ((fd = open("/dev/mem", O_RDONLY | O_SYNC | O_CLOEXEC)) < 0) {
+		snprintf(phy_grf_why, sizeof phy_grf_why, "unread (/dev/mem: %s)", strerror(errno));
+		return;
+	}
+	m = mmap(NULL, (size_t)page, PROT_READ, MAP_SHARED, fd, (off_t)base);
+	if (m == MAP_FAILED)
+		snprintf(phy_grf_why, sizeof phy_grf_why, "unread (its mapping: %s)", strerror(errno));
+	else
+		phy_grf = m;
+	close(fd);
+}
+
+/* The named regulator's facts in words, "-" when it is not found */
+static void regulator_words(const char *name, char *out, size_t n)
+{
+	DIR *d = opendir("/sys/class/regulator");
+	struct dirent *e;
+
+	snprintf(out, n, "-");
+	while (d && (e = readdir(d))) {
+		char path[320], got[64], st[32], uv[32], us[16];
+
+		if (e->d_name[0] == '.') continue;
+		snprintf(path, sizeof path, "/sys/class/regulator/%s/name", e->d_name);
+		if (read_line(path, got, sizeof got) < 0 || strcmp(got, name)) continue;
+		snprintf(path, sizeof path, "/sys/class/regulator/%s/state", e->d_name);
+		int has_st = read_line(path, st, sizeof st) == 0;
+		snprintf(path, sizeof path, "/sys/class/regulator/%s/microvolts", e->d_name);
+		int has_uv = read_line(path, uv, sizeof uv) == 0;
+		snprintf(path, sizeof path, "/sys/class/regulator/%s/num_users", e->d_name);
+		int has_us = read_line(path, us, sizeof us) == 0;
+
+		ur_regulator_line(has_st ? st : NULL, has_uv ? uv : NULL, has_us ? us : NULL, out, n);
+		break;
+	}
+	if (d) closedir(d);
+}
+
+/* Each second for FACTS_BURST_MS after the role is set, or after a USB
+ * device or the gadget controller comes or goes, the facts said even when
+ * none changed: a plug's first
+ * seconds, where a line or a session can come and go between two changes */
+#define FACTS_BURST_MS 10000u
+static unsigned burst_until, burst_said;
+static void facts_burst(void)
+{
+	burst_until = now_ms() + FACTS_BURST_MS;
+	burst_said = now_ms() - FACTS_MS;
+}
+
 static void log_facts(void)
 {
 	static char last[4096];
 	static int said;
+	int each = (int)(burst_until - now_ms()) > 0 && now_ms() - burst_said >= FACTS_MS - 50;
 	char all[4096] = "", path[320], v[512], line[700];
 	size_t used = 0;
 	DIR *d;
@@ -504,6 +595,25 @@ static void log_facts(void)
 		}
 		closedir(d);
 	}
+	{
+		char names[256], *tok, *save = NULL;
+
+		if (ur_default(defaults, "FACTS_REGULATORS", names, sizeof names))
+			for (tok = strtok_r(names, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
+				char what[300];
+
+				regulator_words(tok, v, sizeof v);
+				snprintf(what, sizeof what, "regulator %.60s", tok);
+				ADD(what, v);
+			}
+	}
+	phy_grf_map();
+	if (phy_grf) {
+		ur_usb2phy_line((long)phy_grf[0x120 / 4], (long)phy_grf[0x100 / 4], v, sizeof v);
+		ADD("PHY otg-port", v);
+	} else if (phy_grf_why[0]) {
+		ADD("PHY otg-port", phy_grf_why);
+	}
 	if ((d = opendir("/sys/bus/usb/devices"))) {
 		while ((e = readdir(d))) {
 			char vid[16], pid[16], prod[128], what[300];
@@ -522,10 +632,13 @@ static void log_facts(void)
 		closedir(d);
 	}
 #undef ADD
-	if (said && !strcmp(all, last))
+	if (said && !strcmp(all, last) && !each)
 		return;
+	if (each) burst_said = now_ms();
+	log_to_kernel(!said ? "usbrole: the port's facts, at the start:\n"
+	              : strcmp(all, last) ? "usbrole: the port's facts changed:\n"
+	              : "usbrole: the port's facts, the same a second on (10 s after a role or a plug):\n");
 	snprintf(last, sizeof last, "%s", all);
-	log_to_kernel(said ? "usbrole: the port's facts changed:\n" : "usbrole: the port's facts, at the start:\n");
 	said = 1;
 	for (char *l = all, *nl; *l; l = nl + 1) {
 		if (!(nl = strchr(l, '\n'))) break;
@@ -614,6 +727,7 @@ static unsigned follow_pin(void)
 				         want, why, udc[0] ? udc : "-");
 				log_to_kernel(line);
 				snprintf(role, sizeof role, "%s", want);
+				facts_burst();
 			}
 			close(fd);
 		}
@@ -804,8 +918,12 @@ int main(void)
 		/* The pin's cable, and the charger's input, which can settle
 		 * after it */
 		if (strstr(msg, "/extcon/") || strstr(msg, "/power_supply/") ||
-		    strstr(msg, "/usb1/1-") || (fixed_role && (strstr(msg, "/udc/") || strstr(msg, "/usb"))))
+		    strstr(msg, "/usb1/1-") || (fixed_role && (strstr(msg, "/udc/") || strstr(msg, "/usb")))) {
+			/* a plug's first seconds said each second (log_facts) */
+			if (fixed_role && (strstr(msg, "/usb1/1-") || strstr(msg, "/udc/")))
+				facts_burst();
 			again = follow_pin();
+		}
 		else if (!strncmp(msg, "add@", 4) && last && !strncmp(last, "/controlC", 9) &&
 		         atoi(last + 9) > 0)
 			dac_full(atoi(last + 9));

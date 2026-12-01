@@ -18,6 +18,13 @@ HAS_PORT_TURN=1
 HAS_ZYHOME=1
 HAS_USBDRIVE=1
 HAS_OFF_PENDING=1
+# Your PICO-8 (ZyperOS/pico8/PICO-8.sh): the joypad as SDL knows it, for the
+# mapping line that puts O and X where fake08 has them (src/p8pad.h): its
+# GUID with its name, the name's CRC-16, and the d-pad's four from SDL's
+# button 10 (after A, B, X, Y, L1, R1, L2, R2, SELECT and START). Its panel
+# PICO-8 reads off the DRM display.
+export ZYPEROS_SDL_PAD="190043d2010000000221000000010000,gkd_pixel2_joypad," ZYPEROS_SDL_PAD_CRC=d243 \
+	ZYPEROS_SDL_PAD_DPAD=10
 # The equalizer over a port's sound runs into the RK817's dmix, the one
 # every program mixes into (plastron's /etc/asound.conf); and your PICO-8's,
 # with a USB-C DAC in, into the DAC's own chain there, "usb" (its software

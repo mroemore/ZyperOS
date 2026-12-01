@@ -3,8 +3,10 @@
   - A core that runs one game per load is opened afresh for each game. PrBoom
     keeps its menus and episodes in statics that its next game does not reset:
     in a resident Diatom, The Ultimate Doom after Doom II had two Quit Game
-    rows, and a mod's episodes stayed in the next game's menu (1.0.5). The
-    stub, named PrBoom (STUBCORE_NAME), counts the games it loaded since it
+    rows, and a mod's episodes stayed in the next game's menu (1.0.5).
+    flycast2021 (Flycast) keeps its render state in statics: its second game
+    in a resident Diatom never finished its warmup (rc.6). The stub, named
+    PrBoom or Flycast (STUBCORE_NAME), counts the games it loaded since it
     was opened (STUBCORE_INIT_LOG): 1 at each of two games. Named otherwise
     it is kept open and counts 1, then 2.
   - A core ZyperOS did not ship is opened afresh for each game too (#304: a
@@ -89,7 +91,8 @@ def inits(path):
     except OSError: return []
 
 # One game per load: PrBoom, two games in one Diatom
-for name, want in (("PrBoom", ["loads=1", "loads=1"]), ("diatom-stub", ["loads=1", "loads=2"])):
+for name, want in (("PrBoom", ["loads=1", "loads=1"]), ("Flycast", ["loads=1", "loads=1"]),
+                   ("diatom-stub", ["loads=1", "loads=2"])):
     log = f"{TMP}/{name}.loads"
     r = Run(name, STUBCORE_NAME=name, STUBCORE_INIT_LOG=log)
     r.pump(30, "READY")
@@ -100,8 +103,8 @@ for name, want in (("PrBoom", ["loads=1", "loads=1"]), ("diatom-stub", ["loads=1
         r.send("STOP")
         r.pump(30, "EXIT")
     r.close()
-    if name == "PrBoom":
-        check("a core named PrBoom is opened afresh for each game", inits(log) == want, inits(log))
+    if name != "diatom-stub":
+        check(f"a core named {name} is opened afresh for each game", inits(log) == want, inits(log))
     else:
         check("any other core stays open between games", inits(log) == want, inits(log))
 

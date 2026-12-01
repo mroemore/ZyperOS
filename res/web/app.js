@@ -2640,6 +2640,10 @@ $('sgdbdel').addEventListener('click', delSgdb);
  * here, or chosen, to go to the handheld. An image with no release key takes
  * no update at all, and the page says so (/api/update's "on" and "why"). */
 const RELEASES = 'https://api.github.com/repos/tarikbc/ZyperOS/releases/latest';
+/* On the handheld's Test channel (/api/update's "channel", docs/updates.md
+ * "Channels"), the release list too: its newest release candidate, as the
+ * update program picks it, when newer than the latest release */
+const RELEASE_LIST = 'https://api.github.com/repos/tarikbc/ZyperOS/releases?per_page=30';
 let upd = null;           /* the handheld: /api/update */
 let rel = null;           /* GitHub's newest: { version, notes, assets: name -> { size, url } } */
 let relWhy = '';          /* why there is none */
@@ -2666,12 +2670,39 @@ async function newest() {
 		if (r.status === 404) { relWhy = t('update.no_release'); return; }
 		if (r.status === 403 || r.status === 429) { relWhy = t('gh.limit'); return; }
 		if (!r.ok) { relWhy = t('gh.answered_stop', r.status); return; }
-		const j = await r.json();
-		const assets = {};
-		for (const a of j.assets || []) assets[a.name] = { size: a.size, url: a.browser_download_url };
-		rel = { version: String(j.tag_name || '').replace(/^v/, ''), assets };
+		rel = relOf(await r.json());
 	} catch (e) {
 		relWhy = t('update.no_github');
+		return;
+	}
+	if (upd && upd.channel === 'test') rel = await newestTest(rel);
+}
+
+function relOf(j) {
+	const assets = {};
+	for (const a of j.assets || []) assets[a.name] = { size: a.size, url: a.browser_download_url };
+	return { version: String(j.tag_name || '').replace(/^v/, ''), assets };
+}
+
+/* The Test channel's pick (update/channel.c's rule): a published
+ * pre-release tagged v<a.b.c>-rc.<n> with this handheld's list, the newest,
+ * when newer than the latest release; never a draft, a test card or a kit.
+ * No list to read: the latest release, as on Stable */
+async function newestTest(stable) {
+	try {
+		const r = await fetch(window.ZYPEROS_RELEASE_LIST || RELEASE_LIST, { headers: { Accept: 'application/vnd.github+json' } });
+		if (!r.ok) return stable;
+		const list = 'ZyperOS-' + upd.device + '-update.txt';
+		let rc = null;
+		for (const j of await r.json()) {
+			if (j.draft || !j.prerelease || !/^v\d+\.\d+\.\d+-rc\.\d+$/.test(j.tag_name || '')) continue;
+			if (!(j.assets || []).some((a) => a.name === list)) continue;
+			const c = relOf(j);
+			if (!rc || vcmp(c.version, rc.version) > 0) rc = c;
+		}
+		return rc && vcmp(rc.version, stable.version) > 0 ? rc : stable;
+	} catch (e) {
+		return stable;
 	}
 }
 

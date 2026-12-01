@@ -92,15 +92,15 @@ ja = ファイル、またはカードを USBメモリとして
 it = file, o la scheda come chiavetta USB
 
 [xfer.tile_phone_sub]
-note = The small line under Phone in the same list: USB File Transfer in the phone's own browser, over its USB tethering (xfer.phone_said). Lowercase. One line at meta size, two at most.
-en = files in the phone's browser
-zh-Hans = 在手机网页中传文件
-es = archivos en el navegador del celular
-pt-BR = arquivos no navegador do celular
-fr = fichiers dans le navigateur du téléphone
-de = Dateien im Browser des Handys
-ja = スマートフォンのブラウザでファイルを転送
-it = file nel browser del telefono
+note = The small line under Phone in the same list: what the phone on the cable gives (#481, 2026-11-30): first its internet, over its USB tethering (the handheld goes online through it), or USB File Transfer in the phone's own browser, which MENU opens on that link. "its" is the phone's (the row's name, Phone). Lowercase. One line at meta size, two at most.
+en = its internet, or files in its browser
+zh-Hans = 用手机上网，或在手机网页中传文件
+es = su internet, o archivos en su navegador
+pt-BR = a internet dele, ou arquivos no navegador
+fr = sa connexion, ou des fichiers dans son navigateur
+de = sein Internet, oder Dateien im Browser
+ja = スマートフォンのネット、またはブラウザでファイル転送
+it = la sua connessione, o file nel suo browser
 
 [xfer.tile_computer]
 note = A tile of What did you plug in?: a computer, which the handheld does not power; it says to plug the cable in again. Also the heading of that message. One line. tight.
@@ -202,15 +202,15 @@ ja = ケーブルを挿し直すか、USB-A - USB-C ケーブルを使って�
 it = Ricollega il cavo, oppure usa un cavo da USB-A a USB-C: si collega sempre.
 
 [xfer.phone_said]
-note = After the player answers Phone: the handheld now powers the phone and is its USB host (a phone takes the side of a USB-C to USB-C cable that waits for power, so the handheld gives it, 2026-11-13), and what the phone must do: turn on its USB tethering, which shares the phone's network over the cable. Then USB File Transfer opens on the handheld by itself, its address for the phone's browser. Android's own names: Settings > Network & internet > Hotspot & tethering > USB tethering (Samsung: Connections > Mobile Hotspot and Tethering); use each language's Android word for tethering. Over any screen but a game, under the heading xfer.tile_phone, until the cable comes out or File Transfer opens. Never say "power" here. Up to four balanced lines at the menu's size, else six at the smaller.
-en = On the phone, turn on USB tethering (Settings, Hotspot and tethering). USB File Transfer then opens here.
-zh-Hans = 请在手机上打开“USB 网络共享”（设置 > 热点和网络共享）。之后 USB 文件传输会在这里打开。
-es = En el celular, activa la conexión USB compartida (Ajustes, Hotspot y conexión compartida). Después se abre aquí Transferir USB.
-pt-BR = No celular, ative o tethering USB (Configurações, Ponto de acesso e tethering). Em seguida, o Transferir USB abre aqui.
-fr = Sur le téléphone, activez le partage de connexion USB (Paramètres, Point d'accès et partage de connexion). Le Transfert USB s'ouvre ensuite ici.
-de = Schalte am Handy USB-Tethering ein (Einstellungen, Hotspot und Tethering). Danach öffnet sich hier der USB-Transfer.
-ja = スマートフォンで「USB テザリング」をオンにしてください（設定 > アクセス ポイントとテザリング）。そのあと、ここで USB ファイル転送が開きます。
-it = Sul telefono, attiva il tethering USB (Impostazioni, Hotspot e tethering). Poi qui si apre Trasferisci USB.
+note = After the player answers Phone: the handheld now powers the phone and is its USB host (a phone takes the side of a USB-C to USB-C cable that waits for power, so the handheld gives it, 2026-11-13), and what the phone must do: turn on its USB tethering, which shares the phone's network over the cable. Then the handheld goes online through the phone (the top bar's link mark shows it); USB File Transfer no longer opens by itself (#481, 2026-11-30). Android's own names: Settings > Network & internet > Hotspot & tethering > USB tethering (Samsung: Connections > Mobile Hotspot and Tethering); use each language's Android word for tethering. Over any screen but a game, under the heading xfer.tile_phone, until the cable comes out or the phone's network has its address. Never say "power" here. Up to four balanced lines at the menu's size, else six at the smaller.
+en = On the phone, turn on USB tethering (Settings, Hotspot and tethering). The handheld then goes online through the phone.
+zh-Hans = 请在手机上打开“USB 网络共享”（设置 > 热点和网络共享）。之后掌机会通过手机上网。
+es = En el celular, activa la conexión USB compartida (Ajustes, Hotspot y conexión compartida). Después la consola se conecta a internet a través del celular.
+pt-BR = No celular, ative o tethering USB (Configurações, Ponto de acesso e tethering). Em seguida, o console fica online pelo celular.
+fr = Sur le téléphone, activez le partage de connexion USB (Paramètres, Point d'accès et partage de connexion). La console se connecte ensuite à internet par le téléphone.
+de = Schalte am Handy USB-Tethering ein (Einstellungen, Hotspot und Tethering). Danach ist die Konsole über das Handy online.
+ja = スマートフォンで「USB テザリング」をオンにしてください（設定 > アクセス ポイントとテザリング）。そのあと、本体はスマートフォン経由でインターネットにつながります。
+it = Sul telefono, attiva il tethering USB (Impostazioni, Hotspot e tethering). Poi la console va online tramite il telefono.
 
 [xfer.phone_tip]
 note = Under xfer.phone_said, smaller and dimmer: what a phone with no USB tethering does, and Flash Drive. Some Android devices have no USB tethering at all (the AYN Thor, an Android gaming handheld, has it neither in Settings nor in its USB notification, 2026-11-13): for them, Wi-Fi File Transfer, or the adapter. Flash Drive does not work on this cable, as the phone is the USB device here, not the computer that opens a drive: a USB-C to USB-A adapter (an OTG adapter) on the phone and a USB-A to USB-C cable make the phone the side that gives power and opens the drive. Name Wi-Fi File Transfer and the adapter as xfer.iphone_said does. Never say "power" here. Up to three balanced lines at the smaller size.

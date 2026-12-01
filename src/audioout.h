@@ -63,6 +63,30 @@ aout_dest   aout_resolve(const aout_state *s);
  * Never NULL, so a caller can always print or compare it. */
 const char *aout_device(const aout_state *s);
 
+/* ---- who holds a Bluetooth headset ------------------------------------------
+ *
+ * bluealsa 3.1 gives a headset's A2DP stream to one program at a time
+ * (measured 2026-09-25), so it is handed between them rather than shared:
+ * MP4 while it is heard, a game while one runs or waits under its menu, and
+ * the launcher on its own screens, for its interface sounds and its menu
+ * music (DESIGN.md 9). Tarik, 2026-11-30: "let's have sounds on bluetooth.
+ * delay is negligible". The one letting go always does so before the next
+ * one opens it (src/aout_route.c). */
+typedef enum {
+	AOUT_HOLDS_LAUNCHER = 0,
+	AOUT_HOLDS_DIATOM,
+	AOUT_HOLDS_MP4,
+} aout_holder;
+
+/* `mp4_heard`: MP4 plays, or was just asked to (mp4c_heard); `in_game`: from
+ * a game's launch until the shelf, its in-game menu included */
+aout_holder aout_headset_holder(bool mp4_heard, bool in_game);
+
+/* Whether the system mixes a device for any number of programs at once: the
+ * codec's default ("" or "default", a dmix) and the DAC's AOUT_USB_DEVICE.
+ * Anything else is a headset's PCM, one program's at a time. */
+bool aout_device_mixed(const char *dev);
+
 /* For the menu: "Auto" / "Speaker", and what Auto currently resolves to:
  * aout_dest_name in English, for the log, and aout_dest_label in the
  * language that is on, for the row. */

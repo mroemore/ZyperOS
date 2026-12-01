@@ -183,6 +183,7 @@
 #include "place.h"
 #include "pminstall.h"
 #include "portload.h"
+#include "loadstate.h"
 #include "powerscreens.h"
 #include "raqueue.h"
 #include "shelfbuild.h"
@@ -4118,6 +4119,7 @@ static void status_gather(status_marks *m, bool moving)
 	m->held = chg && charge_held();
 	xs_mark(m);
 	m->usb = g_usb_wait != 0;
+	m->tether = net_via_phone();
 	/* System Update at work behind the screen, and how far its download is:
 	 * not on its own page, which shows it whole */
 	if (!g_up_shown && up_working()) {
@@ -4744,8 +4746,32 @@ bool net_internet(bool *metered)
 	return out;
 }
 
+/* Online through a phone's USB tethering: the route out to the internet
+ * with the lowest metric is the phone's link (phonelink_way_out's metered),
+ * Wi-Fi or not. The top bar's link mark (#481). /proc/net/route alone, no
+ * fork, so it may be asked on every draw; read again at most twice a
+ * second, as net_internet's is. */
+bool net_via_phone(void)
+{
+	static unsigned at;
+	static bool via;
+	unsigned now = plat_now_ms();
+
+	if (!at || now - at >= 500u) {
+		char route[4096];
+		FILE *f = fopen("/proc/net/route", "r");
+		size_t n = f ? fread(route, 1, sizeof route - 1, f) : 0;
+
+		if (f) fclose(f);
+		route[n] = '\0';
+		phonelink_way_out(false, route, &via);
+		at = now ? now : 1;
+	}
+	return via;
+}
+
 /* USB File Transfer has a link without Wi-Fi: the cable to a computer, or a
- * phone's tethering that has its address (only looked at: phone_link_due
+ * phone's tethering that has its address (only looked at: phone_link_follow
  * set it up). MENU's build and the lists that name its rows ask the same. */
 bool xfer_link_up(void)
 {
@@ -4829,6 +4855,75 @@ static bool up_network(void)
 static su_view g_up;
 unsigned g_up_read_at;
 
+/* MENU > Update Channel (docs/updates.md, "Channels"): Stable as it ships,
+ * or Test, release candidates too. Kept in the device's settings as
+ * update_channel, which an update leaves where it is (.userdata), and said
+ * to the update program on every look and download the launcher starts
+ * (up_spawn). */
+bool g_up_test;
+/* The channel changed while the program was at work: a look on the new one
+ * once it is free (tick_update_daily) */
+static bool g_up_channel_due;
+
+/* The setting's copy in the update folder (update_channel: stable or test),
+ * for the update program and the image's switch at the next start
+ * (update/apply.sh), which cannot read the settings database: a download
+ * started on Test may end after the player went back to Stable, and what
+ * makes a test build installable asks this copy, so Stable never installs
+ * one. Written whole, synced and renamed, and only when it changes: every
+ * start asks, and a rewrite at every start is a rename on the card that a
+ * power cut soon after can leave half done (db_write_boot_env). */
+static void up_channel_copy(void)
+{
+	char p[512], tmp[520], was[16] = "";
+	const char *now = g_up_test ? "test" : "stable";
+	FILE *f;
+	bool ok;
+
+	up_path(p, sizeof p, "update_channel");
+	if ((f = fopen(p, "r"))) {
+		if (!fgets(was, sizeof was, f)) was[0] = 0;
+		fclose(f);
+		was[strcspn(was, "\r\n")] = 0;
+		if (!strcmp(was, now)) return;
+	}
+	up_path(tmp, sizeof tmp, "");
+	mkdir(tmp, 0755);
+	snprintf(tmp, sizeof tmp, "%s.tmp", p);
+	if (!(f = fopen(tmp, "w"))) return;
+	fprintf(f, "%s\n", now);
+	ok = fflush(f) == 0 && fsync(fileno(f)) == 0;
+	ok = fclose(f) == 0 && ok;
+	if (ok && !rename(tmp, p)) sync();   /* the rename too, before a power cut */
+	else remove(tmp);
+}
+
+static void up_channel_load(bool shot)
+{
+	char v[8];
+
+	db_get_str(db_dev(), "update_channel", v, sizeof v, "stable");
+	g_up_test = !strcmp(v, "test");
+	if (g_up_test) fprintf(stderr, "update: channel test\n");
+	if (!shot && up_have()) up_channel_copy();
+}
+
+/* A change looks again at once on the new channel: what the last look
+ * found was the other channel's (back on Stable, the program also drops a
+ * test build staged and not yet in) */
+void up_channel_save(bool test)
+{
+	if (test == g_up_test) return;
+	g_up_test = test;
+	db_set_str(db_dev(), "update_channel", test ? "test" : "stable");
+	if (up_have()) up_channel_copy();
+	fprintf(stderr, "update: channel %s, chosen in MENU\n", test ? "test" : "stable");
+	g_up_read_at = 0;
+	if (!up_have()) return;
+	if (up_running()) g_up_channel_due = true;
+	else up_spawn("check");
+}
+
 /* Everything the screen shows, read again at most four times a second: the
  * build asks every frame, and these files are on the card */
 const su_view *up_view(bool now)
@@ -4874,6 +4969,7 @@ const su_view *up_view(bool now)
 		if (f) fclose(f);
 	}
 	if (!plat_battery(&g_up.battery, &g_up.charging)) { g_up.battery = 100; g_up.charging = true; }
+	g_up.test = g_up_test;
 	/* The card's free room beside what the update needs, while it says
 	 * so: the page shows it as it changes */
 	if (g_up.st.state == SU_SPACE) {
@@ -4911,11 +5007,12 @@ void up_spawn(const char *cmd)
 {
 	char prog[512], dev[64];
 	const char *slash = strrchr(P_USERDATA, '/');
-	char *argv[] = { prog, (char *)cmd, "--card", (char *)P_CARD, "--device", dev, NULL };
+	char *argv[] = { prog, (char *)cmd, "--card", (char *)P_CARD, "--device", dev,
+	                 "--channel", g_up_test ? "test" : "stable", NULL };
 
 	snprintf(prog, sizeof prog, "%s/zyperos-update", P_ROOT);
 	snprintf(dev, sizeof dev, "%s", slash ? slash + 1 : P_USERDATA);
-	fprintf(stderr, "update: %s\n", cmd);
+	fprintf(stderr, "update: %s%s\n", cmd, g_up_test ? " (test channel)" : "");
 	plat_spawn_detached(argv, NULL, P_ROOT);
 	g_up_read_at = 0;
 }
@@ -5064,6 +5161,11 @@ void tick_update_daily(bool in_game)
 		up_news("update.told", T(S_UPDATE_NEWS_AVAILABLE), v->st.version, in_game);
 	if (!v->running && v->st.state == SU_READY)
 		up_news("update.ready_told", T(S_UPDATE_NEWS_READY), v->st.version, in_game);
+	if (g_up_channel_due && !v->running) {
+		g_up_channel_due = false;
+		up_spawn("check");
+		return;
+	}
 	switch (su_auto_step(&au, v, t, (long long)time(NULL))) {
 	case SU_AUTO_RESUME:
 		fprintf(stderr, "update: the download was cut short: going on\n");
@@ -6867,6 +6969,10 @@ int main(int argc, char *argv[])
 		 * (src/lights_screen.c) */
 		else if (!strcmp(argv[i], "--lights-page") && i + 1 < argc)
 			shot_lights = atoi(argv[++i]);
+		/* --coreopts-page ROW: Core Settings drawn for a host shot
+		 * (src/coreopts_page.c), definitions from the userdata fixture */
+		else if (!strcmp(argv[i], "--coreopts-page") && i + 1 < argc)
+			shot_coreopts = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--look-page") && i + 1 < argc) {
 			shot_look_page = argv[++i];
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
@@ -7109,7 +7215,7 @@ int main(int argc, char *argv[])
 				i++;
 			}
 		}
-		/* --gm-tab N: the in-game menu's tab, 0 Game, 1 Display, 2 Controls */
+		/* --gm-tab N: 0 Game, 1 Display, 2 Controls, 3 Achievements */
 		else if (!strcmp(argv[i], "--gm-tab") && i + 1 < argc) shot_gamemenu_tab = atoi(argv[++i]);
 		/* --dmode NAME: every system's display mode, for a shot of its row
 		 * and its caption (display.<TAG>'s value: stretch, aspect, ...) */
@@ -7249,6 +7355,13 @@ int main(int argc, char *argv[])
 		else if (!strcmp(argv[i], "--portload-later")) g_port_loading_later = true;
 		else if (!strcmp(argv[i], "--portload") && i + 1 < argc)
 			shot_portload = argv[++i];
+		/* --loadstate start|continue|load|reset: a game's loading picture */
+		else if (!strcmp(argv[i], "--loadstate") && i + 1 < argc)
+			shot_loadstate = argv[++i];
+		else if (!strcmp(argv[i], "--loadstate-stage") && i + 1 < argc)
+			shot_loadstate_stage = argv[++i];
+		else if (!strcmp(argv[i], "--loadstate-fill") && i + 1 < argc)
+			shot_loadstate_fill = (float)atof(argv[++i]);
 		/* --pico8-page: the page A opens on Splore while your PICO-8 is not
 		 * on the card (src/pico8.h) */
 		else if (!strcmp(argv[i], "--pico8-page")) g_p8_shot = true;
@@ -8208,6 +8321,8 @@ int main(int argc, char *argv[])
 		plat_resident_on_hotkey(on_hotkey);
 		g_hotkey_app = &a;
 		plat_resident_on_tick(on_game_tick);
+		/* A start or resume still loading at hold-load: its picture */
+		plat_resident_on_loading(loadstate_answer);
 		plat_resident_on_battery_empty(battery_empty);
 		/* The downloads' lanes go on behind every screen while it rests
 		 * (src/dlq.h); tick_theme steps them as one draws. What each step
@@ -8469,6 +8584,7 @@ int main(int argc, char *argv[])
 	clock24_load();
 	batt_icon_load();
 	if (!shot_path) usb_auto_load();
+	up_channel_load(shot_path != NULL);
 	if (shot_path && shot_st.h24 >= 0) g_clock24 = shot_st.h24;
 	if (shot_path && shot_st.icon >= 0) g_batt_mode = shot_st.icon;
 	a.sys_cursor = 0;
@@ -8607,10 +8723,11 @@ int main(int argc, char *argv[])
 		if (shot_shots_delete_now && shots_shelf(&a, a.sys_cursor) && a.view[a.sys_cursor].list.count > 0)
 			shots_delete_now(&a, &a.view[a.sys_cursor]);
 		if (a.screen == SCREEN_GAMES) prime_window(&a, a.sys_cursor);
-		if (shot_at >= 0 && !shot_launch && !shot_portload && !shot_poweroff &&
+		if (shot_at >= 0 && !shot_launch && !shot_portload && !shot_loadstate && !shot_poweroff &&
 		    (!shot_kb || shot_press != SHOT_STEP))
 			shot_motion(&a);
 		if (shot_portload) shot_portload_take(&a);
+		else if (shot_loadstate) shot_loadstate_take(&a);
 		else take_shot(&a);
 		goto done;
 	}
@@ -8906,12 +9023,12 @@ int main(int argc, char *argv[])
 		/* Zyper's offer of Automatic, due from a USB Accessory answer
 		 * here or in MENU > USB Device: here, so never over a game */
 		if (g_usb_offer_due && a.running) usb_offer_show(&a);
-		/* A phone's USB tethering with an address: File Transfer opens on
-		 * it, once a link (phonelink.h) */
-		if (phone_link_due(g_xs.on)) {
-			saver_stop(&a, "a phone shared its network");
-			xfer_screen_way(&a, 2);
-		}
+		/* A phone's USB tethering (phonelink.h): its link set up and its
+		 * lease asked for, the phone message gone once it has its address,
+		 * and the top bar's link mark as the route out comes and goes. No
+		 * File Transfer by itself (#481): MENU's USB File Transfer opens on
+		 * the link. */
+		phone_link_follow();
 
 		if (a.in.pressed[IN_POWER] || idle_due(&a)) { power_off(&a); break; }
 
@@ -8959,6 +9076,9 @@ int main(int argc, char *argv[])
 		/* On the shelf: menu music may play, back from a game or for the
 		 * first time since the launcher started */
 		bgm_hold(BGM_HOLD_START | BGM_HOLD_GAME, false);
+		/* ...and a Bluetooth headset is the launcher's again, for it and
+		 * the interface sounds, once the game's has let it go (aout_apply) */
+		aout_on_shelf();
 		/* ...and Zyper says each new song while it is up here */
 		song_watch();
 		/* ...and "Getting hot", when the chip has passed the trip */

@@ -172,6 +172,15 @@ bool db_game_del(db *d, const char *folder, const char *file);
  * with it, and a scrape names it again. A player's name under either file
  * goes too. True when there was a games row. */
 bool db_game_move(db *d, const char *folder, const char *from, const char *to);
+/* `title` into a row that has none, where no Rename emptied it: a row
+ * db_game_set wrote and db_game_move never moved. A row from before the
+ * library kept that mark is an import's or a Rename's, and nothing on the
+ * card tells which; it takes the title only where `keeps_name` says the
+ * game's file cannot have been renamed (an arcade set, a BIOS set, a port:
+ * src/gamern.h's gr_shown_only). Every other column stays. True when the
+ * title went in. Library scope. */
+bool db_game_title_fill(db *d, const char *folder, const char *file, const char *title,
+                        bool keeps_name);
 /* A setting's key changed, its value kept, over any setting `to` was. True
  * when there was one. */
 bool db_key_move(db *d, const char *from, const char *to);

@@ -40,6 +40,14 @@
  * something moves: every step of the bar or a pattern, each flash, and every
  * half minute otherwise to look at the level. Started by init, with respawn.
  *
+ * The board says where its battery, charger, setting and lights are, in
+ * /etc/default/gauge (BOARD; lights.h, lights_default): the Pixel 2 has no
+ * such file and gets the paths below, its four lights as LED devices
+ * battery0 to battery4. The TrimUI Brick's file names its AXP2202's battery
+ * and USB input, its card folder, and its 23 RGB LEDs as one frame (its
+ * kernel's /sys/class/led/frame), which LEDs are each of the four lights and
+ * how bright (lights.h, lights_map_parse): the same picture, in colour.
+ *
  * For trying each state without waiting on the battery, /tmp/gauge-test
  * holding "PERCENT PLUGGED [HELD]" ("60 1", "5 0", "85 1 1") stands in for
  * the battery while it is there; /tmp is empty again at every boot. SIGHUP
@@ -61,16 +69,21 @@
 
 #include "lights.h"
 
-#define BATTERY "/sys/class/power_supply/battery/capacity"
-#define STATUS  "/sys/class/power_supply/battery/status"
-#define CHARGER "/sys/class/power_supply/rk817-charger/online"
+#define BOARD   "/etc/default/gauge"
 #define TEST    "/tmp/gauge-test"
-#define MODE    "/mnt/SDCARD/.userdata/pixel2/side-lights"
 #define FIFO    "/run/gauge"
 
 #define READ_MS 1000   /* while patterns step, the battery at most this often */
 
+/* The board's (BOARD), the Pixel 2's where it says none */
+static char BATTERY[128] = "/sys/class/power_supply/battery/capacity";
+static char STATUS[128]  = "/sys/class/power_supply/battery/status";
+static char CHARGER[128] = "/sys/class/power_supply/rk817-charger/online";
+static char MODE[128]    = "/mnt/SDCARD/.userdata/pixel2/side-lights";
+
 static int led_fd[5] = { -1, -1, -1, -1, -1 };
+static int frame_fd = -1;          /* the Brick's: all its LEDs in one write */
+static struct lights_map frame_map;
 static int shown = -1;   /* what the lights show now, as bits */
 
 static long now_ms(void)
@@ -137,12 +150,48 @@ static void read_mode(struct lights_cfg *c)
 	lights_parse(c, buf);
 }
 
-/* Written only when it changes: a write is a GPIO toggle, and most wakes
- * change nothing */
+/* The board's file, its values over the Pixel 2's paths; the lights it
+ * names opened. False when it names lights it cannot have (no frame file,
+ * or groups lights_map_parse refuses). */
+static int read_board(void)
+{
+	char text[2048], v[128];
+	int count, level;
+
+	read_text(BOARD, text, sizeof text);
+	if (lights_default(text, "BATTERY", v, sizeof v)) snprintf(BATTERY, sizeof BATTERY, "%s", v);
+	if (lights_default(text, "STATUS", v, sizeof v)) snprintf(STATUS, sizeof STATUS, "%s", v);
+	if (lights_default(text, "CHARGER", v, sizeof v)) snprintf(CHARGER, sizeof CHARGER, "%s", v);
+	if (lights_default(text, "MODE", v, sizeof v)) snprintf(MODE, sizeof MODE, "%s", v);
+	if (!lights_default(text, "FRAME", v, sizeof v))
+		return 1;
+	frame_fd = open(v, O_WRONLY | O_CLOEXEC);
+	count = lights_default(text, "FRAME_LEDS", v, sizeof v) ? atoi(v) : 0;
+	level = lights_default(text, "FRAME_LEVEL", v, sizeof v) ? atoi(v) : 0;
+	lights_default(text, "FRAME_LIGHTS", v, sizeof v);
+	if (frame_fd < 0 || !lights_map_parse(&frame_map, v, count, level)) {
+		char line[256];
+
+		snprintf(line, sizeof line, "gauge: " BOARD "'s frame does not work (%s, FRAME_LIGHTS \"%s\")\n",
+		         frame_fd < 0 ? "its file would not open" : "its LEDs are not four lights", v);
+		log_to_kernel(line);
+		return 0;
+	}
+	return 1;
+}
+
+/* Written only when it changes: a write is a GPIO toggle, or a frame's
+ * transfer, and most wakes change nothing */
 static void show(int bits)
 {
 	if (bits == shown)
 		return;
+	if (frame_fd >= 0) {
+		char text[FRAME_LEDS_MAX * 7 + 1];
+		unsigned long len = lights_frame_text(&frame_map, bits, text, sizeof text);
+
+		if (len && pwrite(frame_fd, text, len, 0) < 0) { /* the lights stay as they were */ }
+	}
 	for (int i = 0; i < 5; i++)
 		if (led_fd[i] >= 0) {
 			const char *v = bits & (1 << i) ? "1" : "0";
@@ -199,13 +248,15 @@ int main(void)
 	sigset_t sigs;
 	long read_at = -READ_MS;
 
-	for (int i = 0; i < 5; i++) {
+	int board = read_board();
+
+	for (int i = 0; i < 5 && frame_fd < 0; i++) {
 		char path[64];
 
 		snprintf(path, sizeof path, "/sys/class/leds/battery%d/brightness", i);
 		led_fd[i] = open(path, O_WRONLY | O_CLOEXEC);
 	}
-	if (led_fd[0] < 0 && led_fd[4] < 0) {
+	if (!board || (frame_fd < 0 && led_fd[0] < 0 && led_fd[4] < 0)) {
 		/* No lights to drive: wait here rather than let init respawn us
 		 * over and over */
 		log_to_kernel("gauge: no battery lights in this device tree\n");

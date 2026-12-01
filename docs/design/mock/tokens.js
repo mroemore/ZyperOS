@@ -138,6 +138,20 @@ window.ZYPER_TOKENS = {
     "page-line-gap": 48,
     "page-line-gap-tight": 24,
     "foot-y": 720,
+    "load-box-w": 384,
+    "load-box-h": 328,
+    "load-cover-y": 376,
+    "load-rise": 56,
+    "load-name-mid": 592,
+    "load-line-w": 896,
+    "load-bar-w": 420,
+    "load-bar-y": 648,
+    "load-bar-h": 8,
+    "load-words-mid": 690,
+    "load-zyper-w": 192,
+    "load-zyper-h": 186,
+    "load-zyper-y": 250,
+    "load-resume-mid": 492,
     "video-band-top": 524,
     "video-step": 108,
     "video-cover-w": 90,
@@ -419,7 +433,19 @@ window.ZYPER_TOKENS = {
       "ms": 480,
       "curve": "turn"
     },
+    "sweep": {
+      "ms": 1200,
+      "curve": "turn"
+    },
     "sharpen": {
+      "ms": 200,
+      "curve": "fade"
+    },
+    "hold-load": {
+      "ms": 500,
+      "curve": "-"
+    },
+    "load-in": {
       "ms": 200,
       "curve": "fade"
     },

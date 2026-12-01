@@ -1,0 +1,333 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tarik Caramanico <tarikcaramanico@gmail.com>
+Subject: [PATCH] The Brick's LEDs: their 5 V, one transfer at a time, and a
+ whole frame in one write. TrimUI's kernel drives GPIO 107 (PD11, "led_5v")
+ high in this driver's probe; Creality's never does, so the 23 LEDs had no
+ power and nothing lit (kit 1's Hardware Check on two Bricks). The device
+ tree now names the pin (led_power_gpio), and it is on only while an LED is
+ lit, as 23 idle LEDs draw about 20 mA from the 5 V boost. A transfer holds
+ a mutex: the LED class runs each channel's write as its own work, and two
+ at once reprogrammed the controller mid-transfer ("led xfer timeout",
+ "fifo overflow" in the red Brick's kernel log). /sys/class/led/frame takes
+ every LED as RRGGBB words in one write and one transfer, packed red first
+ as TrimUI's own frames are for this controller, each channel held to
+ led_max_level (TrimUI holds its LEDs to 60). Dark, 5 V off, at a shutdown
+ and a suspend; the frame sent again at a resume
+
+---
+--- a/drivers/leds/leds-sunxi.h
++++ b/drivers/leds/leds-sunxi.h
+@@ -163,6 +163,19 @@
+ 	struct dentry *debugfs_dir;
+ 	char regulator_id[16];
+ 	struct regulator *regulator;
++	/*
++	 * plastron: one transfer at a time (xfer_lock: the LED class runs
++	 * each channel's write as its own work, and two at once reprogrammed
++	 * the controller in the middle of a transfer); the LEDs' 5 V
++	 * (power_gpio, -1 for none), on only while one of them is lit; the
++	 * brightest a channel is sent (max_level); and the frame sent again
++	 * after a resume, which took the 5 V away (resend)
++	 */
++	struct mutex xfer_lock;
++	int power_gpio;
++	bool powered;
++	u32 max_level;
++	struct work_struct resend;
+ };
+ 
+ enum {
+--- a/drivers/leds/leds-sunxi.c
++++ b/drivers/leds/leds-sunxi.c
+@@ -28,6 +28,8 @@
+ #include <linux/uaccess.h>
+ #include <linux/delay.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/ctype.h>
++#include <linux/gpio.h>
+ 
+ #include "leds-sunxi.h"
+ 
+@@ -1355,6 +1357,52 @@
+ 	led->regulator = NULL;
+ 
+ 	return 1;
++}
++
++/*
++ * plastron: the LEDs' data as it stands sent, LEDs 0 to length - 1, with
++ * xfer_lock held. The 5 V comes on first when one of them is lit and was
++ * off (all of them sent then, as each was dark without it), and goes off
++ * after a transfer that leaves them all dark: 23 LEDs idle on the 5 V
++ * boost draw about 20 mA for nothing.
++ */
++static int sunxi_led_send(struct sunxi_led *led, u32 length)
++{
++	unsigned long flags;
++	bool lit = false;
++	u32 i;
++	int ret;
++
++	for (i = 0; i < led->led_count; i++)
++		if (led->data[i] & 0xffffff) {
++			lit = true;
++			break;
++		}
++	if (lit && !led->powered && gpio_is_valid(led->power_gpio)) {
++		gpio_set_value(led->power_gpio, 1);
++		led->powered = true;
++		usleep_range(1000, 2000);
++		length = led->led_count;
++	}
++	if (!length)
++		return 0;
++
++	spin_lock_irqsave(&led->lock, flags);
++	led->length = length;
++	spin_unlock_irqrestore(&led->lock, flags);
++
++	sunxi_ledc_trans_data(led);
++	if (debug_mask & DEBUG_INFO2) {
++		dprintk(DEBUG_INFO2, "dump reg:\n");
++		led_dump_reg(led, 0, 0x30);
++	}
++	ret = sunxi_ledc_complete(led);
++
++	if (!lit && led->powered && gpio_is_valid(led->power_gpio)) {
++		gpio_set_value(led->power_gpio, 0);
++		led->powered = false;
++	}
++	return ret;
+ }
+ 
+ static int sunxi_set_led_brightness(struct led_classdev *led_cdev,
+@@ -1408,19 +1456,13 @@
+ 	new_data = (g << 16) | (r << 8) | b;
+ 	length = pcdev_group->led_num + 1;
+ 
++	mutex_lock(&led->xfer_lock);
+ 	spin_lock_irqsave(&led->lock, flags);
+ 	led->data[pcdev_group->led_num] = new_data;
+-	led->length = length;
+ 	spin_unlock_irqrestore(&led->lock, flags);
++	sunxi_led_send(led, length);
++	mutex_unlock(&led->xfer_lock);
+ 
+-	sunxi_ledc_trans_data(led);
+-	if (debug_mask & DEBUG_INFO2) {
+-		dprintk(DEBUG_INFO2, "dump reg:\n");
+-		led_dump_reg(led, 0, 0x30);
+-	}
+-
+-	sunxi_ledc_complete(led);
+-
+ 	do_gettimeofday(&end);
+ 	diff_time = 1000000 * (end.tv_sec - start.tv_sec) + end.tv_usec
+ 		- start.tv_usec;
+@@ -1665,10 +1707,101 @@
+ 	sunxi_led_set_all(led, 2, 0);
+ 
+ 	return 0;
++}
++
++/*
++ * plastron: /sys/class/led/frame, every LED in one write and one transfer:
++ * up to led_count words of six hex digits, "RRGGBB", a space or a newline
++ * between them, LED 0 first; the LEDs a write leaves out go dark. Each
++ * channel is held to max_level. Packed red, green, blue from the top, as
++ * TrimUI's own frames are for this controller in its "RGB" output mode
++ * (its led_anim, read in TrimUI's Smart Pro kernel); the per-channel LED
++ * files above pack green first, Allwinner's default, which on these WS2812
++ * LEDs likely swaps red and green, so the two are not mixed. Read, the
++ * words as they were last sent.
++ */
++static ssize_t frame_show(struct class *class, struct class_attribute *attr, char *buf)
++{
++	struct sunxi_led *led = sunxi_led;
++	ssize_t n = 0;
++	u32 i;
++
++	if (!led || !led->data)
++		return -ENODEV;
++	mutex_lock(&led->xfer_lock);
++	for (i = 0; i < led->led_count && n < PAGE_SIZE - 8; i++)
++		n += scnprintf(buf + n, PAGE_SIZE - n, "%06x%c", led->data[i] & 0xffffff,
++			       i + 1 < led->led_count ? ' ' : '\n');
++	mutex_unlock(&led->xfer_lock);
++	return n;
++}
++
++static ssize_t frame_store(struct class *class, struct class_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct sunxi_led *led = sunxi_led;
++	const char *p = buf, *end = buf + count;
++	unsigned long flags;
++	u32 i, n = 0, *words;
++	int ret;
++
++	if (!led || !led->data)
++		return -ENODEV;
++	words = kcalloc(led->led_count, sizeof(*words), GFP_KERNEL);
++	if (!words)
++		return -ENOMEM;
++	while (n < led->led_count) {
++		u32 v = 0, r, g, b;
++		int k;
++
++		while (p < end && isspace(*p))
++			p++;
++		if (p >= end)
++			break;
++		for (k = 0; k < 6; k++) {
++			int digit = p + k < end ? hex_to_bin(p[k]) : -1;
++
++			if (digit < 0) {
++				kfree(words);
++				return -EINVAL;
++			}
++			v = v << 4 | digit;
++		}
++		p += 6;
++		if (p < end && !isspace(*p)) {
++			kfree(words);
++			return -EINVAL;
++		}
++		r = min_t(u32, (v >> 16) & 0xff, led->max_level);
++		g = min_t(u32, (v >> 8) & 0xff, led->max_level);
++		b = min_t(u32, v & 0xff, led->max_level);
++		words[n++] = r << 16 | g << 8 | b;
++	}
++
++	mutex_lock(&led->xfer_lock);
++	spin_lock_irqsave(&led->lock, flags);
++	for (i = 0; i < led->led_count; i++)
++		led->data[i] = words[i];
++	spin_unlock_irqrestore(&led->lock, flags);
++	ret = sunxi_led_send(led, led->led_count);
++	mutex_unlock(&led->xfer_lock);
++	kfree(words);
++	return ret < 0 ? ret : count;
+ }
+ 
++/* plastron: after a resume, the frame the LEDs lost with their 5 V */
++static void sunxi_led_resend(struct work_struct *work)
++{
++	struct sunxi_led *led = container_of(work, struct sunxi_led, resend);
++
++	mutex_lock(&led->xfer_lock);
++	sunxi_led_send(led, 0);
++	mutex_unlock(&led->xfer_lock);
++}
++
+ static struct class_attribute led_class_attrs[] = {
+ 	__ATTR(light, 0644, led_show, NULL),
++	__ATTR(frame, 0644, frame_show, frame_store),
+ 	__ATTR_NULL,
+ };
+ 
+@@ -1685,6 +1818,7 @@
+ 	struct sunxi_led *led;
+ 	struct device *dev = &pdev->dev;
+ 	struct resource *mem_res = NULL;
++	u32 power_gpio;
+ 	int ret;
+ 
+ 	dprintk(DEBUG_INIT, "start\n");
+@@ -1730,6 +1864,28 @@
+ 
+ 	sunxi_get_para_of_property(led);
+ 
++	/*
++	 * plastron: the LEDs' 5 V, where the device tree names its GPIO by
++	 * number (led_power_gpio: the TrimUI Brick's PD11, 107, which TrimUI's
++	 * kernel requests as "led_5v" and drives high in this probe), off until
++	 * an LED is lit; and the brightest a channel is sent (led_max_level,
++	 * 255 when it says none: TrimUI holds its LEDs to 60)
++	 */
++	mutex_init(&led->xfer_lock);
++	INIT_WORK(&led->resend, sunxi_led_resend);
++	led->max_level = 255;
++	of_property_read_u32(dev->of_node, "led_max_level", &led->max_level);
++	if (led->max_level > 255)
++		led->max_level = 255;
++	led->power_gpio = -1;
++	if (!of_property_read_u32(dev->of_node, "led_power_gpio", &power_gpio) &&
++	    gpio_is_valid(power_gpio)) {
++		if (gpio_request_one(power_gpio, GPIOF_OUT_INIT_LOW, "led_5v"))
++			LED_ERR("led_5v: gpio %u not taken\n", power_gpio);
++		else
++			led->power_gpio = power_gpio;
++	}
++
+ 	err = led_regulator_request(led);
+ 	if (err < 0) {
+ 		LED_ERR("request regulator failed!\n");
+@@ -1799,6 +1955,8 @@
+ 	led_regulator_release(led);
+ 
+ eregulator:
++	if (gpio_is_valid(led->power_gpio))
++		gpio_free(led->power_gpio);
+ 	kfree(led->output_mode.str);
+ 
+ ezalloc_str:
+@@ -1833,6 +1991,12 @@
+ 
+ 	led_regulator_release(led);
+ 
++	cancel_work_sync(&led->resend);
++	if (gpio_is_valid(led->power_gpio)) {
++		gpio_set_value(led->power_gpio, 0);
++		gpio_free(led->power_gpio);
++	}
++
+ 	kfree(led->output_mode.str);
+ 	led->output_mode.str = NULL;
+ 
+@@ -1901,6 +2065,11 @@
+ 	sunxi_clk_disable(led);
+ 	led_select_gpio_state(led->pctrl, PINCTRL_STATE_SLEEP);
+ 	led_regulator_disable(led);
++	/* plastron: the 5 V off; the resume sends the frame again */
++	if (gpio_is_valid(led->power_gpio)) {
++		gpio_set_value(led->power_gpio, 0);
++		led->powered = false;
++	}
+ 
+ 	dprintk(DEBUG_SUSPEND, "finish\n");
+ 
+@@ -1915,6 +2084,7 @@
+ 	led_regulator_enable(led);
+ 	led_select_gpio_state(led->pctrl, PINCTRL_STATE_DEFAULT);
+ 	sunxi_clk_enable(led);
++	schedule_work(&led->resend);
+ 
+ 	dprintk(DEBUG_SUSPEND, "finish\n");
+ 
+@@ -1931,6 +2101,17 @@
+ #define SUNXI_LED_DEV_PM_OPS NULL
+ #endif
+ 
++/* plastron: dark at a power-off or a restart, the 5 V off */
++static void sunxi_led_shutdown(struct platform_device *pdev)
++{
++	struct sunxi_led *led = platform_get_drvdata(pdev);
++
++	if (led && gpio_is_valid(led->power_gpio)) {
++		gpio_set_value(led->power_gpio, 0);
++		led->powered = false;
++	}
++}
++
+ static const struct of_device_id sunxi_led_dt_ids[] = {
+ 	{.compatible = "allwinner,sunxi-leds"},
+ 	{},
+@@ -1939,6 +2120,7 @@
+ static struct platform_driver sunxi_led_driver = {
+ 	.probe		= sunxi_led_probe,
+ 	.remove		= sunxi_led_remove,
++	.shutdown	= sunxi_led_shutdown,
+ 	.driver		= {
+ 		.name	= "sunxi-leds",
+ 		.owner	= THIS_MODULE,

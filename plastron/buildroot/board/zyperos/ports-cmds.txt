@@ -1,7 +1,8 @@
-# The commands PortMaster's port scripts run from the system: each one's
+# The commands PortMaster and its ports' scripts run from the system: each one's
 # name, the package that puts it in the image (by its name in the image's
 # package list, board/px2/third-party-packages.md), the option that asks for
-# that package ("-" for a busybox applet, which no Buildroot option names),
+# it (a busybox applet's is BusyBox's own, CONFIG_<APPLET>, set in
+# ports-busybox.fragment beside this; "-" for one another package brings in),
 # and what runs it. board/zyperos/ports-libs.txt is the same for libraries,
 # and scripts/ports-libs.sh checks both over a built root.
 #
@@ -32,14 +33,26 @@
 # by its size (and pick none), Hollow Knight keeps a device's owner and mode
 # to put back.
 #
+#
+# And the ones PortMaster itself runs (PortMaster-GUI at 9efc198,
+# 2026-11-12): pgrep and pkill from its window (pugwash: "pgrep -f
+# love.aarch64" at its start, which stopped there on the Brick's 1.1.1-rc.7
+# with "No such file or directory: 'pgrep'"), pkill from funcs.txt's
+# pm_finish ("pkill -9 -f gptokeyb", after every port); pidof and killall
+# from the ports' scripts.
+#
 # command    package   option               run by
 bash         bash      BR2_PACKAGE_BASH     every port's script (#!/bin/bash, 1,523 ports) and PortMaster's
 python3      python3   BR2_PACKAGE_PYTHON3  PortMaster itself, and 20 ports' patchscripts, which look for it first
 zip          zip       BR2_PACKAGE_ZIP      the GameMaker ports' patchscripts, packing their assets (327 ports)
-unzip        busybox   -                    the GameMaker ports' patchscripts (57 ports; Minit says "Missing unzip!")
-xargs        busybox   -                    a port's patchscript that looks for it first
-nproc        busybox   -                    a port's script that looks for it first
-mountpoint   busybox   -                    a port's script that looks for it first
+pgrep        busybox   CONFIG_PGREP         PortMaster's window at its start (pugwash), and ports' scripts (Exhumed)
+pkill        busybox   CONFIG_PKILL         PortMaster's pm_finish closing gptokeyb, gptokeyb's SELECT + START, ports' scripts
+pidof        busybox   CONFIG_PIDOF         hundreds of ports' scripts, "kill -9 $(pidof gptokeyb)"
+killall      busybox   CONFIG_KILLALL       ports' scripts (VCMI, OpenMW)
+unzip        busybox   CONFIG_UNZIP         the GameMaker ports' patchscripts (57 ports; Minit says "Missing unzip!")
+xargs        busybox   CONFIG_XARGS         a port's patchscript that looks for it first
+nproc        busybox   CONFIG_NPROC         a port's script that looks for it first
+mountpoint   busybox   CONFIG_MOUNTPOINT    a port's script that looks for it first
 mkswap       util-linux -                   Deponia, for its swap, which it goes on without
 swapon       util-linux -                   Deponia, for its swap
 swapoff      util-linux -                   Deponia, for its swap

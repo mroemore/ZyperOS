@@ -54,6 +54,10 @@
 /* System Update just above About (the update lab, 2026-11-05): its value is
  * the installed version, or the news when there is some. Only on a device
  * whose card has the update program (docs/updates.md). */
+/* PM_CHANNEL is Update Channel, under System Update and only with it:
+ * Stable, as it ships, or Test, release candidates too (docs/updates.md,
+ * "Channels"). Left, right and A turn it over; Test asks first
+ * (CQ_UPDATE_TEST). Tarik's, 2026-11-30, from the Discord. */
 /* PM_CHARGE is Charge Limit, directly under Auto Off: where charging stops,
  * Off, 80%, 85% or 90%, stepped round (DESIGN.md 11.26; my picks in
  * the charge limit lab, 2026-11-06). Only where the charger can stop short
@@ -151,7 +155,7 @@ typedef enum {
 	PM_USB_WAIT, PM_WIFI, PM_BT, PM_XFER, PM_USB, PM_DEVELOPER,
 	/* System */
 	PM_CLOCK, PM_HOURS, PM_LANGUAGE, PM_HOTKEYS, PM_POWER, PM_SLEEP, PM_CHARGE, PM_LIGHTS,
-	PM_STORAGE, PM_UPDATE,
+	PM_STORAGE, PM_UPDATE, PM_CHANNEL,
 	/* About */
 	PM_ABOUT, PM_CONTROLS, PM_TOUR,
 	PM_ROWS
@@ -438,8 +442,10 @@ typedef struct {
 	const char *scraper;
 	const char *sys_downloads;  /* a console's Downloads row: its count, or NULL */
 	/* System Update (src/sysupdate.h): the row's value, or NULL on a device
-	 * or card without the update program, which has no row */
+	 * or card without the update program, which has no row (nor Update
+	 * Channel) */
 	const char *update;
+	bool update_test;           /* Update Channel is Test */
 	/* Storage's value, the room left on the card ("7.4 GB free") */
 	const char *storage;
 	/* The Appearance setting's name, "Light", "Dark" or "Auto" - what

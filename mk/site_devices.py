@@ -6,21 +6,28 @@ python3 mk/site_devices.py --out OUT [--devices FILE]
 mk/site.sh runs it on OUT/index.html after copying the site, before it
 versions the page's addresses. Every handheld in the list gets:
 
-- its model, poster and thumbnail copied to OUT/models, and its captures
-  (res/readme/<captures>/, by the first handheld's names) to OUT/img/<captures>/
+- its model, poster, thumbnail and music picture copied to OUT/models, and
+  its captures (res/readme/<captures>/, by the first handheld's names, all
+  of one size: its screen's) to OUT/img/<captures>/
 - a place in the hero: its own large stage, a pick in the row of handhelds
-  (the radio buttons the whole page follows), drawn to scale
+  (the radio buttons the whole page follows, kept in the address as
+  ?device=<id>), drawn to scale, and "In testing" under a test handheld's
+  name ("test": true, a handheld with no release yet)
+- its own handheld in Player 2's demo and in the music section
 - its facts and their note, its install note, its FAQ entries
 - a mark wherever the page offers something it doesn't have yet (an
-  element's data-needs="<key>", the key in its "missing"), on the systems it
+  element's data-needs="<key>", the key in its "missing"; only the chosen
+  handheld's shows), on the systems it
   hides (data-system), and its own words for a data-line element ("lines",
   or {short} and {name} filled in)
 - {{device_names}}, {{device_names_or}} and {{device_list}} in the page, the
-  names joined ("A, B and C", "A, B or C", "A, B, C")
+  names joined ("A, B and C", "A, B or C", "A, B, C"): the handhelds a
+  release carries, not the test ones
 
 Then the CSS that shows one handheld's lines at a time (:has(), and
-html[data-device] for the page's script) and the list the page's script
-reads (#device-data). Python's standard library only, as on Cloudflare Pages.
+html[data-device] for the page's script), its screen's shape (--screen) for
+the frames its captures stand in, and the list the page's scripts read
+(#device-data). Python's standard library only, as on Cloudflare Pages.
 """
 import argparse
 import hashlib
@@ -67,21 +74,30 @@ def load(path):
         if not re.fullmatch(r"[a-z][a-z0-9]*", d["id"]) or d["id"] in seen:
             fail(f"{d['id']}: an id is lower-case letters and digits, once")
         seen.add(d["id"])
-        for key in ("glb", "poster", "thumb", "poster_px", "frame_mm", "label"):
+        for key in ("glb", "poster", "thumb", "music", "poster_px", "frame_mm", "label"):
             if key not in d["model"]:
                 fail(f"{d['id']}: its model has no {key}")
         if len(d["facts"]) != 3:
             fail(f"{d['id']}: three facts, beside the page's own fourth")
         d.setdefault("captures", "")
+        d.setdefault("test", False)
         for key, empty in (("swap", {}), ("alts", {}), ("missing", {}), ("lines", {}),
                            ("hidden_systems", []), ("faq", [])):
             d.setdefault(key, empty)
     return devices
 
 
+def png_size(path):
+    """A PNG's width and height, from its header"""
+    head = path.read_bytes()[:24]
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        fail(f"{path}: not a PNG")
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
 def copy_assets(out, devices):
     for d in devices:
-        for key in ("glb", "poster", "thumb"):
+        for key in ("glb", "poster", "thumb", "music"):
             rel = d["model"][key]
             src = ROOT / "site" / rel
             if not src.is_file():
@@ -89,6 +105,7 @@ def copy_assets(out, devices):
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, out / rel)
         d["shots"], d["dark"] = [], []
+        sizes = set()
         if d["captures"]:
             src = ROOT / "res/readme" / d["captures"]
             if not src.is_dir():
@@ -99,6 +116,11 @@ def copy_assets(out, devices):
                 for png in sorted((src / sub).glob("*.png")) if (src / sub).is_dir() else []:
                     shutil.copyfile(png, dest / png.name)
                     names.append(png.stem)
+                    sizes.add(png_size(png))
+        # Its screen, as its captures have it; the page's own are 4:3
+        if len(sizes) > 1:
+            fail(f"{d['id']}: its captures are not all one size: {sorted(sizes)}")
+        d["screen"] = list(sizes.pop()) if sizes else [1024, 768]
 
 
 def frame(d):
@@ -129,14 +151,39 @@ def hero(out, devices):
             f'<label class="pick" style="{pick}">'
             f'<input class="visually-hidden" type="radio" name="device" id="{d["id"]}" value="{d["id"]}"' + (" checked" if first else "") + ">"
             f'<img src="{version(out, m["thumb"])}" width="{tw}" height="{th}" alt="" draggable="false">'
-            f'<span class="pick-name">{esc(d["name"])}</span></label>')
-    # The choice is kept for the next visit, and #<id> opens the page on it
-    restore = ("<script>try { var e = document.getElementById(location.hash.slice(1)); "
-               "if (!e || e.name !== 'device') { var s = localStorage.getItem('zyperos-device'); e = s && document.getElementById(s); } "
-               "if (e && e.name === 'device') e.checked = true; } catch (x) {}</script>")
+            f'<span class="pick-name">{esc(d["name"])}'
+            + ('<span class="pick-test">In testing</span>' if d["test"] else "")
+            + "</span></label>")
+    # ?device=<id> opens the page on it (the page's script keeps it there),
+    # then #<id>, then the choice kept from the last visit
+    restore = ("<script>try { var a = function (i) { var e = i && document.getElementById(i); return e && e.name === 'device' ? e : null; }; "
+               "var e = a(new URLSearchParams(location.search).get('device')) || a(location.hash.slice(1)) || a(localStorage.getItem('zyperos-device')); "
+               "if (e) e.checked = true; } catch (x) {}</script>")
     return ('<div class="stage">' + "".join(stage) + "</div>\n"
             '      <fieldset class="handhelds"><legend class="visually-hidden">Your handheld. The page shows its screens.</legend>'
             '<div class="picks">' + "".join(picks) + "</div></fieldset>\n      " + restore)
+
+
+def player_two(out, devices):
+    """Player 2's handheld: each one's poster and its canvas, the chosen one shown"""
+    parts = []
+    for d in devices:
+        m = d["model"]
+        pw, ph = m["poster_px"]
+        parts.append(
+            f'<span class="p2-device" data-for="{d["id"]}" data-model="{d["id"]}" style="--ratio:{pw}/{ph}">'
+            f'<img class="p2-model-poster" src="{version(out, m["poster"])}" width="{pw}" height="{ph}" alt="{esc(m["label"])}." loading="lazy" decoding="async">'
+            f'<canvas class="p2-model-canvas" data-p2-model-view width="640" height="800" role="img" '
+            f'aria-label="{esc(d["name"])} running Star Trail. Its screen shows the same game as the phone." aria-hidden="true"></canvas></span>')
+    return "".join(parts)
+
+
+def music(out, devices):
+    """The music section's handheld: each one's own, its Now Playing on its screen"""
+    return "".join(
+        f'<img class="music-device" data-for="{d["id"]}" src="{version(out, d["model"]["music"])}" width="{d["model"]["poster_px"][0]}" '
+        f'height="{d["model"]["poster_px"][1]}" alt="The {esc(d["name"])} as a pocket music player, beside wired earbuds and a handwritten mix CD." loading="lazy">'
+        for d in devices)
 
 
 def facts(devices):
@@ -195,14 +242,10 @@ def marks(page, devices):
             # Its own: how many of the page's systems each handheld shows
             return "".join(f' <span class="not-yet" data-devices="{d["id"]}">{esc(d["short"])}: {total - len(d["hidden_systems"])} for now</span>'
                            for d in devices if d["hidden_systems"])
-        lacking = [d for d in devices if key in d["missing"]]
-        plain = [d for d in lacking if d["missing"][key] is None]
-        out = []
-        if plain:
-            out.append((" ".join(d["id"] for d in plain),
-                        "Not on the " + joined([d["short"] for d in plain], "or the") + " yet"))
-        out += [(d["id"], f'{d["short"]}: {d["missing"][key]}') for d in lacking if d["missing"][key] is not None]
-        return "".join(f' <span class="not-yet" data-devices="{ids}">{esc(words)}</span>' for ids, words in out)
+        # One mark a handheld, its name in it: the chosen one's shows (rules)
+        return "".join(f' <span class="not-yet" data-devices="{d["id"]}">'
+                       + esc(f'Not on the {d["short"]} yet' if d["missing"][key] is None else f'{d["short"]}: {d["missing"][key]}')
+                       + "</span>" for d in devices if key in d["missing"])
     known = set()
     for m in reversed(list(re.finditer(r'<(\w+)\b[^>]*\bdata-needs="([\w-]+)"[^>]*>', page))):
         tag, key = m.group(1), m.group(2)
@@ -273,12 +316,15 @@ def rules(devices):
         css.append(", ".join(f'{c} [data-for]:not([data-for~="{i}"])' for c in chosen) + " { display: none !important; }")
         css.append(", ".join(f'{c} .not-yet[data-devices~="{i}"], {c} .later[data-devices~="{i}"]' for c in chosen)
                    + " { opacity: 1; border-color: color-mix(in srgb, currentColor 60%, transparent); }")
+        css.append(", ".join(f'{c} .not-yet:not([data-devices~="{i}"])' for c in chosen) + " { display: none !important; }")
+        if d["screen"] != [1024, 768]:
+            css.append(", ".join(chosen) + f" {{ --screen: {d['screen'][0]} / {d['screen'][1]}; }}")
     return "<style>\n" + "\n".join(css) + "\n</style>"
 
 
 def data(out, devices):
-    rows = [{"id": d["id"], "name": d["name"], "short": d["short"], "captures": d["captures"],
-             "shots": d["shots"], "dark": d["dark"], "swap": d["swap"], "alts": d["alts"],
+    rows = [{"id": d["id"], "name": d["name"], "short": d["short"], "test": d["test"], "captures": d["captures"],
+             "shots": d["shots"], "dark": d["dark"], "screen": d["screen"], "swap": d["swap"], "alts": d["alts"],
              "glb": version(out, d["model"]["glb"]), "frame_mm": d["model"]["frame_mm"],
              "studio": d["model"].get("studio", {})} for d in devices]
     text = json.dumps({"tour": TOUR, "devices": rows}, separators=(",", ":")).replace("</", "<\\/")
@@ -294,7 +340,8 @@ def build(out, devices_file):
     for d in devices:
         if d["id"] in ids:
             fail(f"{d['id']}: the page already has an element with that id")
-    names = [d["name"] for d in devices]
+    # The handhelds a release carries; every one, if none is released yet
+    names = [d["name"] for d in devices if not d["test"]] or [d["name"] for d in devices]
     for token, words in (("{{device_names}}", joined(names)), ("{{device_names_or}}", joined(names, "or")),
                          ("{{device_list}}", ", ".join(names))):
         page = page.replace(token, esc(words))
@@ -307,6 +354,7 @@ def build(out, devices_file):
         page = page.replace(description, description.replace(esc(joined(names)), "your retro handheld"))
     for place, part in (("hero", hero(out, devices)), ("facts", facts(devices)), ("fact-notes", fact_notes(devices)),
                         ("install", install(devices)), ("after-install", after_install(devices)),
+                        ("player-two", player_two(out, devices)), ("music", music(out, devices)),
                         ("faq", faq(devices)), ("data", rules(devices) + "\n" + data(out, devices))):
         token = f"<!--devices:{place}-->"
         if page.count(token) != 1:

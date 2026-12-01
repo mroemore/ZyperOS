@@ -1,10 +1,12 @@
 #!/bin/sh
-# Wi-Fi on and off, as ZyperOS asks (src/wifi.c: start, stop). On: the XR829's
+# Wi-Fi on and off, as ZyperOS asks (src/wifi.c: start, stop; src/hotspot.c:
+# radio, the chip on with no supplicant). On: the XR829's
 # modules, whose loading powers the chip and uploads its firmware, then wlan0
 # and wpa_supplicant, its control socket in /var/run/wpa_supplicant and its
-# saved networks on the card, so they outlive system updates. Off: the
-# supplicant and any DHCP client gone, and the chip powered off again: a
-# radio left on is battery spent.
+# saved networks on the card, so they outlive system updates, with wpa_cli
+# in action mode beside it, the one owner of wlan0's DHCP client
+# (/usr/lib/zyperos/wifi-dhcp). Off: the supplicant and its DHCP client gone,
+# and the chip powered off again: a radio left on is battery spent.
 #
 # The supplicant is found by its PID file and its socket, never by name: this
 # script is called wpa_supplicant too, so pidof found the script itself and
@@ -13,6 +15,7 @@
 M=/usr/lib/brick
 CONF=${USERDATA_PATH:-/mnt/SDCARD/.userdata/brick}/wifi/wpa_supplicant.conf
 PID=/var/run/wpa_supplicant.pid
+DHCP=/usr/lib/zyperos/wifi-dhcp
 
 # One address per Brick, the same on every boot, through system updates and a
 # rewritten card. The XR829 driver otherwise makes up a new one each time it
@@ -31,7 +34,10 @@ wifi_mac() {
 	printf '%02x%s\n' $first "$(echo $hash | cut -c3-12 | sed 's/../:&/g')"
 }
 
-start() {
+# The chip on and wlan0 up, with no supplicant: ZyperOS's hotspot
+# (src/hotspot.c, plat_wifi_radio), whose hostapd makes wlan0 an access
+# point. stop takes it down again.
+radio() {
 	for m in cfg80211 xr829_mac xr829_core xr829_wlan; do
 		arg=
 		[ $m = xr829_core ] && mac=$(wifi_mac) && arg="macaddr=$mac"
@@ -41,15 +47,22 @@ start() {
 		[ -d /sys/class/net/wlan0 ] && break
 		sleep 0.1
 	done
-	ifconfig wlan0 up || return 1
+	ifconfig wlan0 up
+}
+
+start() {
+	radio || return 1
 	mkdir -p "${CONF%/*}"
 	[ -f "$CONF" ] ||
 		printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > "$CONF"
-	wpa_cli -i wlan0 ping > /dev/null 2>&1 ||
-		wpa_supplicant -B -i wlan0 -D nl80211 -c "$CONF" -P $PID
+	wpa_cli -i wlan0 ping > /dev/null 2>&1 && return 0
+	# -W: it joins nothing until a monitor is attached, the DHCP client's
+	# owner, so it misses no join; and if that cannot start, no supplicant
+	wpa_supplicant -B -W -i wlan0 -D nl80211 -c "$CONF" -P $PID || return 1
+	$DHCP wlan0 start > /dev/null 2>&1 || { supplicant_stop; return 1; }
 }
 
-stop() {
+supplicant_stop() {
 	p=$(cat $PID 2> /dev/null)
 	if [ -n "$p" ]; then
 		kill "$p" 2> /dev/null
@@ -60,7 +73,13 @@ stop() {
 		done
 		rm -f $PID
 	fi
-	killall -q udhcpc
+}
+
+stop() {
+	# The DHCP client's owner and the client first, by their PID files, not
+	# every udhcpc by name
+	$DHCP wlan0 stop
+	supplicant_stop
 	ifconfig wlan0 down 2> /dev/null
 	# The chip's power goes with this module (sunxi-wlan)
 	rmmod xr829_wlan 2> /dev/null
@@ -68,7 +87,8 @@ stop() {
 
 case "$1" in
 	start) start ;;
+	radio) radio ;;
 	stop) stop ;;
 	restart) stop; start ;;
-	*) echo "usage: $0 start|stop|restart" >&2; exit 1 ;;
+	*) echo "usage: $0 start|radio|stop|restart" >&2; exit 1 ;;
 esac

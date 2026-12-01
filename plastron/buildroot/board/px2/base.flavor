@@ -1,0 +1,5 @@
+# FLAVOR=base (make base): the GKD Pixel 2's base system alone, no ZyperOS.
+# No handheld's system, so no DEVICE. scripts/flavor.sh says what each line is.
+DEFCONFIG=px2_defconfig
+FRAGMENTS=
+OUTPUT=/work/output-base

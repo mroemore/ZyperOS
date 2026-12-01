@@ -9,7 +9,7 @@
 # launch.sh sources; for a device with Bluetooth sound its ALSA config
 # (bt-alsa.sh); and for a device that runs ports (the Pixel 2) OpenBOR's
 # script, your PICO-8's and the wget its Splore downloads with
-# (sd/pixel2/PICO-8-wget.sh, as pico8/bin/wget).
+# (sd/zyperos/PICO-8-wget.sh, as pico8/bin/wget).
 #
 # mk/payload.sh lays the payload's out with this, and tools/px2-payload.sh
 # --programs puts the same files beside the programs (make px2-programs), so
@@ -39,13 +39,13 @@ if has_helper btalsa; then cp "$ROOT/sd/zyperos/bt-alsa.sh" "$P/"; fi
 if has_helper ports; then
 	# The script OpenBOR's shelf's "run:" names, beside the program
 	mkdir -p "$P/openbor"
-	cp "$ROOT/sd/pixel2/OpenBOR.sh" "$P/openbor/"
+	cp "$ROOT/sd/zyperos/OpenBOR.sh" "$P/openbor/"
 	chmod +x "$P/openbor/OpenBOR.sh"
 	# Your PICO-8's script, which the PICO-8 shelf's first core names
 	# (config/systems.cfg), and the wget its Splore downloads with: curl,
 	# with HTTPS, which the system's busybox wget lacks
 	mkdir -p "$P/pico8/bin"
-	cp "$ROOT/sd/pixel2/PICO-8.sh" "$P/pico8/"
-	cp "$ROOT/sd/pixel2/PICO-8-wget.sh" "$P/pico8/bin/wget"
+	cp "$ROOT/sd/zyperos/PICO-8.sh" "$P/pico8/"
+	cp "$ROOT/sd/zyperos/PICO-8-wget.sh" "$P/pico8/bin/wget"
 	chmod +x "$P/pico8/PICO-8.sh" "$P/pico8/bin/wget"
 fi

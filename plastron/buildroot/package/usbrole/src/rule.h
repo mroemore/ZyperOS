@@ -130,4 +130,25 @@ const char *ur_vbus_words(long uv);
  * left out; "-" when none is. Cut at n - 1. */
 void ur_dwc2_line(const char *regdump, char *out, unsigned long n);
 
+/* A KEY=value line's value in /etc/default/usbrole's text, its quotes (" or
+ * ') taken off, into out (n bytes, always ended): 1 when the key is there
+ * with a value, else 0 and out "". A board names its diagnostics this way
+ * (FACTS_REGULATORS, FACTS_PX30_USB2PHY: its rootfs-overlay's file). */
+int ur_default(const char *text, const char *key, char *out, unsigned long n);
+
+/* A regulator's sysfs facts as words, into out: "enabled, 5000000 uV,
+ * 1 user"; each part left out when its file was not read (NULL), "-" when
+ * none was. Cut at n - 1. */
+void ur_regulator_line(const char *state, const char *microvolts, const char *users,
+                       char *out, unsigned long n);
+
+/* The RK3326's (PX30's) USB2 PHY's OTG port from its two GRF registers, as
+ * the kernel's phy-rockchip-inno-usb2 reads them (rk3328_phy_cfgs, the
+ * PX30's): status at +0x120 (line state bits 5:4, D+ the low one; the ID pin
+ * bit 6, 1 high (a B device), 0 grounded (an A device); B-valid bit 9;
+ * A-valid bit 10) and control at +0x100 (bits 15:0, phy_sus: 0 the
+ * controller's own UTMI, 0x1d1 suspended by the PHY's driver). Negative for
+ * a register not read. Into out, cut at n - 1. */
+void ur_usb2phy_line(long status, long control, char *out, unsigned long n);
+
 #endif

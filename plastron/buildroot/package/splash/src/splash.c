@@ -51,7 +51,11 @@
  * and the first start's line, its bar still a minute, says what to do too;
  * SELECT held 2 s shows the kernel's latest lines; and every 2 s from the
  * start a beat goes into the kernel's log (slow_tick; slowline.h, slowio.h;
- * ZyperOS's DESIGN.md 11.20). A start on time draws nothing new.
+ * ZyperOS's DESIGN.md 11.20). A start on time draws nothing new. The card's
+ * check after a bad power-off (C3), which can take minutes, shows over the
+ * loop the time it has taken, the time left where the card's last check
+ * gives a fair estimate, and a bar (slowline.h's slow_check; the package's
+ * cardcheck.sh tells it the check's process, slowio_check reads it).
  *
  * With SPLASH_OUT and SPLASH_OUT_LOG it also draws the port's latest output
  * at the screen's foot, the same way, into its own buffer only: the letters
@@ -494,16 +498,19 @@ static void bright_apply(void)
  */
 static slow_run slow;
 static struct {
-	int      loaded, dirty, lo, hi, stuck;
-	double   stage_at, beat_at;
+	int      loaded, lo, hi, last_lo, last_hi, stuck;
+	double   stage_at, beat_at, check_at;
 	char     stage[4];
 	unsigned frames;
 	slowio_keys keys;
 	slowio_kmsg kmsg;
 } sl = { .beat_at = SLOW_BEAT_S };
 
-/* Rows of the buffer the lines changed, for both buffers: each holds the
- * frame from two before */
+/* Rows of the buffer the lines changed in this frame. The buffer a frame
+ * goes into holds the one from two before, so it is given this frame's rows
+ * and the last one's (sl_copy): the card's check's bar, sweeping, changes a
+ * few rows a frame, and only those are copied, where the sum of every
+ * frame's would soon be all of its rows */
 static void sl_rows(int lo, int hi)
 {
 	if (hi <= lo) return;
@@ -514,7 +521,23 @@ static void sl_rows(int lo, int hi)
 		if (lo < sl.lo) sl.lo = lo;
 		if (hi > sl.hi) sl.hi = hi;
 	}
-	sl.dirty = 2;
+}
+
+/* This frame's rows and the last one's into [*lo, *hi); this frame's kept
+ * as the last */
+static void sl_copy(unsigned *lo, unsigned *hi)
+{
+	if (sl.hi > sl.lo) {
+		if ((unsigned)sl.lo < *lo) *lo = (unsigned)sl.lo;
+		if ((unsigned)sl.hi > *hi) *hi = (unsigned)sl.hi;
+	}
+	if (sl.last_hi > sl.last_lo) {
+		if ((unsigned)sl.last_lo < *lo) *lo = (unsigned)sl.last_lo;
+		if ((unsigned)sl.last_hi > *hi) *hi = (unsigned)sl.last_hi;
+	}
+	sl.last_lo = sl.lo;
+	sl.last_hi = sl.hi;
+	sl.lo = sl.hi = 0;
 }
 
 static void slow_tick(uint32_t *pixels, double now, int light, int copying)
@@ -540,11 +563,17 @@ static void slow_tick(uint32_t *pixels, double now, int light, int copying)
 		slow_run_init(&slow, turned ? frame_h : frame_w, turned ? frame_w : frame_h, frame_w, turned,
 		              light ? 0xffe6e4da : 0xff111310, light ? 0xff3d403e : 0xffc3c3ba,
 		              light ? 0xff5a5d5a : 0xff969998);
+		/* The card's check's bar in Beard's track and accent-ink */
+		if (light) {
+			slow.track = 0xffcfcdc2;
+			slow.fill = 0xff476b00;
+		}
 		snprintf(line, sizeof line, "splash: slow, %s\n",
 		         slowio_load(&slow, getenv("zylang")) == 0 ? "its lines ready" : "no lines to say it with");
 		log_to_kernel(line);
 	}
 	slowio_stage(sl.stage, now, &sl.stage_at);
+	slowio_check(&slow.check, sl.stage, now, &sl.check_at);
 	if (copying) {
 		/* The copy has its own line and bar; its bar still a minute, the
 		 * line says what to do */
@@ -724,12 +753,8 @@ int main(int argc, char **argv)
 				if (copy.y + copy.h > hi) hi = copy.y + copy.h;
 				copy.dirty--;
 			}
-			/* ...and the slow lines' rows when they changed */
-			if (sl.dirty) {
-				if ((unsigned)sl.lo < lo) lo = sl.lo;
-				if ((unsigned)sl.hi > hi) hi = sl.hi;
-				if (!--sl.dirty) sl.lo = sl.hi = 0;
-			}
+			/* ...and the slow lines' rows, this frame's and the last's */
+			sl_copy(&lo, &hi);
 			if (hi > lo)
 				memcpy(next->map + lo * frame_w, pixels + lo * frame_w,
 				       (size_t)(hi - lo) * frame_w * 4);

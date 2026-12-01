@@ -9,7 +9,23 @@
 
 #include <stdbool.h>
 
+#include "../src/device/devinput.h"
+
 #define ZYCHORD_HOLD_MS 1000
+
+/* Which of the chord's two buttons a key code is on a handheld, by its
+ * input table (src/device/<id>_input.h): the codes it maps to IN_MENU and
+ * IN_START, whatever they are there */
+typedef enum { ZC_NONE, ZC_MENU, ZC_START } zychord_btn;
+
+static inline zychord_btn zychord_btn_of(const dev_input *in, int code)
+{
+	switch (dev_button_of_code(in, code)) {
+	case IN_MENU:  return ZC_MENU;
+	case IN_START: return ZC_START;
+	default:       return ZC_NONE;
+	}
+}
 
 typedef struct {
 	bool menu, start;          /* down now */

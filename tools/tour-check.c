@@ -7,6 +7,7 @@
  * rig's, the corner's rise and the hello's pop), the little shelf's colors
  * against config/systems.cfg, and `tour.done` saved only for a tour that is
  * seen. No SDL. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,9 @@ static void ck(int cond, const char *what)
 static bool near(float a, float b) { return a - b < 0.002f && b - a < 0.002f; }
 
 #define T0 100000u
+/* Move Around posed where its demonstration has the little shelf at rest on
+ * its middle card (the loop's start, half a second after its delay) */
+#define MOVE_REST 3400
 
 /* The right key for each lesson. */
 static const tour_key RIGHT[TOUR_STEPS] = {
@@ -407,15 +411,17 @@ static void moves(void)
 	tour t;
 
 	printf("the move step:\n");
-	tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+	tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 	ck(tour_press(&t, TK_LEFT, T0) == DS_SOUND_MOVE && t.pos == -1, "the shelf follows a move");
 	ck(near(tour_shelf_pos(&t, T0), 0.0f) && near(tour_shelf_pos(&t, T0 + DS_MS_MOVE), -1.0f),
 	   "in move, from where it was");
 	ck(tour_press(&t, TK_LEFT, T0 + 40) == DS_SOUND_REWARD && t.pos == -2,
 	   "the second move ends it");
 	ck(t.pos_from > -1.0f && t.pos_from < 0.0f, "starting from wherever the shelf had got to");
-	tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+	tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 	t.pos = 2;
+	t.pos_from = 2.0f;
+	t.jumped = true;
 	ck(tour_press(&t, TK_RIGHT, T0) == DS_SOUND_EDGE && t.pos == 2,
 	   "a move past the last card plays edge and goes nowhere");
 
@@ -423,19 +429,19 @@ static void moves(void)
 	 * (the R36S test of 1.1.1-test.3): UP, DOWN and the rest are wrong
 	 * presses, and move nothing */
 	{
-		static const tour_key no[] = { TK_UP, TK_DOWN, TK_RSTICK, TK_A, TK_L3 };
+		static const tour_key no[] = { TK_UP, TK_DOWN, TK_RS_LEFT, TK_RS_DOWN, TK_A, TK_L3 };
 		size_t i;
 
 		for (i = 0; i < sizeof no / sizeof no[0]; i++) {
 			char what[96];
 
-			tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+			tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 			snprintf(what, sizeof what, "%s in the move step is a wrong press, and moves nothing",
 			         tour_key_name(no[i]));
 			ck(tour_press(&t, no[i], T0) == DS_SOUND_DENY && t.wrong && t.moves == 0 && t.pos == 0 &&
 			   !t.done && strstr(t.hint, "Try LEFT or RIGHT."), what);
 		}
-		tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+		tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 		tour_press(&t, TK_UP, T0);
 		ck(tour_press(&t, TK_RIGHT, T0 + 20) == DS_SOUND_MOVE && !t.done && t.moves == 1,
 		   "after one a RIGHT is the first move still");
@@ -444,7 +450,7 @@ static void moves(void)
 	/* L1/R1, which the step's note names, jump as on the home: 3 cards, as
 	 * far as the little shelf has them, the edge's sound at its end; no
 	 * wrong press, and no move of the two it wants */
-	tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+	tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 	ck(tour_press(&t, TK_R1, T0) == DS_SOUND_MOVE && t.pos == 2 && !t.wrong && t.moves == 0,
 	   "R1 jumps to the little shelf's end, no wrong press and no move counted");
 	ck(near(tour_shelf_pos(&t, T0 + DS_MS_MOVE), 2.0f), "and the shelf slides there in move");
@@ -452,10 +458,12 @@ static void moves(void)
 	   "R1 from the end plays edge and goes nowhere");
 	ck(tour_press(&t, TK_L1, T0 + 80) == DS_SOUND_MOVE && t.pos == -1 && t.moves == 0 && !t.done,
 	   "L1 jumps back 3, and still no move");
-	tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+	tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 	t.pos = -2;
+	t.pos_from = -2.0f;
+	t.jumped = true;
 	ck(tour_press(&t, TK_L1, T0) == DS_SOUND_EDGE && t.pos == -2, "L1 from the first card plays edge");
-	tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+	tour_pose(&t, TOUR_MOVE, T0, MOVE_REST, -1, DEV(false));
 	tour_press(&t, TK_L1, T0);
 	tour_press(&t, TK_R1, T0 + 10);
 	tour_press(&t, TK_L1, T0 + 20);
@@ -465,6 +473,37 @@ static void moves(void)
 	   "LEFT and RIGHT, two moves, land it after them");
 	ck(!strcmp(tour_step_info(TOUR_MOVE)->note, "L1/R1 jump 3 systems."),
 	   "its note names L1/R1, as MENU > Controls writes the pair");
+	/* The jump is drawn from the first press, as a move is: the stage
+	 * draws tour_move_shelf_pos, which leaves the demonstration once the
+	 * player jumps, from where its shelf was, with no snap (the R36S test
+	 * of 1.1.1-r36s-test.5: L1/R1 before any move were never drawn) */
+	{
+		/* 2000 ms in, the demonstration has its shelf a card right */
+		const uint32_t press_r = T0 + 2800 - 1500 + 650;   /* its RIGHT, pressed */
+		float before;
+
+		tour_pose(&t, TOUR_MOVE, T0, 2000, -1, DEV(false));
+		ck(near(tour_move_shelf_pos(&t, T0), 1.0f), "the demonstration has its shelf a card right");
+		ck(tour_part_press(&t, TP_RIGHT, press_r) > 0.5f, "and presses RIGHT in its loop");
+		ck(tour_press(&t, TK_L1, T0) == DS_SOUND_MOVE && t.jumped && t.moves == 0 && t.pos == -2,
+		   "L1 before any move jumps from that card to the first, no move counted");
+		ck(near(tour_move_shelf_pos(&t, T0), 1.0f), "the drawn shelf starts from where it was");
+		ck(near(tour_move_shelf_pos(&t, T0 + DS_MS_MOVE), -2.0f), "and slides to the first card in move");
+		ck(near(tour_move_shelf_pos(&t, T0 + 5000), -2.0f), "and stays, the demonstration over");
+		ck(tour_part_press(&t, TP_RIGHT, press_r) == 0.0f, "whose d-pad presses stop with it");
+
+		/* Early in the step of the demonstration's slide right: no snap either way */
+		tour_pose(&t, TOUR_MOVE, T0, 500 + 600 + DS_MS_MOVE / 8, -1, DEV(false));
+		before = tour_move_shelf_pos(&t, T0);
+		ck(before > 0.05f && before < 0.95f, "partway through the demonstration's step");
+		ck(tour_press(&t, TK_R1, T0) == DS_SOUND_MOVE && t.pos == 2 && near(t.pos_from, before) &&
+		   near(tour_move_shelf_pos(&t, T0), before),
+		   "R1 there goes on from where the shelf is drawn, to the last card");
+		tour_pose(&t, TOUR_MOVE, T0, 500 + 600 + DS_MS_MOVE / 8, -1, DEV(false));
+		before = tour_move_shelf_pos(&t, T0);
+		ck(tour_press(&t, TK_LEFT, T0) == DS_SOUND_MOVE && near(t.pos_from, before) &&
+		   t.pos == (int)lroundf(before) - 1, "and so does a first LEFT, a card from the nearest");
+	}
 	tour_pose(&t, TOUR_A, T0, 2000, -1, DEV(false));
 	ck(tour_press(&t, TK_R1, T0) == DS_SOUND_DENY && t.wrong,
 	   "anywhere else L1/R1 are a wrong press, as before");
@@ -554,13 +593,14 @@ static void keys(void)
 		{ IN_BRIGHTUP, TK_BRIGHT }, { IN_BRIGHTDN, TK_BRIGHT }, { IN_POWER, TK_POWER },
 		{ IN_L2, TK_L2 }, { IN_R2, TK_R2 },
 		{ IN_L3, TK_L3 }, { IN_R3, TK_R3 },
-		{ IN_RS_LEFT, TK_RSTICK }, { IN_RS_RIGHT, TK_RSTICK }, { IN_RS_UP, TK_RSTICK },
-		{ IN_RS_DOWN, TK_RSTICK },
+		{ IN_RS_LEFT, TK_RS_LEFT }, { IN_RS_RIGHT, TK_RS_RIGHT }, { IN_RS_UP, TK_RS_UP },
+		{ IN_RS_DOWN, TK_RS_DOWN },
 	};
 	static const char *const names[TK_KEYS] = {
 		"Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L1", "R1", "L2", "R2",
 		"START", "SELECT", "MENU", "volume", "brightness", "POWER", "L3", "R3",
-		"the right stick", "lock", "screenshot" };
+		"Left on the right stick", "Right on the right stick", "Up on the right stick",
+		"Down on the right stick", "lock", "screenshot" };
 	size_t i;
 	int k;
 
