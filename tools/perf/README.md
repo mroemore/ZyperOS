@@ -38,7 +38,7 @@ psx	pcsx_rearmed	Crash Bandicoot (USA).chd	-e 1
 | `args` | optional extra RetroArch options, shell-quoted, placed before the content path |
 
 `roms.example.tsv` shows all four fields. `gen_list.py` writes a real list from
-`docs/devices/rg35xxsp-testgames.md` (below).
+a test-games document of your own (`gen_list.py --doc FILE`, below).
 
 A result's id is `system/basename` — the same ROM under two cores is the same
 id, so `--compare` can see the core difference and refuse the delta. The core
@@ -180,7 +180,7 @@ both modes.
 tools/perf/gen_list.py --out tools/perf/roms.tsv
 ```
 
-`docs/devices/rg35xxsp-testgames.md` names games by title, not by file. The
+Such a document names games by title, not by file. The
 generator parses its per-system tables, reads `es_systems.cfg` from the device,
 and matches each title against the files actually in that system's ROM
 directory (normalised titles, region tags counted, exact set names for

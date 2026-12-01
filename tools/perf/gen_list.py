@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Turn docs/devices/rg35xxsp-testgames.md into a list tools/perf/run.py reads.
+"""Turn a test-games document into a list tools/perf/run.py reads.
 
     tools/perf/gen_list.py --out tools/perf/roms.tsv
     tools/perf/gen_list.py --offline --list-games      # no device, just show
@@ -260,7 +260,7 @@ class DeviceRomSource:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="build a perf list from the test-games page")
-    ap.add_argument("--doc", default=DOC)
+    ap.add_argument("--doc", required=True, help="the test-games document to read")
     ap.add_argument("--out", default="-", help="write TSV here ('-' for stdout)")
     ap.add_argument("--device", default=os.environ.get("ZYPEROS_DEVICE", ""))
     ap.add_argument("--offline-roms", help="match against this local tree instead of a device")

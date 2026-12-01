@@ -9,7 +9,7 @@
 # args    extra RetroArch options, shell-quoted, placed before the content.
 #
 # These paths are illustrative.  tools/perf/gen_list.py writes a real list
-# from docs/devices/rg35xxsp-testgames.md and the files on the device.
+# from a test-games document and the files on the device.
 #
 system	core	rom	args
 nes	nestopia	Super Mario Bros. (World).nes
