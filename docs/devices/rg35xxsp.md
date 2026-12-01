@@ -146,3 +146,47 @@ the date and the card's build in the sentence under it.
 | The bootloader's config | `board/rg35xxsp/u-boot/`, `board/rg35xxsp/boot-prelude.cmd`, `board/rg35xxsp/boot-slot.cmd`, `board/rg35xxsp/bootloader/` |
 | The probe | `board/rg35xxsp/probe/` (README, `firstframe.c`), `package/rg35xxsp-rootswitch` (the option) |
 | The card's own check | `make -C plastron rg35xxsp`, and `board/rg35xxsp/post-image.sh` |
+
+## The card's cores
+
+The payload carries the 18 cores `mk/fetch-vendor.sh` fetches (held to their
+pins by `make check-corepins`) and the ones built for it locally. The first
+local batch, 2026-11-30, in the owner's order of urgency: each was built by the
+script named, then verified before its shelf joined
+`config/systems-rg35xxsp.cfg` — `file` says an ARM aarch64 shared object, the
+libraries it names in NEEDED are the ones the device has, nothing else is
+undefined but the unversioned OpenGL ES/EGL entry points where it draws with
+the GPU, and the version it declares is the script's pin.
+
+| Core | Built by | Verified 2026-11-30 |
+| --- | --- | --- |
+| gambatte | `mk/build-small-cores.sh` | aarch64; NEEDED libstdc++, libm, libc; no other undefined symbol; dlopen'd in its build image with an environment callback, declares Gambatte `v0.5.0-netlink77f2567`; sha256 `2235b575…` as pinned |
+| mgba | `mk/build-mgba-bridge.sh` | aarch64; NEEDED libc, libm, libpthread; zlib's `crc32` linked and 10 `_chk`/stack-protector symbols, as the script requires; dlopen'd, declares mGBA `0.11.0`; sha256 `fa58e9e9…` as pinned once the image is built `--platform linux/arm64` (a build host's own architecture gave a different cross-gcc core and an LTO archive without `crc32`, 2026-11-30) |
+| pcsx_rearmed | `mk/build-pcsx-rearmed.sh` | aarch64; NEEDED libc and ld-linux only; without its patch the tree rebuilds the buildbot core byte for byte, and `mk/pcsx-memcard-check.sh` passed on it; dlopen'd, declares PCSX-ReARMed `r26 7b0e8f8` (its start line `r26l-137-g7b0e8f8`, the script's describe) |
+| parallel_n64 | `mk/build-parallel-n64.sh` | aarch64; NEEDED libGLESv2, libstdc++, libm, libgcc_s, libpthread, libc; the only unversioned undefined are GLES's; dlopen'd, declares ParaLLEl N64 `2.0-rc2 334998e` |
+| mupen64plus_next | `mk/build-mupen64plus-next.sh` | aarch64; NEEDED libEGL, libGLESv2 and the same C/C++ set; the only unversioned undefined are GLES's and EGL's; dlopen'd, declares Mupen64Plus-Next `2.8-GLES3 f275caf` |
+| flycast2021 | `mk/build-flycast2021.sh` | aarch64; NEEDED libGLESv2 and the same C/C++ set; the only unversioned undefined are GLES's; dlopen'd, declares Flycast `0.1 603814c` |
+
+Their shelves: Game Boy and Game Boy Color (mGBA, Gambatte), Game Boy
+Advance (mGBA), PlayStation (PCSX-ReARMed), Nintendo 64 (ParallelN64,
+Mupen64Plus-Next) and Dreamcast (Flycast 2021).
+
+A second batch the same day, the optional small systems the owner does not
+have on hand yet, each held to the same checks:
+
+| Core | Built by | Verified 2026-11-30 |
+| --- | --- | --- |
+| gearcoleco | `mk/build-small-cores.sh` | aarch64; NEEDED libstdc++, libm, libc; dlopen'd, declares Gearcoleco `063fa52`; sha256 `4028827a…` as pinned; its BIOS is held by `bios|COLECO` and the three 8 KB `firmware|` lines |
+| mednafen_vb | `mk/build-small-cores.sh` | aarch64, built `HAVE_OPENGL=0 HAVE_GLES=0` so it draws in software; NEEDED libstdc++, libm, libgcc_s, libc; dlopen'd, declares Beetle VB `v1.31.0d5ae54c`; sha256 `959ec699…` as pinned |
+| vecx | `mk/build-small-cores.sh` | aarch64, built `HAS_GPU=0`; NEEDED libc only; dlopen'd, declares VecX `1.2dccff54`; sha256 `cc8dfcab…` as pinned |
+| prboom | `mk/build-small-cores.sh` | aarch64; NEEDED libm, libpthread, librt, libc; dlopen'd, declares PrBoom `v2.5.04849268`; sha256 `5acac015…` as pinned; `prboom.wad` is compiled in |
+| tic80 | `mk/build-tic80.sh` | aarch64; NEEDED libpthread, libdl, libstdc++, libm, libgcc_s, libc; dlopen'd, declares TIC-80 `1.4.0` (the tree's macro at v1.4.1's commit `b3dbd59`); sha256 `c11a2276…` as pinned |
+
+Their shelves: ColecoVision, Vectrex, Doom, Virtual Boy and TIC-80. ScummVM,
+the last of that batch and the largest build, was left for its own batch; with
+it the card would reach `config/systems.cfg`'s full list.
+
+Card: 36 shelves. The eleven cores were read back out of the card's squashfs
+and match the builds byte for byte after the Buildroot strip's `.comment`
+removal, except 14 bytes of mGBA's empty rpath string (`::::::::::::::` →
+`XXXXXXXXXXXXX`), which the same post-processing rewrites.
