@@ -4,7 +4,8 @@
 
 /* The Anbernic RG35XX SP's controls as the unit sends them
  * (plastron/buildroot/board/rg35xxsp/dts, the 17 children of its
- * rocknix-singleadc-joypad, copied from the unit's own decompiled tree):
+ * rocknix-singleadc-joypad, the unit's own decompiled tree except for the
+ * two face codes the caps decide, below):
  *
  * - the d-pad as BTN_DPAD_*, not KEY_*;
  * - the cap printed A on BTN_EAST and the one printed B on BTN_SOUTH. The
@@ -14,7 +15,19 @@
  *   BTN_EAST, and "Action-Pad B" on PA1, BTN_SOUTH). The code is what the
  *   launcher sees, so BTN_EAST is A here, as on the R36S
  *   (src/device/r36s_input.h);
- * - X and Y as BTN_NORTH and BTN_WEST ("Action-Pad X" and "Action Pad Y");
+ * - the cap printed X on BTN_NORTH and the one printed Y on BTN_WEST, the
+ *   standard pairing, as on the R36S. The board's tree labels those two pads
+ *   the other way round - "GPIO BTN-X" is PA3, the pad under the cap printed
+ *   Y, and "GPIO BTN-Y" is PA2, the one under the cap printed X - and its
+ *   linux,code values follow the caps, not the labels, so the cap printed X
+ *   sends BTN_NORTH (0x133) and the one printed Y BTN_WEST (0x134)
+ *   (plastron/buildroot/board/rg35xxsp/dts, and why there). The labels are
+ *   the vendor tree's pad names and are what was wrong: ROCKNIX, whose tree
+ *   this joypad comes from, reads the same two codes and its es_input.cfg
+ *   and RetroArch "H700 Gamepad" profile both call the 0x134 button X
+ *   (docs/devices/rg35xxsp.md, "The face buttons' codes"). The cap decides,
+ *   as it does for A and B, and tools/inmodel-check.c holds these two rows
+ *   to it;
  * - L1, L2, R1 and R2 as BTN_TL, BTN_TL2, BTN_TR and BTN_TR2, plain keys:
  *   the SP has no battery lights for L2 and R2 to ask for;
  * - SELECT, START and MENU as BTN_SELECT, BTN_START and BTN_MODE (the

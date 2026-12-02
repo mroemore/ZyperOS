@@ -15,6 +15,10 @@
 
 #include "../src/canvas.h"
 #include "../src/device/profile.h"
+#include "../src/device/evcode.h"
+#include "../src/device/rg35xxsp_levels.h"
+#include "../src/device/rg35xxsp_gpu.h"
+#include "../src/device/rg35xxsp_usb.h"
 #include "../src/sidelights.h"
 #include "../src/ds/button.h"
 #include "../src/thermal.h"
@@ -29,6 +33,8 @@ static void ck(int cond, const char *what)
 }
 
 static bool near(float a, float b) { return a - b < 0.01f && b - a < 0.01f; }
+
+static bool zones_are(const char *const *z, const char *a, const char *b);
 
 /* Whether the canvas is made for a panel of this shape as it is: CANVAS_H
  * times the aspect inside CANVAS_W_MIN..CANVAS_W_MAX (src/canvas.h), from a
@@ -244,6 +250,122 @@ static void r36s(void)
 	ck(!strcmp(dev_menu_word(p), "FN") && !strcmp(dev_menu_word(&device_profile_pixel2), "MENU") &&
 	   !strcmp(dev_menu_word(&device_profile_brick), "MENU") && !strcmp(dev_menu_word(NULL), "MENU"),
 	   "the MENU key's word: FN on the R36S, MENU on the others and with no profile");
+}
+
+static void rg35xxsp(void)
+{
+	const device_profile *p = &device_profile_rg35xxsp;
+	const dev_button *menu = dev_button_of(p, IN_MENU);
+
+	ck(!strcmp(p->id, "rg35xxsp") && !strcmp(p->name, "Anbernic RG35XX SP") &&
+	   !strcmp(p->userdata, "rg35xxsp") && !strcmp(p->boot_label, "RG35XXSP"),
+	   "rg35xxsp: its id, its name, its folder and boot label");
+	ck(p->screen.panel_w == 640 && p->screen.panel_h == 480 && p->screen.turn == 0 &&
+	   p->screen.aspect_w == 4 && p->screen.aspect_h == 3,
+	   "rg35xxsp: a 640x480 4:3 panel, not turned");
+	ck(near(p->screen.active_w_mm, 71.1f) && near(p->screen.active_h_mm, 53.3f),
+	   "rg35xxsp: 71.1 x 53.3 mm of glass");
+	ck(p->chords.bright == DEV_BRIGHT_MENU_VOL && !p->chords.menu_on_release &&
+	   !p->chords.lr2_taps && p->chords.home_chord && !p->chords.battery_chord &&
+	   !p->chords.stick_dpad,
+	   "rg35xxsp: brightness on MENU+VOL, MENU on press, Home, no taps or battery lights, no stick");
+	ck(p->model == NULL && !p->model_borrowed && !p->bluetooth && p->gpu_shaders && p->gpu_frames &&
+	   p->speaker_mono && !p->rumble && !p->player2 && !p->usb_shared_port && p->wifi == DEV_WIFI_BUILTIN,
+	   "rg35xxsp: no model yet, no Bluetooth, GPU shaders and frames, one speaker, no motor until the "
+	   "joypad driver is in, no Player 2, a port of its own and built-in Wi-Fi");
+	ck(!p->mute_switch && p->screen_colors && p->batt_empty_mv == 0,
+	   "rg35xxsp: no mute switch, Screen Colors on the sunxi table, and no empty voltage until its cutoff "
+	   "is measured");
+	ck(menu && !strcmp(menu->label, "MENU") && menu->cap == DEV_CAP_ROUND && menu->icon == DEV_ICON_NONE,
+	   "rg35xxsp: MENU is the word on a round key");
+	ck(!dev_button_of(p, IN_BRIGHTUP) && !dev_button_of(p, IN_BRIGHTDN) &&
+	   !dev_button_of(p, IN_L3) && !dev_button_of(p, IN_R3),
+	   "rg35xxsp: no brightness keys and no stick, so no L3 or R3");
+	ck(label_is(p, IN_ACCEPT, "A") && label_is(p, IN_BACK, "B") && label_is(p, IN_X, "X") &&
+	   label_is(p, IN_Y, "Y") && label_is(p, IN_VOLDN, "VOL-"),
+	   "rg35xxsp: A, B, X, Y and VOL- as printed");
+	/* Its table: the A cap sends BTN_EAST (the unit's label/code swap) and
+	 * the B cap BTN_SOUTH, as on the R36S; the caps printed X and Y send
+	 * BTN_NORTH and BTN_WEST, the Linux positions, as on the R36S too -
+	 * the board's tree labels those two pads the other way round, and its
+	 * linux,code values follow the caps (board/rg35xxsp/dts says why); no
+	 * stick and no L3 */
+	ck(dev_button_of_code(&p->input, EVC_BTN_EAST) == IN_ACCEPT &&
+	   dev_button_of_code(&p->input, EVC_BTN_SOUTH) == IN_BACK &&
+	   dev_button_of_code(&p->input, EVC_BTN_NORTH) == IN_X &&
+	   dev_button_of_code(&p->input, EVC_BTN_WEST) == IN_Y,
+	   "rg35xxsp: A on BTN_EAST, B on BTN_SOUTH, X on BTN_NORTH and Y on BTN_WEST");
+	ck(dev_button_of_code(&p->input, EVC_BTN_MODE) == IN_MENU &&
+	   dev_button_of_code(&p->input, EVC_KEY_VOLUMEUP) == IN_VOLUP &&
+	   dev_button_of_code(&p->input, EVC_KEY_VOLUMEDOWN) == IN_VOLDN &&
+	   dev_button_of_code(&p->input, EVC_KEY_POWER) == IN_POWER,
+	   "rg35xxsp: MENU on BTN_MODE, the volume keys and POWER");
+	ck(dev_button_of_code(&p->input, EVC_BTN_THUMBL) == IN_NONE &&
+	   dev_button_of_code(&p->input, EVC_BTN_THUMBR) == IN_NONE &&
+	   !p->input.stick[DEV_STICK_L].present && !p->input.stick[DEV_STICK_R].present,
+	   "rg35xxsp: the pad's BTN_THUMBL and BTN_THUMBR unmapped, no stick");
+	{
+		const dev_default *d = p->coreopts;
+		bool any = false;
+		int rumble = 0;
+
+		for (; d && d->key; d++) {
+			any = true;
+			if (strstr(d->key, "pak1") || strstr(d->key, "rumble")) rumble++;
+		}
+		ck(any && rumble == 0,
+		   "rg35xxsp: the Pixel 2's core options, and none of its rumble options while no pad is there");
+	}
+	ck(zones_are(p->thermal_zones, "cpu-thermal", "gpu-thermal"),
+	   "rg35xxsp: its chip's zones, its device tree's cpu-thermal and gpu-thermal");
+	{
+		/* Its backlight: twelve rising rungs to 2499, and a dim on the
+		 * lowest (88, 3.5%), not PANELGAMMA_FLOOR's 17 (0.7%, black) */
+		static const int ladder[] = RG35XXSP_BRIGHT_LADDER;
+		int i, n = (int)(sizeof ladder / sizeof ladder[0]);
+		bool rising = true;
+
+		for (i = 1; i < n; i++)
+			if (ladder[i] <= ladder[i - 1]) rising = false;
+		ck(n == 12 && rising && ladder[0] == RG35XXSP_BRIGHT_FLOOR && ladder[n - 1] == RG35XXSP_BRIGHT_TOP &&
+		   RG35XXSP_BRIGHT_FLOOR * 100 >= RG35XXSP_BRIGHT_TOP * 2,
+		   "rg35xxsp: twelve rising rungs 88..2499, and a dim on the floor (3.5% of 2499), not near zero");
+		/* The default is 8% of the panel, on the rung nearest it, and at
+		 * most the design's 10% ceiling: 225 (rung 3), not the Pixel 2's
+		 * middle rung 5 (412, 16.5%) */
+		{
+			int want8 = RG35XXSP_BRIGHT_TOP * 8 / 100, best = 0;
+
+			for (i = 1; i < n; i++)
+				if (abs(ladder[i] - want8) < abs(ladder[best] - want8)) best = i;
+			ck(RG35XXSP_BRIGHT_DEFAULT >= 0 && RG35XXSP_BRIGHT_DEFAULT < n &&
+			   RG35XXSP_BRIGHT_DEFAULT == best &&
+			   ladder[RG35XXSP_BRIGHT_DEFAULT] * 100 <= RG35XXSP_BRIGHT_TOP * 10,
+			   "rg35xxsp: default brightness rung 3 (225, 9.0%), the rung nearest 8% and under 10%");
+		}
+	}
+	{
+		/* Its GPU: the H700's gpu@1800000 and the six OPPs plastron's 0007
+		 * patch gives it, 420..648 MHz, and Diatom's levels on two of
+		 * them: Light the lowest, Medium the second, Fast Forward's
+		 * floor the top (src/device/rg35xxsp_gpu.h). */
+		static const int opps[] = RG35XXSP_GPU_OPPS;
+		int i, n = (int)(sizeof opps / sizeof opps[0]);
+		bool rising = true;
+
+		for (i = 1; i < n; i++)
+			if (opps[i] <= opps[i - 1]) rising = false;
+		ck(!strcmp(RG35XXSP_GPU_NODE, "1800000.gpu") && n == RG35XXSP_GPU_OPP_N &&
+		   n == 6 && rising && opps[0] == 420000000 && opps[n - 1] == 648000000,
+		   "rg35xxsp: the H700's GPU devfreq gpu@1800000, six rising OPPs 420..648 MHz");
+		ck(RG35XXSP_GPU_LIGHT == opps[0] && RG35XXSP_GPU_MEDIUM == opps[1] &&
+		   RG35XXSP_GPU_TOP == opps[n - 1],
+		   "rg35xxsp: Diatom's light and medium on its two lowest steps, the floor on its top");
+	}
+	ck(rg35xxsp_cable_attached(1, 1) && !rg35xxsp_cable_attached(0, 1) &&
+	   !rg35xxsp_cable_attached(1, 0) && !rg35xxsp_cable_attached(-1, 1) &&
+	   !rg35xxsp_cable_attached(1, -1),
+	   "rg35xxsp: a cable is usb0's carrier and the AXP717's VBUS; a charger or no cable is no link");
 }
 
 static void desktop(void)
@@ -761,6 +883,7 @@ int main(void)
 	brick();
 	smartpro();
 	r36s();
+	rg35xxsp();
 	desktop();
 	answers();
 	tutorial();

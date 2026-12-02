@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The RG35XX SP's build and card (src/device/build.h): Allwinner's H700, four
  * Cortex-A53s on the aarch64 devices' A53 baseline, its own platform layer
- * (src/device/rg35xxsp.c: the Pixel 2's with the SP's lid, its own controls
- * and its built-in Wi-Fi) and Diatom port (diatom/port/rg35xxsp.c), and the
+ * (src/device/rg35xxsp.c: the Pixel 2's display and input path with the SP's
+ * own controls, codec, backlight, charger and built-in Wi-Fi) and Diatom
+ * port (diatom/port/rg35xxsp.c), and the
  * R36S's card: MBR, RG35XXSP at 1, root A at 2, games at 3, root B at 4
  * (plastron's board/rg35xxsp/genimage.cfg and
  * board/zyperos/post-image-slots.sh).

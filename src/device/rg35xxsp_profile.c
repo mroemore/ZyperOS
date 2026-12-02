@@ -49,6 +49,9 @@ static const char *const rg35xxsp_zones[] = { "cpu-thermal", "gpu-thermal", NULL
 const device_profile device_profile_rg35xxsp = {
 	.id = "rg35xxsp",
 	.name = "Anbernic RG35XX SP",
+	/* As another handheld names it down the Link Cable (src/link.h's
+	 * LINK_MODEL_MAX) */
+	.short_name = "RG35XX SP",
 	/* Linux 7.2.0 with ROCKNIX's H700 patch stack (plastron's
 	 * board/rg35xxsp/patches/linux) */
 	.kernel = { "ROCKNIX", "RG35XX SP" },
@@ -85,15 +88,23 @@ const device_profile device_profile_rg35xxsp = {
 	.coreopts = dev_coreopts_rg35xxsp,
 	.speaker_mono = true,   /* one speaker */
 	.mute_switch = false,   /* no side switch */
-	/* The joypad's motor is on PWM channel 2, but nothing has felt the
-	 * launcher buzz it yet; Diatom's port runs it */
+	/* The joypad's motor is on PWM channel 2 and the pad would be its
+	 * FF_RUMBLE device (plastron's dts: pwms "enable"), but this kernel
+	 * does not build the joypad driver yet, so there is no pad and no
+	 * motor to run: false until a unit has felt the buzz. */
 	.rumble = false,
 	.player2 = false,       /* not built or tried on it */
-	/* Its USB-C is the port to a computer and its charger alike */
-	.usb_shared_port = true,
-	/* The DE33 display engine has a gamma table, but the launcher's path
-	 * to it (src/panelgamma.c) is the RK3326 VOP's and is not tried here */
-	.screen_colors = false,
+	/* Its USB-C is the port to a computer and its charger; the Wi-Fi radio
+	 * is built in, so no adapter shares the port and nothing is unplugged
+	 * for the cable (the Pixel 2's and R36S's shared port is not this) */
+	.usb_shared_port = false,
+	/* The DE33 display engine has a gamma table, through the sunxi path
+	 * (src/panelgamma_sunxi.h, /dev/disp), not the RK3326 VOP's DRM
+	 * GAMMA_LUT: the SP's sun4i-drm has no such property. The rows are
+	 * shown only while that node exists (src/device/rg35xxsp.c's
+	 * plat_screen_colors_present), so a kernel without it hides them
+	 * rather than offering controls that do nothing. */
+	.screen_colors = true,
 	.wifi = DEV_WIFI_BUILTIN,
 	.thermal_zones = rg35xxsp_zones,
 	/* None until a real SP's cutoff is measured: the level's rule alone */
