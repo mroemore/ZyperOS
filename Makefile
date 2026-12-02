@@ -702,6 +702,13 @@ check-core-stamp:
 check-core-room:
 	@sh tools/core-room-check.sh
 
+# A device's own shelf list (config/systems-<id>.cfg) against the cores its
+# vendor/ carries (tools/systems-vendor-check.sh): a core named there and
+# missing is a shelf that opens onto nothing, which mk/payload.sh refuses
+# only at image time. Skips without vendor/, as check-corepins does.
+check-systems-vendor:
+	@sh tools/systems-vendor-check.sh
+
 # The debugging tools (docs/building.md, "Debugging on the device"). px2-perf's
 # percentiles, frame times, CPU ticks and speed against the clock
 # (tools/px2-perf.h), plain C on this computer; px2-snap's choice of a game's
@@ -1522,6 +1529,29 @@ build-native/emptyhome-check: tools/emptyhome-check.c src/emptyhome.c src/emptyh
 	@mkdir -p build-native
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2) -Isrc \
 	      -o $@ tools/emptyhome-check.c src/emptyhome.c src/canvas.c $(I18N_SRC)
+
+
+# The RG35XX SP's cable, from the board's two facts to File Transfer's three
+# ways in: the probe (src/device/rg35xxsp_usb.h) walked as the platform walks
+# it, the link it gives, then the empty home's A, MENU's row and Developer
+# Mode's gate through their own functions.
+check-rg35xxsp-cable: build-native/rg35xxsp-cable-check
+	@./build-native/rg35xxsp-cable-check
+
+build-native/rg35xxsp-cable-check: tools/rg35xxsp-cable-check.c src/emptyhome.c src/emptyhome.h \
+                                   src/device/rg35xxsp_usb.c src/device/rg35xxsp_usb.h src/sys_menu.c \
+                                   src/wifi_menu.c src/wifi.c src/homesys.c src/menu.c src/game_menu.c \
+                                   src/controls.c src/hotkeys.c src/powerhold.c src/remap.c src/ctltab.c \
+                                   src/audioout.c src/sidelights.c src/keyhints.c src/spawn.c \
+                                   src/device/td_model.c src/device/pixel2_model.c \
+                                   src/device/brick_model.c src/canvas.c $(I18N_SRC) FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g $$(pkg-config --cflags sdl2) -Isrc \
+	      -o $@ tools/rg35xxsp-cable-check.c src/device/rg35xxsp_usb.c src/emptyhome.c src/sys_menu.c \
+	      src/wifi_menu.c src/wifi.c src/homesys.c src/menu.c src/game_menu.c src/controls.c \
+	      src/hotkeys.c src/powerhold.c src/remap.c src/ctltab.c src/audioout.c src/sidelights.c \
+	      src/keyhints.c src/spawn.c src/device/td_model.c src/device/pixel2_model.c \
+	      src/device/brick_model.c src/canvas.c $(I18N_SRC)
 
 check-roundrect: build-native/roundrect-check
 	@./build-native/roundrect-check | tail -1
@@ -2417,6 +2447,31 @@ device-files:
 	@$(MAKE) --no-print-directory build-native/devicegen
 	@mkdir -p config/device
 	./build-native/devicegen config/device
+
+# The RG35XX SP's own numbers and files (tools/spfeatures-check.c): its
+# 8% default on its 0..2499 ladder, the H616 codec's DAC control and window,
+# its route switches, its own asound.conf, the deleted headphone switch, the
+# board's packages, and the sunxi gamma path and gate on the PREPROCESSED
+# launcher and profile, so comments and dead #ifs cannot satisfy them. The
+# binary takes absolute paths and the repository root, so it runs from any
+# working directory.
+check-spfeatures: build-native/spfeatures-check build-native/spfeatures-launcher.i build-native/spfeatures-profile.i
+	@./build-native/spfeatures-check "$(CURDIR)/build-native/spfeatures-launcher.i" \
+		"$(CURDIR)/build-native/spfeatures-profile.i" "$(CURDIR)"
+
+build-native/spfeatures-check: tools/spfeatures-check.c src/device/rg35xxsp_levels.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -Werror -O1 -g -o $@ tools/spfeatures-check.c
+
+build-native/spfeatures-launcher.i: src/device/rg35xxsp.c src/device/rg35xxsp_levels.h \
+                                    src/device/rg35xxsp_usb.h src/device/rg35xxsp_usb.c FORCE
+	@mkdir -p build-native
+	@SDL="$$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags 2>/dev/null)"; \
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Isrc $$SDL -DZYPEROS_DEVICE_ID='"rg35xxsp"' -E -P $< -o $@
+
+build-native/spfeatures-profile.i: src/profile.c src/device/profile.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -D_GNU_SOURCE -Isrc -DZYPEROS_PROFILE=device_profile_rg35xxsp -E -P $< -o $@
 
 check-devicegen: build-native/devicegen
 	@mkdir -p build-native/devicegen-out
