@@ -2444,7 +2444,7 @@ build-native/devices-check: tools/devices-check.c src/profile.c src/canvas.c src
 # job "devices", .github/workflows/check.yml): the launcher's device files
 # (the Smart Pro's are the Brick's platform layer with its own folder),
 # src/profile.c with each device's profile and model, the Smart Pro's pads
-# reader, Diatom's two ports, and portkeys whole (check-portkeys-flow
+# reader, Diatom's three ports, and portkeys whole (check-portkeys-flow
 # compiles its reader and loop alone). Syntax
 # only, so it needs the headers and no device. Elsewhere it says it skipped,
 # so it is not in CHECKS (the macOS job would only ever skip it).
@@ -2475,6 +2475,10 @@ check-device-compile:
 		diatom/port/pixel2.c diatom/port/rumble_evdev.c diatom/port/panelgamma.c; \
 	echo "  diatom: port/r36s.c (port/pixel2.c with the R36S's keys)"; \
 	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/r36s.c; \
+	echo "  diatom: port/rg35xxsp.c (port/pixel2.c with the SP's keys and codec)"; \
+	$(CC) $$F $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm) diatom/port/rg35xxsp.c; \
+	echo "  diatom: each port's power ceilings and thermal zones are its own device's"; \
+	python3 tools/diatom-ports-check.py "$(CC)" "-std=gnu11 -D_GNU_SOURCE $$D $$(pkg-config --cflags sdl2 egl glesv2 gbm libdrm)"; \
 	echo "  portkeys: tools/portkeys.c, whole, for each handheld that carries it (ZYDEV_HELPERS),"; \
 	echo "    with its platform layer's hardware (tools/pkdev_<backend>.c)"; \
 	for d in $(DEVICE_IDS); do \

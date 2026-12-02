@@ -96,6 +96,9 @@
 #include "hud.h"
 #include "osdbar.h"
 #include "panelgamma.h"
+#ifdef RK_GAMMA_SUNXI
+#include "panelgamma_sunxi.h"   /* the sunxi display's table, not the VOP's */
+#endif
 #include "port_clock.h"
 #include "port_cpufreq.h"
 #include "port_power.h"
@@ -120,11 +123,22 @@
  * (2026-10-30). MP4 plays everything 2 dB down too (for its own overs, in
  * October), so a game and a song sound alike. Not a USB-C DAC, which has its
  * own path and has not been heard to clip. */
-#define RK817_HEADROOM 0.7943f
+#ifndef RK_HEADROOM
+#define RK_HEADROOM 0.7943f
+#endif
+/* The name the rest of this file uses; a port with another codec gives its
+ * own figure as RK_HEADROOM (the RG35XX SP's H616 codec keeps the RK817's,
+ * src/device/rg35xxsp_levels.h) */
+#define RK817_HEADROOM RK_HEADROOM
 
 /* ---------- the display ---------------------------------------------------- */
 
 static int                 g_drm_fd = -1;
+#ifdef RK_GAMMA_SUNXI
+/* /dev/disp, the sunxi display's gamma table: the SP's sun4i-drm has no
+ * GAMMA_LUT CRTC property (the Pixel 2's VOP path). */
+static int                 g_disp_fd = -1;
+#endif
 static struct gbm_device  *g_gbm;
 static struct gbm_surface *g_gbm_surface;
 static struct gbm_bo      *g_shown_bo;      /* on glass, released after the next flip */
@@ -236,7 +250,9 @@ struct dm_ctl_elem_value {
 #define DM_CTL_ELEM_READ   _IOWR('U', 0x12, struct dm_ctl_elem_value)
 #define DM_CTL_ELEM_WRITE  _IOWR('U', 0x13, struct dm_ctl_elem_value)
 
+#ifndef GAIN_CTL
 #define GAIN_CTL     "Master Playback Volume"
+#endif
 #define GAIN_LEVELS  20         /* what the USER moves in: 20 steps of 5% */
 
 /* The windows the twenty levels spread over, as ATTENUATION from the
@@ -258,7 +274,9 @@ struct dm_ctl_elem_value {
  * same numbers and the same rounding on both sides, for the reason brick.c
  * gives: a level that crosses the socket has to mean the same thing on both.
  * Change one, change the other. */
+#ifndef GAIN_RAW_MAX
 #define GAIN_RAW_MAX    255
+#endif
 #if !RK_LEVELS
 #define SPK_ATT_TOP     0
 #define SPK_ATT_BOTTOM  97   /* 87 until 1.0.6: two old steps under the old floor */
@@ -274,10 +292,18 @@ struct dm_ctl_elem_value {
  * DAC plugged in mid-game needs nothing re-applied. 0-255, 0.375 dB a step,
  * the codec's step; 0 is silence. The window is ZyperOS's, a starting guess
  * from the EarPods' headphone window. Change one, change the other. */
+#ifndef USB_CTL
 #define USB_CTL         "USB Playback Volume"
+#endif
+#ifndef USB_RAW_MAX
 #define USB_RAW_MAX     255
+#endif
+#ifndef USB_ATT_TOP
 #define USB_ATT_TOP     11
+#endif
+#ifndef USB_ATT_BOTTOM
 #define USB_ATT_BOTTOM  188
+#endif
 
 static bool g_muted;                /* the launcher's */
 static int  g_mixer_fd = -1;
@@ -292,10 +318,28 @@ static int  g_level = -1;           /* the position last read or written; -1 non
  * (port/panelgamma.h; display_gamma sets it). The rungs are equal ratios from
  * 9 to 255, since brightness is perceived in ratios (spike 2026-08-26). */
 #define BACKLIGHT "/sys/class/backlight/backlight/brightness"
+#ifdef RK_BRIGHT_LADDER
+static const unsigned short bright_ladder[] = RK_BRIGHT_LADDER;
+#else
 static const unsigned char bright_ladder[] = {
 	9, 13, 17, 23, 31, 42, 57, 77, 103, 140, 189, 255
 };
+#endif
 #define BRIGHT_LEVELS ((int)(sizeof bright_ladder / sizeof bright_ladder[0]) - 1)
+
+/* The rung nearest `raw`, for a ladder that grows past a byte: a
+ * pwm-backlight's rungs (RK_BRIGHT_LADDER, the RG35XX SP's 0..2499) do not
+ * fit port/ladder.h's byte ones. The Pixel 2's and the R36S's ladder keeps
+ * ladder_nearest, which is the same walk. */
+static int bright_nearest(int raw)
+{
+	int best = 0, i;
+
+	for (i = 1; i <= BRIGHT_LEVELS; i++)
+		if (abs((int)bright_ladder[i] - raw) < abs((int)bright_ladder[best] - raw))
+			best = i;
+	return best;
+}
 
 /* ---------- input ----------------------------------------------------------- */
 
@@ -854,7 +898,12 @@ static void display_gamma(void)
 		}
 	}
 	if (want == g_gamma_have) return;
+#ifdef RK_GAMMA_SUNXI
+	if (g_disp_fd < 0) { g_gamma_have = want; return; }   /* said once, at init */
+	n = panelgamma_sunxi_apply(g_disp_fd, &g_gamma_color) == 0 ? 1 : -1;
+#else
 	n = panelgamma_apply_color(g_drm_fd, want, &g_gamma_color);
+#endif
 	if (n > 0)
 		port_logf(DIATOM_LOG_INFO, RK_PORT ": the display's gamma table set for brightness %d%s",
 		          want, g_gamma_color.night ? ", Night Mode on" : "");
@@ -1540,7 +1589,7 @@ int diatom_port_level_read(diatom_level_kind kind)
 		/* Nearest rung, so a level the launcher left between two reads as the
 		 * closer one. */
 		if ((raw = backlight_read()) < 0) return -1;
-		return ladder_nearest(bright_ladder, BRIGHT_LEVELS + 1, raw);
+		return bright_nearest(raw);
 	default:
 		return -1;
 	}
@@ -1620,8 +1669,12 @@ bool diatom_port_level_plugged(void)
 int diatom_port_level_boost_cells(void) { return RK_BOOST_VOL_CELLS; }
 
 /* On-Screen Stats' host side (port/hud_host.h), on the Pixel 2's sensors */
+#ifndef HUD_ZONE_A
 #define HUD_ZONE_A       "soc-thermal"
+#endif
+#ifndef HUD_ZONE_B
 #define HUD_ZONE_B       "gpu-thermal"
+#endif
 #define HUD_BATTERY_FILE "/sys/class/power_supply/battery/capacity"
 #include "hud_host.h"
 
@@ -1644,13 +1697,36 @@ void diatom_port_mute_set(bool on)
 
 bool diatom_port_mute_get(void) { return g_muted; }
 
-/* The ceilings, off this board's own tables: the CPU's steps (1296 MHz at
- * the top), the DDR's three trained rates (194, 328, 1056 MHz) and the GPU's
- * steps (200 to 520 MHz). FULL gives each back its top: the CPU its own
- * maximum, and 0 to a devfreq max_freq, which the kernel reads as no
- * ceiling. The DDR runs under the performance governor (plastron's
- * S01governor), so its ceiling is its rate. And the GPU's floor at its top
- * step, 520 MHz, while a core draws with it (see diatom_port.h). */
+/* The GPU's devfreq node and its steps: the RK3326's ff400000.gpu and its
+ * OPPs 200 to 520 MHz on the Pixel 2 and the R36S (plastron's
+ * board/px2/dts/rk3326s-gkd-pixel2.dts). The node is the kernel's devfreq
+ * device under /sys/class/devfreq; the steps are what its max_freq takes at
+ * Medium and Light (Full writes 0, no ceiling) and the top step Fast
+ * Forward's floor holds. A handheld whose GPU is another node with other
+ * steps gives all four as RK_GPU_NODE, RK_GPU_LIGHT, RK_GPU_MEDIUM and
+ * RK_GPU_TOP before this file, in Hz (the RG35XX SP's gpu@1800000, 420 to
+ * 648 MHz: ZyperOS's src/device/rg35xxsp_gpu.h). */
+#ifndef RK_GPU_NODE
+#define RK_GPU_NODE   "ff400000.gpu"
+#define RK_GPU_LIGHT  200000000
+#define RK_GPU_MEDIUM 300000000
+#define RK_GPU_TOP    520000000
+#elif !defined(RK_GPU_LIGHT) || !defined(RK_GPU_MEDIUM) || !defined(RK_GPU_TOP)
+#error "a port's RK_GPU_NODE comes with RK_GPU_LIGHT, RK_GPU_MEDIUM and RK_GPU_TOP"
+#endif
+
+/* A step as the string sysfs takes it, from the number a port gives */
+#define RK_FREQ_(hz) #hz
+#define RK_FREQ(hz)  RK_FREQ_(hz)
+
+/* The ceilings, off the board's own tables: the CPU's steps (1296 MHz at the
+ * top), the DDR's three trained rates (194, 328, 1056 MHz; none on a board
+ * without a DMC, RK_DMC 0) and the GPU's steps (RK_GPU_* above). FULL gives
+ * each back its top: the CPU its own maximum, and 0 to a devfreq max_freq,
+ * which the kernel reads as no ceiling. The DDR runs under the performance
+ * governor (plastron's S01governor), so its ceiling is its rate. And the
+ * GPU's floor at its top step while a core draws with it (see
+ * diatom_port.h). */
 static const diatom_power_profile PX2_POWER = {
 	.clock = {
 		{ DIATOM_CPUFREQ "scaling_max_freq", { NULL, "1008000", "816000" },
@@ -1658,11 +1734,12 @@ static const diatom_power_profile PX2_POWER = {
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "328000000" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ "/sys/class/devfreq/" RK_GPU_NODE "/max_freq",
+		  { "0", RK_FREQ(RK_GPU_MEDIUM), RK_FREQ(RK_GPU_LIGHT) }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = "/sys/class/devfreq/" RK_GPU_NODE "/min_freq",
+	.gpu_floor_top = RK_FREQ(RK_GPU_TOP),
 };
 
 /* The same with the DDR at its full rate at every level, for a card with the
@@ -1681,11 +1758,12 @@ static const diatom_power_profile PX2_POWER_STEADY = {
 #if RK_DMC
 		{ "/sys/class/devfreq/dmc/max_freq", { "0", "0", "0" }, NULL },
 #endif
-		{ "/sys/class/devfreq/ff400000.gpu/max_freq", { "0", "300000000", "200000000" }, NULL },
+		{ "/sys/class/devfreq/" RK_GPU_NODE "/max_freq",
+		  { "0", RK_FREQ(RK_GPU_MEDIUM), RK_FREQ(RK_GPU_LIGHT) }, NULL },
 	},
 	.n = 2 + RK_DMC,
-	.gpu_floor = "/sys/class/devfreq/ff400000.gpu/min_freq",
-	.gpu_floor_top = "520000000",
+	.gpu_floor = "/sys/class/devfreq/" RK_GPU_NODE "/min_freq",
+	.gpu_floor_top = RK_FREQ(RK_GPU_TOP),
 };
 
 void diatom_port_fast_clock(bool cpu, bool gpu)
@@ -1817,7 +1895,18 @@ bool diatom_port_init(diatom_port_caps *out)
 	g_thread_running = true;
 
 	g_mixer_fd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+#ifdef RK_GAMMA_SUNXI
+	g_disp_fd = open("/dev/disp", O_RDWR | O_CLOEXEC);
+	if (g_disp_fd < 0)
+		port_logf(DIATOM_LOG_WARN, RK_PORT ": no /dev/disp; Screen Colors have no table");
+#endif
 	jack_open();
+#ifdef RK_AUDIO_ROUTE
+	/* A port whose codec needs its output path switched on before a level
+	 * is written (the SP's line out and speaker) defines RK_AUDIO_ROUTE:
+	 * it is called once, after the mixer opens. Nothing else has it. */
+	RK_AUDIO_ROUTE();
+#endif
 	input_open();
 	/* The motor is the joypad's: plastron's device tree hands PWM0 to the
 	 * joypad driver, which makes the pad an FF_RUMBLE device. An image
@@ -1871,6 +1960,9 @@ void diatom_port_shutdown(void)
 	if (g_pad_fd >= 0)   close(g_pad_fd);
 	if (g_keys_fd >= 0)  close(g_keys_fd);
 	if (g_jack_fd >= 0)  close(g_jack_fd);
+#ifdef RK_GAMMA_SUNXI
+	if (g_disp_fd >= 0)  close(g_disp_fd);
+#endif
 	pthread_mutex_lock(&g_audio_dev_mx);
 	if (g_audio)         SDL_CloseAudioDevice(g_audio);
 	g_audio = 0;
