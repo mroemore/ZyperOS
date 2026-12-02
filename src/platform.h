@@ -613,6 +613,13 @@ void plat_screen_colors_tick(bool now);   /* optional: nothing */
 /* Whether the kernel has the Saturation knob: the Saturation row shows only
  * then (a system image without plastron's BCSH patch has none) */
 bool plat_screen_saturation_here(void);   /* optional: false */
+/* Whether the display's gamma table is there to write now: a handheld whose
+ * table is a kernel node that its image may not carry (the RG35XX SP's
+ * /dev/disp, which sun4i-drm needs CONFIG_VIDEO_SUNXI for) answers false
+ * while it is absent, and the Screen Colors and Night Mode rows hide rather
+ * than offering controls that do nothing. True on a display whose table is
+ * the one its driver always has (the Pixel 2's VOP, the Brick's TCON). */
+bool plat_screen_colors_present(void);   /* optional: true */
 /* Night Mode (src/nightmode.h, MENU > Display): the whole screen warmer,
  * always or by the Night Hours, in the same table as the Screen Colors.
  * Only where the profile has that table (plat_night_here, as

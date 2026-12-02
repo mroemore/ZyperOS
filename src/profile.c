@@ -76,8 +76,18 @@ unsigned plat_side_light_parts(void) { return active->side_lights; }
 bool plat_player2(void)              { return active->player2; }
 bool plat_link_wifi(void)            { return active->link_wifi; }
 bool plat_link_cable(void)           { return active->link_cable; }
-bool plat_screen_colors_here(void)   { return active->screen_colors; }
-bool plat_night_here(void)           { return active->screen_colors; }
+/* A device whose gamma table is a kernel node that may not be built answers
+ * false through plat_screen_colors_present (src/device/rg35xxsp.c's
+ * /dev/disp); the default is true, so the menu hides Screen Colors and Night
+ * Mode rather than offering controls that do nothing. Declared here as well
+ * as in src/platform.h so this file stays plain data with no SDL. */
+bool plat_screen_colors_present(void);
+/* The same weak answer src/platform_default.c gives, so a check that links
+ * this file without the platform layer (devices-check, inmodel-check: plain
+ * data, no SDL) is whole; a device that has the question overrides both. */
+__attribute__((weak)) bool plat_screen_colors_present(void) { return true; }
+bool plat_screen_colors_here(void)   { return active->screen_colors && plat_screen_colors_present(); }
+bool plat_night_here(void)           { return active->screen_colors && plat_screen_colors_present(); }
 
 /* The image's "has" line (/etc/zyperos/system, written by plastron at the
  * image's build: "has usbdrive hostapd"): 1 when it names `part`, 0 when it

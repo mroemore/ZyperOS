@@ -51,6 +51,7 @@ PLAT_DEFAULT void plat_display_plain(void) { }
 PLAT_DEFAULT void plat_screen_colors(const screen_colors *c, bool keep) { (void)c; (void)keep; }
 PLAT_DEFAULT void plat_screen_colors_tick(bool now) { (void)now; }
 PLAT_DEFAULT bool plat_screen_saturation_here(void) { return false; }
+PLAT_DEFAULT bool plat_screen_colors_present(void) { return true; }
 PLAT_DEFAULT void plat_night(const struct night_cfg *n) { (void)n; }
 PLAT_DEFAULT void plat_night_preview(int warmth) { (void)warmth; }
 PLAT_DEFAULT bool plat_night_tick(void) { return false; }
