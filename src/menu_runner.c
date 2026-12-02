@@ -9,6 +9,7 @@
 #include "ctltab.h"
 #include "menu_panel.h"
 #include "message.h"
+#include "nowplaying_screen.h"   /* MP4's lock for a closed lid */
 #include "pace.h"
 #include "panel.h"
 #include "saver.h"
@@ -310,6 +311,15 @@ static menu_exit menu_run_body(app *a, const menu_style *st,
 		 * every pass, and the file Diatom and portkeys read follows. */
 		tick_theme(a);
 		if (a->in.quit_requested) { a->running = false; return MENU_LEFT_GONE; }
+		/* The lid, closed while MP4 plays: MP4's lock, taken here as MENU's
+		 * Lock Screen is taken over a screen (src/lid.h). The sound goes on,
+		 * and the menu is back when it unlocks. A game's own menu never gets
+		 * here: the lid saves and suspends for a game, which has the pad. */
+		if (mp4_lid_lock_take()) {
+			if (lock_allowed()) mp4_locked(a);
+			if (!a->running) return MENU_LEFT_GONE;
+			continue;
+		}
 		/* px2-open's quit over the in-game menu: its game is stopping */
 		if (g_ctl_close_menu) return MENU_LEFT_GONE;
 		if (a->in.pressed[IN_POWER] || idle_due(a)) {

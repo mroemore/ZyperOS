@@ -152,6 +152,9 @@ What a player sees:
 
 - **MP4 playing** (a song, a book, a video): closing the lid locks MP4's
   screen (`src/mp4lock.h`, the lock SELECT+START opens) and playback goes on.
+  The shelf, MP4's own screens and the menus take that lock; the screens
+  that are their own thing (the keyboard, File Transfer, a long task's page)
+  leave MP4 to play until the player is back on one of those.
   The volume keys still change the volume, with the panel dark; a video's
   picture is not lit inside a shut lid, and comes back, still playing, when
   the lid opens. Opening the lid shows the lock panel; SELECT and START held
