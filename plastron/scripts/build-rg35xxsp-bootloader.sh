@@ -12,7 +12,7 @@
 # Output: $DIR/u-boot-sunxi-with-spl.bin, only. `make rg35xxsp-bootloader`
 # copies it from the volume into board/rg35xxsp/bootloader/ (the tree is
 # mounted read-only there); on a machine without /work, $DIR is
-# $HOME/.tmp/opencode/plastron/rg35xxsp-boot.
+# ${TMPDIR:-/tmp}/plastron/rg35xxsp-boot.
 #
 # Needs what building U-Boot needs: aarch64-linux-gnu-gcc, patch(1), Python 3
 # with its development headers (Python.h) and setuptools, and swig 4.3.x
@@ -48,8 +48,8 @@ CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 
 # The builder mounts the volume at /work; a machine without one builds under
-# $HOME/.tmp/opencode, the same way the kernel's script does.
-if [ -d /work ] && [ -w /work ]; then BASE=/work; else BASE=$HOME/.tmp/opencode/plastron; fi
+# ${TMPDIR:-/tmp}/plastron, the same way the kernel's script does.
+if [ -d /work ] && [ -w /work ]; then BASE=/work; else BASE=${PLASTRON_BASE:-${TMPDIR:-/tmp}/plastron}; fi
 DIR=${BOOTLOADER_DIR:-$BASE/rg35xxsp-boot}
 SRC_TFA=$DIR/tf-a
 SRC_UBOOT=$DIR/u-boot

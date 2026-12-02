@@ -199,8 +199,7 @@ smartpro-bootloader: volume
 		chown $(shell id -u):$(shell id -g) /out/u-boot-sunxi-with-spl.bin'
 	@ls -l buildroot/board/smartpro/bootloader/u-boot-sunxi-with-spl.bin
 
-# The RG35XX SP (Allwinner H700), a test card (docs/superpowers/specs/
-# 2026-11-30-rg35xxsp-port-design.md): ZyperOS on the Pixel 2's system with
+# The RG35XX SP (Allwinner H700): ZyperOS on the Pixel 2's system with
 # the SP's kernel, device tree, card and launcher (FLAVOR=rg35xxsp, configs/
 # rg35xxsp_defconfig), in output-rg35xxsp, out/rg35xxsp-sdcard.img. Its boot
 # loader comes from make rg35xxsp-bootloader; the kernel is built with the

@@ -12,7 +12,7 @@
 #
 # Runs in the builder (make rg35xxsp-kernel, with Debian's cross compiler), or
 # on a machine with that compiler and no /work, under
-# $HOME/.tmp/opencode/plastron. A quick check of the kernel alone: make
+# $TMPDIR/plastron (PLASTRON_BASE overrides). A quick check of the kernel alone: make
 # rg35xxsp builds the whole card, with the same kernel in it.
 #
 #   sh build-rg35xxsp-kernel.sh                    the kernel
@@ -111,9 +111,10 @@ case ${1:-} in
 *) echo "usage: $0 [--verify-config CONFIG]" >&2; exit 2 ;;
 esac
 
-# The builder mounts the volume at /work (make rg35xxsp-kernel); a machine
-# without one builds under $HOME/.tmp/opencode, the same way.
-if [ -d /work ] && [ -w /work ]; then BASE=/work; else BASE=$HOME/.tmp/opencode/plastron; fi
+# The builder mounts the volume at /work (make rg35xxsp-kernel). A machine
+# without one builds under PLASTRON_BASE, beside the system's temporary
+# directory by default: nothing of a particular person's home is assumed.
+if [ -d /work ] && [ -w /work ]; then BASE=/work; else BASE=${PLASTRON_BASE:-${TMPDIR:-/tmp}/plastron}; fi
 DIR=${KERNEL_DIR:-$BASE/rg35xxsp-kernel}
 SRC=$DIR/$LINUX
 OUT=$DIR/out
