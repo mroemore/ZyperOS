@@ -49,14 +49,13 @@ BOARD=${BOARD:-$(CDPATH= cd -- "$(dirname "$0")/../buildroot/board/rg35xxsp" && 
 FRAGMENT=$BOARD/linux-rg35xxsp.fragment
 CONFIG=$BOARD/linux-rg35xxsp.config
 # The fragment lines that may be left off for now, spelled exactly as the
-# fragment spells them, one per line: said and skipped, nothing else. The
-# first is the joypad driver, still on the input-polldev API 7.2 removed, so
-# its Kconfig entry cannot be selected (patches/linux/README). Every other
-# line the fragment names must be in the built config, exactly, or the build
-# stops: a kernel without the panel, the backlight or the Wi-Fi is not a
-# build to hand anyone.
-# A second line here is a decision, and the only way to make one.
-FRAGMENT_MAYBE='CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y'
+# fragment spells them, one per line: said and skipped, nothing else. There
+# are none: every line the fragment names must be in the built config,
+# exactly, or the build stops - a kernel without the panel, the backlight or
+# the Wi-Fi is not a build to hand anyone. The joypad driver is not built at
+# all yet (its 7.2 port is the next change), so the fragment names no line for
+# it rather than a may-be one.
+FRAGMENT_MAYBE=''
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 

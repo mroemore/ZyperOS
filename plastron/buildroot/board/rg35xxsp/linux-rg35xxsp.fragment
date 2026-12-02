@@ -18,6 +18,23 @@ CONFIG_DRM_PANEL_MIPI=y
 CONFIG_DRM_SUN4I=y
 CONFIG_DRM_SUN50I_PLANES=y
 
+# The panel is DPI: tcon-lcd0 drives its RGB lines and the SPI panel driver
+# (DRM_PANEL_MIPI) sends its mode and init sequence, so the SoC's MIPI-DSI
+# controller has no node in this tree to bind - 0155's
+# DRM_MODE_CONNECTOR_DSI is the connector's type, not the path. DRM_ITE_IT6263
+# is the LVDS-to-HDMI bridge other ROCKNIX boards carry; this board's tree has
+# no node for it either.
+#
+# The H700's HDMI controller stays although the SP has no HDMI port. The
+# device tree enables 6000000.hdmi (0204's HDMI sound machine names it), and
+# sun4i-drm's component walk follows tcon-top's HDMI ports to that node: a
+# tree with the node enabled and no driver leaves the display engine waiting
+# for a component that never registers, which is no card1 and no display.
+# Turning it off is a device tree change - disable the node, drop 0204 - not a
+# config line; it is worth 2 to 4 ms when someone does it and can test it.
+# CONFIG_DRM_SUN6I_DSI is not set
+# CONFIG_DRM_ITE_IT6263 is not set
+
 # The H700's GPU, Mali-G31.
 CONFIG_DRM_PANFROST=y
 
@@ -27,6 +44,40 @@ CONFIG_PWM_SUN4I=y
 
 # The card's root, read-only.
 CONFIG_SQUASHFS=y
+
+# And what else the card carries, nothing else: the boot partition is FAT
+# (genimage.cfg's boot.vfat, mounted as vfat) and the games partition datapart
+# makes is exFAT (board/px2/rootfs-overlay/etc/init.d/datapart's mkfs.exfat,
+# "the games partition ZyperOS keeps its folder on"), so ext4, vfat and exfat
+# stay with squashfs. What goes is every filesystem a distribution's config
+# carries and this card never holds: btrfs, f2fs, iso9660 (with its zisofs),
+# udf, ntfs3, msdos, ext2 (ext4 mounts an ext2 image), nfs and 9p.
+#
+# Btrfs is the one that moves the clock. fs/btrfs/Kconfig selects RAID6_PQ,
+# and that library benchmarks every raid6 parity function at boot to pick the
+# fastest - 509 ms on this SoC, "raid6: int64x1 816 MB/s" to "neonx8
+# 1874 MB/s", 0.049 s to 0.558 s of ROCKNIX's own dmesg on the unit. It is the
+# only selector of RAID6_PQ in this config (MD_RAID456, the other, is not
+# enabled), so the library and its benchmark leave with the filesystem. The
+# line cannot be written here: RAID6_PQ is hidden, absent from the config
+# rather than "not set", and this comment is where that promise lives.
+# CONFIG_EXT2_FS is not set
+# CONFIG_BTRFS_FS is not set
+# CONFIG_F2FS_FS is not set
+# CONFIG_ISO9660_FS is not set
+# CONFIG_UDF_FS is not set
+# CONFIG_MSDOS_FS is not set
+# CONFIG_NTFS3_FS is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_NFSD is not set
+# CONFIG_9P_FS is not set
+
+# No multiple-device layer under the card: the SP has one slot, no RAID, and
+# no LVM or device mapper above it (the image has no mdadm, lvm2 or
+# cryptsetup), and its roots and its games partition are plain squashfs and
+# exFAT on the card's own partitions. MD is the parent the RAID personalities
+# and device-mapper both sit under.
+# CONFIG_MD is not set
 
 # The built-in Wi-Fi: an RTL8821CS on SDIO. Its firmware is in the config's
 # CONFIG_EXTRA_FIRMWARE list (rtw88/) because the driver is built in and probes
@@ -44,12 +95,56 @@ CONFIG_RTW88_8821CS=y
 # firmware the radio needed is not shipped (board/rg35xxsp/README.md).
 # CONFIG_BT is not set
 
-# The controls, on the H700's ADC and GPIOs, through ROCKNIX's driver (the
-# SP's copy of it, board/rg35xxsp/patches/linux/5-rocknix-joypad.patch).
-CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y
+# Sound, and only the H700's own codec: sun4i-codec over its I2S, which is what
+# ZyperOS's route opens (rootfs-overlay/etc/asound.conf). What goes is what a
+# desktop's config carries and this board cannot use: ALSA's sequencer with its
+# dummy port, and rawmidi and UMP behind it (there is no MIDI port of any
+# kind), the SPI sound transport (no SPI codec), and the SPDIF transmitter the
+# H700 has and the SP does not bring out. USB audio stays: the USB-C port
+# follows its ID pin and can be a host, so a USB headset is hardware this board
+# can have.
+# CONFIG_SND_SEQUENCER is not set
+# CONFIG_SND_SPI is not set
+# CONFIG_SND_SUN4I_SPDIF is not set
+
+# The controls: the lid's gpio-keys, POWER's axp20x-pek and the volume keys in
+# the board's device tree, and evdev under them. The joypad node is there too,
+# but ROCKNIX's single-ADC joypad driver is NOT built: its 7.2 port is the
+# maintainer's next change, so until it lands the SP has no buttons. The
+# fragment names no line for it, and CONFIG_JOYSTICK_ROCKNIX_SINGLEADC is not
+# set. What goes is the drivers for what this board has not: no PS/2
+# controller (the H700 has no i8042), so the AT keyboard goes and the PS/2
+# mice with the mouse class, and SERIO - which carries the two - goes with
+# them; no ADC keypad; no keypad matrix map; and no PWM vibrator (the rumble
+# is the joypad's own, on PWM channel 2, and it comes back with the driver).
+# CONFIG_KEYBOARD_ATKBD is not set
+# CONFIG_SERIO is not set
+# CONFIG_INPUT_MOUSE is not set
+# CONFIG_KEYBOARD_ADC is not set
+# CONFIG_INPUT_MATRIXKMAP is not set
+# CONFIG_INPUT_PWM_VIBRA is not set
+
+# No PCI. The H616's device tree has no PCIe controller, no host bridge and no
+# node for one, so everything the PCI core and its users bring - the bus
+# itself, the port driver and AER, ASPM, IOV, endpoint mode, the generic ECAM
+# host, and the PCI front ends of EHCI, OHCI and ALSA - is code for a bus that
+# cannot be on this board. The USB the SP does use is the OTG port's musb, a
+# platform device, and the two MMC controllers; both stay.
+# CONFIG_PCI is not set
 
 # No console on the panel, and no virtual terminals under it: ZyperOS draws
 # from its first frame on, and a console that took the display first is a
-# flash of text on every start.
-# CONFIG_FRAMEBUFFER_CONSOLE is not set
-# CONFIG_VT_CONSOLE is not set
+# flash of text on every start. VT is the whole of that stack - drivers/video/
+# Kconfig sources the console drivers only `if VT` - so the two lines this
+# comment used to name, FRAMEBUFFER_CONSOLE and VT_CONSOLE, are not even
+# offered once VT is off; they leave the config rather than read "# ... is not
+# set", which the fragment guard cannot take for a line, and VT says more than
+# they did. Nothing on this device wants a tty: inittab starts no getty
+# (board/zyperos/rootfs-overlay/etc/inittab), boot-slot.cmd passes
+# console=ttyS0 and no tty0, and the Pixel 2's config is the same
+# (board/px2/linux-px2.config). What stays is the fbdev client under the DRM
+# drivers, as on the Pixel 2 and the R36S: a /dev/fb0 nothing on the SP opens,
+# not a console.
+# CONFIG_VT is not set
+# The Linux logo, which only a console draws.
+# CONFIG_LOGO is not set

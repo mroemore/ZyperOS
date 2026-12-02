@@ -25,7 +25,7 @@ Why five of ROCKNIX's thirty-two files are absent
   0203-sound-soc-Add-sunxi_v2-for-h616-ahub.patch.disabled  ROCKNIX's own
       audio HUB driver, which they ship switched off.
 
-The ten that are not ROCKNIX's text as published
+The nine that are not ROCKNIX's text as published
   0002-rg35xx-enable-HDMI-LCD.patch  regenerated against vanilla 7.2.0. Its
       two sun8i_mixer.c hunks (the unused phy_index, and the engine.ops
       assignment the DE33 branch makes itself) no longer apply to 7.2.0's
@@ -46,23 +46,6 @@ The ten that are not ROCKNIX's text as published
       change) lets the one stack apply both ways: a fresh tree patched with
       patch -F0 -g0 -p1 and one patched with git apply -p1 -C1 come out
       byte-identical (2026-11-30).
-
-  5-rocknix-joypad.patch  the same file as board/px2/patches/linux/5-rocknix-
-      joypad.patch, ROCKNIX's single-ADC joypad driver: the SP's controls use
-      it too ("rocknix-singleadc-joypad"). It does not build on 7.2 yet - the
-      driver still uses the input-polldev API 7.2 removed, so its Kconfig
-      entry cannot be selected - which is why linux-rg35xxsp.fragment's
-      CONFIG_JOYSTICK_ROCKNIX_SINGLEADC=y is the one line on
-      scripts/build-rg35xxsp-kernel.sh's FRAGMENT_MAYBE list, said and left
-      off, while every other fragment line that does not hold stops the
-      build. The driver is ported in the repo's own copy, and this one is
-      replaced with it.
-
-series
-  The order the patches apply in, one name a line: the numbered names', in
-  which 0002- sorts before 0002a- (the C collation, and the order the build
-  script's *.patch glob gives). Buildroot's applier iterates ls, whose order
-  depends on the container's locale; this file pins it.
 
 The firmware
   ../firmware/ holds only the board's own two panel descriptors, and
