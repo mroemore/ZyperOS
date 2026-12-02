@@ -93,6 +93,56 @@ Diatom's.
   **Info-ZIP's zip** 3.0 (Info-ZIP license), https://infozip.sourceforge.net,
   which PortMaster's GameMaker ports pack their assets with.
 
+## Anbernic RG35XX SP
+
+- **Linux** 7.2.0 (GPL-2.0), https://kernel.org, with patches from
+  **ROCKNIX** (https://github.com/ROCKNIX/distribution) for the H700 and its
+  handhelds, at commit `e1ccfe503e722df800d8d5cc47280d4f9916739b` (2026-11-28),
+  `projects/ROCKNIX/devices/H700/patches/linux`. The files in
+  `buildroot/board/rg35xxsp/patches/linux` are ROCKNIX's as published and are
+  GPL-2.0 (ROCKNIX's own work under the GPL-2.0 licence of its software, and
+  the kernel's); the ones regenerated against 7.2.0 are GPL-2.0 too, and
+  plastron's own file (`0002a-rg35xx-sp-7.2-fixups.patch`) as well.
+  `5-rocknix-joypad.patch` is ROCKNIX's **rocknix-joypad** driver (GPL-2.0),
+  from https://github.com/ROCKNIX/rocknix-joypad at 3bc3ef6. The patch
+  README says which file is which.
+- **The device trees**, `buildroot/board/rg35xxsp/dts/*.dts` (GPL-2.0 or
+  MIT), plastron's, over the H700 chain ROCKNIX's patches add.
+- **Trusted Firmware-A** lts-v2.14.2 (BSD-3-Clause),
+  https://www.trustedfirmware.org, at commit
+  `aa1793fff49a1b5a6a877c278a0df0a188e2b1f2`, built for `PLAT=sun50i_h616`:
+  its BL31, inside the committed boot loader.
+- **U-Boot** v2026.04 (GPL-2.0-or-later), https://u-boot.org, at commit
+  `88dc2788777babfd6322fa655df549a019aa1e69`, with ROCKNIX's H700 U-Boot
+  patches (`0001-Update-dram_sun50i_h616.c.patch`, GPL-2.0, and
+  `0002-sunxi-axp717-charge-only-boot.patch`, GPL-2.0) and plastron's fragment
+  (`buildroot/board/rg35xxsp/u-boot`). The committed
+  `buildroot/board/rg35xxsp/bootloader/u-boot-sunxi-with-spl.bin` is these two
+  built together.
+- **The panel descriptors**,
+  `buildroot/board/rg35xxsp/firmware/panels/anbernic,rg35xx-plus-panel.panel`
+  and `anbernic,rg35xx-sp-v2-panel.panel`, from **ROCKNIX** at the commit
+  above, `projects/ROCKNIX/packages/linux-firmware/kernel-firmware/
+  extra-firmware/panels/`, unchanged, embedded in the kernel. **ROCKNIX
+  publishes no licence text for these files, and no licence for them is
+  published elsewhere.** They are data files describing panels Anbernic's own
+  firmware drives, shipped inside ROCKNIX's `kernel-firmware` package (whose
+  `PKG_LICENSE` is `"other"`, for linux-firmware's mixed contents) with no
+  per-file text. They are redistributed exactly as ROCKNIX publishes them,
+  under ROCKNIX's terms, with ROCKNIX's own `LICENSE.md` beside them in that
+  folder, which licenses ROCKNIX's software as GPL-2.0 and does not name these
+  data files. The board's README says so too.
+- **Realtek's rtw88 firmware**, `rtw88/rtw8821c_fw.bin` from
+  **linux-firmware** 20251011 as Buildroot's `linux-firmware` package installs
+  it (https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git):
+  closed, and redistributable under `LICENCE.rtlwifi_firmware.txt`, as its
+  `WHENCE` says. Embedded in the kernel, and installed in the card's
+  `/lib/firmware` by that package.
+- **wireless-regdb** 2026.05.30 (ISC),
+  https://git.kernel.org/pub/scm/linux/kernel/git/firmware/wireless-regdb.git,
+  as Buildroot's `wireless-regdb` package installs it (`regulatory.db` and its
+  signature): embedded in the kernel and installed in `/lib/firmware`.
+
 ## TrimUI Brick
 
 - **Linux** 4.9.191 (GPL-2.0) as Allwinner made it for the A133, from
@@ -179,6 +229,32 @@ Diatom's.
                    unmodified under Rockchip's terms
                    (github.com/rockchip-linux/rkbin, the commits
                    scripts/build-bootloader.sh pins).
+
+  buildroot/board/rg35xxsp/patches/linux/
+                   Patches to the Linux kernel: ROCKNIX's H700 stack as
+                   published, regenerated against 7.2.0 where its context no
+                   longer applied, and our own. GPL-2.0, as the kernel is.
+
+  buildroot/board/rg35xxsp/dts/
+                   The RG35XX SP device trees, our own, over the H700 chain
+                   ROCKNIX's patches add. GPL-2.0 or MIT, as each file states.
+
+  buildroot/board/rg35xxsp/u-boot/
+                   U-Boot's configuration fragment and two patches for the
+                   SP: ROCKNIX's H700 U-Boot patches and our own. GPL-2.0+,
+                   as U-Boot is.
+
+  buildroot/board/rg35xxsp/bootloader/
+                   The SP's boot loader, made by make rg35xxsp-bootloader:
+                   TF-A's BL31 (BSD-3-Clause) and our U-Boot (GPL-2.0+),
+                   both built from source, in the one file genimage writes
+                   (scripts/build-rg35xxsp-bootloader.sh pins both commits).
+
+  buildroot/board/rg35xxsp/firmware/panels/
+                   ROCKNIX's panel descriptors for the SP, unchanged, under
+                   ROCKNIX's terms. ROCKNIX publishes no licence text for
+                   them; its LICENSE.md, which does not name them, is beside
+                   them, and board/rg35xxsp/README.md says so.
 
   buildroot/board/brick/linux/patches/
                    Patches to Allwinner's Linux 4.9, our own, bringing in

@@ -6,9 +6,11 @@
 # stops the build, unless it is on the script's FRAGMENT_MAYBE list.
 
 # The panel: panel-mipi-dpi-spi drives the RGB+SPI panel the device tree names
-# ("anbernic,rg35xx-plus-panel"), reading its mode and init sequence from the
-# firmware blob the kernel embeds (CONFIG_EXTRA_FIRMWARE, board/rg35xxsp/
-# firmware). The Kconfig entry is 0002a's; the driver is 0110's.
+# ("anbernic,rg35xx-plus-panel", or the v2 tree's "anbernic,rg35xx-sp-v2-panel"),
+# reading its mode and init sequence from the descriptor the kernel embeds
+# (CONFIG_EXTRA_FIRMWARE; the two descriptors in board/rg35xxsp/firmware are
+# ROCKNIX's, see board/rg35xxsp/README.md). The Kconfig entry is 0002a's; the
+# driver is 0110's.
 CONFIG_DRM_PANEL_MIPI=y
 
 # The H700's display engine: sun4i-drm, with 0002's DE33 mixer and
@@ -27,10 +29,20 @@ CONFIG_PWM_SUN4I=y
 CONFIG_SQUASHFS=y
 
 # The built-in Wi-Fi: an RTL8821CS on SDIO. Its firmware is in the config's
-# CONFIG_EXTRA_FIRMWARE list (rtw88/, rtl_bt/).
+# CONFIG_EXTRA_FIRMWARE list (rtw88/) because the driver is built in and probes
+# before the card's root is mounted; the file is Buildroot's linux-firmware
+# package's, not the board's (board/rg35xxsp/README.md).
 CONFIG_RTW88=y
 CONFIG_RTW88_SDIO=y
 CONFIG_RTW88_8821CS=y
+
+# No Bluetooth: the RTL8821CS has the radio, and the unit's own device tree
+# wires it to uart1, but nothing in this card speaks to it. The defconfig
+# selects no BlueZ and no other Bluetooth userspace, its HCI drivers were only
+# ever modules that nothing loads, and the port's device trees carry no
+# bluetooth node, so the stack and its drivers are not built, and the rtl_bt
+# firmware the radio needed is not shipped (board/rg35xxsp/README.md).
+# CONFIG_BT is not set
 
 # The controls, on the H700's ADC and GPIOs, through ROCKNIX's driver (the
 # SP's copy of it, board/rg35xxsp/patches/linux/5-rocknix-joypad.patch).

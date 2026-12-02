@@ -109,10 +109,11 @@ BR2_PACKAGE_UTIL_LINUX_PARTX=y
 BR2_PACKAGE_EXFATPROGS=y
 
 # Wi-Fi: the SP's own RTL8821CS on SDIO (kernel 7.2 drives it through rtw88,
-# and linux-rg35xxsp.config builds its firmware into Image), plus what an
-# adapter on the OTG port needs (the Pixel 2's rtl8xxxu and rtw88), and
-# wpa_supplicant and wpa_cli, which ZyperOS drives (src/wifi.c), over
-# nl80211, as on every board
+# and linux-rg35xxsp.config embeds this package's rtw8821c_fw.bin in Image,
+# for the built-in driver that probes before the card's root is mounted:
+# board/rg35xxsp/README.md), plus what an adapter on the OTG port needs (the
+# Pixel 2's rtl8xxxu and rtw88), and wpa_supplicant and wpa_cli, which ZyperOS
+# drives (src/wifi.c), over nl80211, as on every board
 BR2_PACKAGE_LINUX_FIRMWARE=y
 BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX=y
 BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y
@@ -121,9 +122,9 @@ BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
 BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
 BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 # And the wireless regulatory database, so the 8821CS follows the country's
-# rules rather than the kernel's conservative world ones (the kernel takes it
-# unsigned; linux-rg35xxsp.config embeds it, and this copies it to the root
-# too: cfg80211 asks the firmware loader, which reads either)
+# rules rather than the kernel's conservative world ones (this package
+# installs it in /lib/firmware, and linux-rg35xxsp.config embeds the same
+# files in Image for cfg80211's first read: board/rg35xxsp/README.md)
 BR2_PACKAGE_WIRELESS_REGDB=y
 # curl, which ZyperOS's online features run (src/net.c: scraping,
 # RetroAchievements), over OpenSSL, as on the Brick; ZyperOS brings its own CA

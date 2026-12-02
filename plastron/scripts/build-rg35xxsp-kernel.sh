@@ -3,11 +3,12 @@
 # (ROCKNIX's H700 stack, plus the panel driver's Kconfig entry and this
 # kernel's fixes for it), the unit's own config with
 # board/rg35xxsp/linux-rg35xxsp.fragment merged in, and the firmware that
-# config embeds (board/rg35xxsp/firmware, copied to external-firmware/, which
-# CONFIG_EXTRA_FIRMWARE_DIR names) in the tree. The board's device trees
-# (board/rg35xxsp/dts) are copied in and built with it. Output in
-# /work/rg35xxsp-kernel: Image, each board device tree, and the config it was
-# built with.
+# config embeds (copied to external-firmware/, which CONFIG_EXTRA_FIRMWARE_DIR
+# names): the board's two panel descriptors, and the RTL8821CS's Wi-Fi
+# firmware and wireless-regdb from the versions Buildroot's packages pin. The
+# board's device trees (board/rg35xxsp/dts) are copied in and built with it.
+# Output in /work/rg35xxsp-kernel: Image, each board device tree, and the
+# config it was built with.
 #
 # Runs in the builder (make rg35xxsp-kernel, with Debian's cross compiler), or
 # on a machine with that compiler and no /work, under
@@ -26,6 +27,24 @@ export LC_ALL
 LINUX=linux-7.2
 LINUX_SHA256=f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3
 LINUX_URL=https://cdn.kernel.org/pub/linux/kernel/v7.x/$LINUX.tar.xz
+# The two blobs CONFIG_EXTRA_FIRMWARE embeds that are not the board's panels
+# are Buildroot 2026.02.3's packages': its linux-firmware package pins
+# LINUX_FIRMWARE_VERSION 20251011 (the RTL8821CS's Wi-Fi firmware, whose
+# WHENCE says it is redistributable under LICENCE.rtlwifi_firmware.txt), and
+# its wireless-regdb package pins WIRELESS_REGDB_VERSION 2026.05.30 (the
+# channel database, ISC). Fetched at those versions and checked against
+# sha256: the tarball hashes are Buildroot's own, from linux-firmware.hash and
+# wireless-regdb.hash, and the file hashes are what comes out of them.
+# board/rg35xxsp/README.md says why they are embedded rather than left to
+# Buildroot to install in /lib/firmware, and names their licences.
+LINUX_FIRMWARE_VERSION=20251011
+LINUX_FIRMWARE_PLAIN=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain
+RTW8821C_FW_SHA256=2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0
+REGDB_VERSION=2026.05.30
+REGDB_URL=https://www.kernel.org/pub/software/network/wireless-regdb
+REGDB_TARBALL_SHA256=8a27bfc081bafed8c24dd70fab0d96f098e5a0bfcd08d3da672595f225ab8993
+REGDB_DB_SHA256=2fb33ca0074db573e05ef7dd50bb45b63c0ff98b7e852e1105ebad536fae8e6b
+REGDB_P7S_SHA256=c941c08f51c93e46722293b85631604c3740d86c3de0c75f79aef50d2e919179
 BOARD=${BOARD:-$(CDPATH= cd -- "$(dirname "$0")/../buildroot/board/rg35xxsp" && pwd)}
 FRAGMENT=$BOARD/linux-rg35xxsp.fragment
 CONFIG=$BOARD/linux-rg35xxsp.config
@@ -106,6 +125,21 @@ export KBUILD_BUILD_TIMESTAMP="Sun Nov 29 00:00:00 UTC 2026"
 mkdir -p "$DIR/dl"
 plastron_lock "$DIR"
 
+# $1 the name in dl/, $2 its URL, $3 its sha256. A download that is not what
+# was pinned stops the build; a mismatch is never retried as if it might be
+# right the second time.
+fetch() {
+	if [ ! -f "$DIR/dl/$1" ]; then
+		wget -q -O "$DIR/dl/$1.part" "$2"
+		mv "$DIR/dl/$1.part" "$DIR/dl/$1"
+	fi
+	if ! _sum=$(echo "$3  $DIR/dl/$1" | sha256sum -c - 2>&1); then
+		echo "rg35xxsp-kernel: $DIR/dl/$1 is not $2" \
+			"(sha256 $3): $(printf '%s' "$_sum" | tr '\n' ' ')" >&2
+		exit 1
+	fi
+}
+
 TARBALL=$DIR/dl/$LINUX.tar.xz
 if [ ! -f "$TARBALL" ]; then
 	wget -q -O "$TARBALL.part" "$LINUX_URL"
@@ -138,8 +172,34 @@ for p in "$BOARD"/patches/linux/*.patch; do
 	fi
 done
 
-# The firmware CONFIG_EXTRA_FIRMWARE names, relative to the tree's root
+# The firmware CONFIG_EXTRA_FIRMWARE names, relative to the tree's root. The
+# board's own are its two panel descriptors; the RTL8821CS's Wi-Fi firmware and
+# wireless-regdb are Buildroot's packages' files, taken at the versions those
+# packages pin (Buildroot 2026.02.3: linux-firmware 20251011, wireless-regdb
+# 2026.05.30) and checked against the hashes those packages' .hash files give.
 cp -a "$BOARD"/firmware "$SRC/external-firmware"
+fetch rtw8821c_fw.bin \
+	"$LINUX_FIRMWARE_PLAIN/rtw88/rtw8821c_fw.bin?h=$LINUX_FIRMWARE_VERSION" \
+	"$RTW8821C_FW_SHA256"
+mkdir -p "$SRC/external-firmware/rtw88"
+cp "$DIR/dl/rtw8821c_fw.bin" "$SRC/external-firmware/rtw88/"
+
+fetch "wireless-regdb-$REGDB_VERSION.tar.xz" \
+	"$REGDB_URL/wireless-regdb-$REGDB_VERSION.tar.xz" "$REGDB_TARBALL_SHA256"
+rm -rf "$DIR/regdb"
+mkdir -p "$DIR/regdb"
+tar -C "$DIR/regdb" --strip-components=1 -xJf "$DIR/dl/wireless-regdb-$REGDB_VERSION.tar.xz" \
+	"wireless-regdb-$REGDB_VERSION/regulatory.db" \
+	"wireless-regdb-$REGDB_VERSION/regulatory.db.p7s"
+for _f in regulatory.db:"$REGDB_DB_SHA256" regulatory.db.p7s:"$REGDB_P7S_SHA256"; do
+	_n=${_f%%:*}; _s=${_f#*:}
+	if ! _sum=$(echo "$_s  $DIR/regdb/$_n" | sha256sum -c - 2>&1); then
+		echo "rg35xxsp-kernel: wireless-regdb-$REGDB_VERSION's $_n is not" \
+			"sha256 $_s: $(printf '%s' "$_sum" | tr '\n' ' ')" >&2
+		exit 1
+	fi
+done
+cp "$DIR/regdb/regulatory.db" "$DIR/regdb/regulatory.db.p7s" "$SRC/external-firmware/"
 
 # The board's device trees, when the port has them: copied into mainline's
 # folder and built by the same rules as the trees beside them

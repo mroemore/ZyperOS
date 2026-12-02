@@ -65,37 +65,34 @@ series
   depends on the container's locale; this file pins it.
 
 The firmware
-  ../firmware/ is copied to external-firmware/ in the kernel tree, which is
-  the CONFIG_EXTRA_FIRMWARE_DIR that linux-rg35xxsp.config names, and
-  CONFIG_EXTRA_FIRMWARE's fifteen files are built into Image. Nothing is
-  fetched at build time: the port ships every blob itself, under the terms
-  below.
+  ../firmware/ holds only the board's own two panel descriptors, and
+  linux-rg35xxsp.config's CONFIG_EXTRA_FIRMWARE names them, the RTL8821CS's
+  Wi-Fi firmware and wireless-regdb. The last three are not in this
+  repository: scripts/build-rg35xxsp-kernel.sh fetches them at the versions
+  Buildroot's linux-firmware and wireless-regdb packages pin, and the
+  Buildroot build takes them from those packages. board/rg35xxsp/README.md
+  gives the versions, commits, sha256 sums and licences, and says why they are
+  embedded rather than left in /lib/firmware. Nothing is fetched at kernel
+  build time that is not pinned and checked.
 
-  panels/anbernic,*.panel  ten of them: the panel descriptors
-      panel-mipi-dpi-spi reads, each with its panel's name, size, timing and
-      init sequence (anbernic,rg35xx-plus-panel is the 640x480 one). From
-      ROCKNIX's projects/ROCKNIX/packages/linux-firmware/kernel-firmware/
-      extra-firmware/panels/, the folder the package carries beside
-      linux-firmware. ROCKNIX has no licence text for them, and none is to be
-      had from Anbernic: they describe the panels Anbernic's own firmware
-      drives, and they are ZyperOS's to ship - the blobs are why the build
-      fetches no firmware at all.
-
-  rtl_bt/rtl8821cs_config.bin, rtl_bt/rtl8821cs_fw.bin  the RTL8821CS's
-      Bluetooth firmware and its settings blob, from linux-firmware, whose
-      WHENCE declares the rtl_bt files "Redistributable. See
-      LICENCE.rtlwifi_firmware.txt for details" - Realtek's licence, the same
-      file as the Wi-Fi blob below.
+  panels/anbernic,rg35xx-plus-panel.panel,
+  panels/anbernic,rg35xx-sp-v2-panel.panel  the descriptors
+      panel-mipi-dpi-spi reads for the unit's panel and the v2 panel's: each
+      panel's name, size, timing and init sequence (the plus-panel is the
+      640x480 one). From ROCKNIX's projects/ROCKNIX/packages/linux-firmware/
+      kernel-firmware/extra-firmware/panels/, at the commit board/README.md
+      pins, with ROCKNIX's LICENSE.md beside them. ROCKNIX publishes no
+      licence text that names these descriptors: they are redistributed as
+      ROCKNIX publishes them, under ROCKNIX's terms, and board/README.md and
+      THIRD-PARTY.md say so plainly.
   rtw88/rtw8821c_fw.bin  the RTL8821CS's Wi-Fi firmware, from linux-firmware,
       whose WHENCE declares the rtw88 files "Redistributable. See
-      LICENCE.rtlwifi_firmware.txt for details".
+      LICENCE.rtlwifi_firmware.txt for details"; taken from Buildroot's
+      linux-firmware package.
   regulatory.db, regulatory.db.p7s  wireless-regdb's channel database and its
-      signature by the kernel's key, ISC (LICENSE in wireless-regdb), which
-      cfg80211 reads for the built-in Wi-Fi's channels.
+      signature, ISC, taken from Buildroot's wireless-regdb package.
 
-  No copy of those two texts ships in this repository: LICENSES/ holds
-  ZyperOS's own third-party notices (TortOS's, the fonts'), and
-  THIRD-PARTY-LICENSES.md names what the card carries, and neither covers
-  these files. The text for each lives with the project that publishes it,
-  named above, and belongs in the card's notices the first time one is
-  written with this board in it.
+  No copy of those files or their licence texts ships in this repository:
+  Buildroot's packages install them, licence texts included, in the card's
+  /lib/firmware, and the kernel embeds the same bytes. THIRD-PARTY.md names
+  both licences.
