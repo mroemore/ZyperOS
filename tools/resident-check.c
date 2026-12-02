@@ -222,6 +222,10 @@ static void fake_game(int listener)
 		while ((nl = memchr(buf, '\n', used))) {
 			size_t len = (size_t)(nl - buf) + 1;
 
+			/* The lid's save flush, answered once the SRAM is written */
+			if (!strncmp(buf, "FLUSH", 5)) {
+				if (write(c, "FLUSHED\n", 8) != 8) _exit(1);
+			}
 			if (!strncmp(buf, "RESUME", 6) && k < (int)(sizeof GAME_ANSWERS / sizeof GAME_ANSWERS[0])) {
 				const char *a = GAME_ANSWERS[k++];
 
@@ -473,6 +477,10 @@ int main(void)
 		kept_vol_boost = 0;
 		n_game_boosts = 0;
 		boosts_at_take = -1;
+		CHECK(plat_resident_ready(), "the resident is there");
+		/* The lid's save flush: FLUSH sent, FLUSHED taken, and nothing of
+		 * the game's own lines disturbed */
+		CHECK(plat_resident_flush(500), "the lid's save flush is answered");
 		CHECK(plat_resident_line("RESUME"), "RESUME");
 		CHECK(plat_resident_wait() == RES_PAUSED, "the game plays, then MENU pauses it");
 		CHECK(boosts_were(first, 6),

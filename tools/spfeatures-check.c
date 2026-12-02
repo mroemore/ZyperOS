@@ -214,6 +214,9 @@ int main(int argc, char **argv)
 	         "USB Playback Volume", "sp-features: its USB-C DAC keeps the software volume");
 	has_file(root, "plastron/buildroot/board/rg35xxsp/dts/sun50i-h700-anbernic-rg35xxsp-zyperos.dts",
 	         "/delete-property/ hp-det-gpios", "sp-features: the codec's headphone switch is deleted");
+	has_file(root, "plastron/buildroot/board/rg35xxsp/dts/sun50i-h700-anbernic-rg35xxsp-zyperos.dts",
+	         "debounce-interval = <300>",
+	         "sp-features: the lid's bounce is debounced in the tree, not in the launcher");
 	has_file(root, "plastron/buildroot/board/rg35xxsp/rg35xxsp.config",
 	         "BR2_PACKAGE_HOSTAPD=y", "sp-features: the board config carries hostapd");
 	has_file(root, "plastron/buildroot/board/rg35xxsp/rg35xxsp.config",

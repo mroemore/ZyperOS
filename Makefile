@@ -2604,6 +2604,19 @@ build-native/idle-check: tools/idle-check.c src/idle.c src/idle.h src/chargedark
 	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
 	      -o $@ tools/idle-check.c src/idle.c src/chargedark.c
 
+# The lid's policy and, above all, the suspend request: `mem` into
+# /sys/power/state with mem_sleep at `deep`. The path it replaced wrote
+# `deep` to state, which that file does not take, so every close fell back to
+# screen-off with the SoC awake and nothing said so. This check's fake
+# /sys/power fails on any word but `mem`.
+check-lid: build-native/lid-check
+	@./build-native/lid-check
+
+build-native/lid-check: tools/lid-check.c src/lid.c src/lid.h FORCE
+	@mkdir -p build-native
+	$(CC) -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -O1 -g \
+	      -o $@ tools/lid-check.c src/lid.c
+
 # Long tasks and Auto Off (src/taskhold.h): what a loop says holds the clock,
 # lets go by itself, and the real clock does not fire during a task and comes
 # back whole after it. Which jobs hold is long_task_busy (src/zyperdraw.c).

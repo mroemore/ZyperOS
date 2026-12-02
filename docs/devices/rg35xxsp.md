@@ -138,7 +138,110 @@ the date and the card's build in the sentence under it.
 | The kernel build and its fragment guard | `plastron/scripts/build-rg35xxsp-kernel.sh` |
 | The bootloader's config | `board/rg35xxsp/u-boot/`, `board/rg35xxsp/boot-prelude.cmd`, `board/rg35xxsp/boot-slot.cmd`, `board/rg35xxsp/bootloader/` |
 | The start's inner edges | dmesg's `Run /init`, and the launcher's `boot: first frame` (src/main.c) |
+| The lid's switch, its debounce and the sleep | `/gpio-keys-lid/lid-switch` in `board/rg35xxsp/dts` (`debounce-interval = <300>`); `src/lid.c` (the policy and the suspend request); `plat_lid_present`, `plat_lid_event`, `plat_lid_suspend` in `src/device/rg35xxsp.c` |
 | The card's own check | `make -C plastron rg35xxsp`, and `board/rg35xxsp/post-image.sh` |
+
+## The lid and sleep
+
+The SP is a clamshell, and what a closed lid does was decided before this
+port (maintainer, 2026-12-02). The switch is `gpio-keys-lid`'s SW_LID (PE7,
+`wakeup-source` with `wakeup-event-action` deasserted, so opening wakes and
+closing does not).
+
+What a player sees:
+
+- **MP4 playing** (a song, a book, a video): closing the lid locks MP4's
+  screen (`src/mp4lock.h`, the lock SELECT+START opens) and playback goes on.
+  The volume keys still change the volume, with the panel dark; a video's
+  picture is not lit inside a shut lid, and comes back, still playing, when
+  the lid opens. Opening the lid shows the lock panel; SELECT and START held
+  unlock it.
+- **In a game**: the battery save is flushed to the card (the resident's
+  `FLUSH`, which Diatom answers only after `diatom_save_flush_force` has the
+  SRAM on the card), the game is stopped where it is (SIGSTOP, not the
+  in-game menu), the panel goes out, and the handheld suspends. Opening the
+  lid continues the game where it was stopped.
+- **Anywhere else** (a menu, the shelf, the screensaver): the panel goes out
+  and the handheld suspends. Opening the lid lights the screen again.
+- **POWER is not the lid's.** In a game it does what MENU > Power Button
+  says, as it always has: Press saves the game and turns the handheld off,
+  Hold takes a second and does the same (DESIGN.md 11.47). The lid never
+  reads POWER and POWER never sleeps the handheld.
+- **The switch's bounce is the kernel's**: `debounce-interval = <300>` on the
+  lid key, so one close is one EV_SW and the launcher keeps no guard.
+- **A switch that appears late is picked up**: the launcher looks for SW_LID
+  once a second until it finds one (`lid_scan` used to run once, so a node
+  that probed after the start was dead for the whole boot).
+
+The suspend is a real one: `mem` into `/sys/power/state`, with
+`/sys/power/mem_sleep` set to `deep` first (suspend-to-RAM), which is what
+ROCKNIX does. `deep` is a `mem_sleep` choice, not a state: writing it to
+`/sys/power/state` - which takes only `freeze`, `standby`, `mem` and `disk` -
+is EINVAL, and every close used to fall back to screen-off with the SoC
+awake without saying so. The launcher's log now says which happened:
+
+    lid: sleeping: flush the save, stop the game, screen out, mem into /sys/power/state
+    lid: suspend entered: the kernel's count 7 -> 8, back after 5201 ms
+    lid: awake
+
+or, when the kernel refuses it, once per close, with the kernel's reason:
+
+    lid: the kernel refused the suspend: Invalid argument (errno 22); screen-off sleep
+    lid: back after 3 ms with the lid still closed; screen-off sleep
+
+and, on a tree without a depth file or a kernel without the count:
+
+    lid: no mem_sleep; mem at the kernel's default sleep
+    lid: suspended and back after 5201 ms
+
+The switch's own lines, in the same log:
+
+    lid: gpio-keys-lid at /dev/input/event2, open
+    lid: closed
+    lid: opened
+    lid: no SW_LID switch yet; looking again each second
+
+`make check-lid` holds the policy and the words written into a fake
+`/sys/power`, including the `mem` that a `deep` fails.
+
+### Proving a real suspend, and what the fallback used to hide
+
+Not done yet: the unit is with its owner. The steps, in order:
+
+1. Put the card in the unit and start it with the lid open. In the log
+   (`zyperos-setup.txt` on the boot partition, `.userdata/rg35xxsp/logs/` on
+   the games partition, or File Transfer's **Download logs**) there must be
+   `lid: gpio-keys-lid at /dev/input/eventN, open`.
+2. **The proof that it really suspended.** The kernel counts its own
+   suspends. Before the close, from a shell on the unit or from a log pack,
+   read `/sys/power/suspend_stats/success`; close the lid for ten seconds;
+   read it again. It must be one higher, and `dmesg | grep 'PM: suspend'`
+   must hold `PM: suspend entry (deep)` and `PM: suspend exit` for that
+   close. The launcher's `lid: suspend entered: the kernel's count N -> N+1`
+   is the same evidence in its own log. A close that says `refused` or
+   `back after ... the kernel did not suspend` is the bug this port is
+   fixing, and the errno says why.
+3. **The drain**, which is what a shallow suspend gives away: at 100%, close
+   the lid for ten minutes, and read the gauge again. A suspend-to-RAM loses
+   a few percent; screen-off sleep loses what an awake idle unit does, many
+   times more.
+4. **A game keeps its save.** Start a game that saves, save in it, and close
+   the lid within a second. Open it: the game continues on the frame it was
+   stopped at, and the `.srm` on the card holds the save - not the state from
+   the last every-eighth-frame autosave.
+5. **MP4 keeps playing.** Play a song, close the lid: the panel is out and
+   the sound goes on. Open it: the lock panel; hold SELECT+START to unlock.
+   A video behaves the same and its picture comes back.
+6. **POWER is unchanged.** In a game, a press (Power Button on Press) saves
+   and turns the handheld off, with the lid open.
+7. **A close and an open in quick succession** (a bag, a pocket) sleeps once
+   and wakes once, with no second sleep from the switch's bounce - the tree
+   now debounces it at 300 ms.
+
+The one thing only the unit can answer beyond this: whether the panel, the
+pins and the codec really come back with the suspend on this board (plastron's
+0161/0162/0163 patches are what should do it) - the log says the kernel
+suspended, and the picture and the sound say the drivers did.
 
 ## The face buttons' codes
 

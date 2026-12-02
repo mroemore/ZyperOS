@@ -420,11 +420,16 @@ yet. Each is said here so a port does not take it for a rule.
   the art switch in `src/tourdevice.c` (`slab_draw`, `smartpro_draw`, the
   Pixel 2's) name each art. A handheld shaped like one of them takes that
   art with its own measures; a new shape adds an art there (step 5).
-- **No lid.** A clamshell's lid has no profile field and no hook yet, so
-  nothing in the launcher can ask whether it is closed. It needs a design
-  decision first (what a closed lid does to a game, to sleep and to a
-  download, DESIGN.md's sleep rules). Say so in the "New device" issue
-  rather than reading the lid's switch in the platform file.
+- **A lid has hooks now; a clamshell's close is still its own decision.**
+  The lid is three optional hooks (`plat_lid_present`, `plat_lid_event` and
+  `plat_lid_suspend`, src/platform.h) and one policy (src/lid.h): MP4 playing
+  locks MP4's screen and the sound goes on, a game saves and suspends, a menu
+  or the shelf suspends. The switch's bounce belongs in its device tree's
+  `debounce-interval`, and a node that may probe late is looked for again
+  rather than read once. A clamshell whose stock firmware treats a close
+  differently (a download, a port) is a change to that policy, said in the
+  "New device" issue; its platform file gives the three hooks and nothing
+  else, and no lid's name reaches shared code.
 - **Some of plastron's packages still name a device:** `package/usbdrive`
   takes the Brick's facts with `-DUSBDRIVE_BRICK` and `USBDRIVE_SMARTPRO`
   (`devices-lint` counts those six conditions as known, so they only go
