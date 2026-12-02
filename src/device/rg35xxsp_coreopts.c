@@ -7,9 +7,9 @@
  * under Panfrost), so it starts with the Pixel 2's options
  * (src/device/pixel2_coreopts.c), whose measurements are written there.
  * Left out: the Pixel 2's rumble (the N64's Rumble Pak in the controller,
- * PrBoom's rumble). The joypad's motor is on PWM channel 2 and Diatom's
- * RG35XX SP port takes it, but nothing has felt the launcher's buzz yet, so
- * the core options keep the cores' own defaults. */
+ * PrBoom's rumble). The joypad's motor is on PWM channel 2, but its driver is
+ * not in this kernel yet, so neither the launcher's buzz nor Diatom's port
+ * runs it, and the core options keep the cores' own defaults. */
 #include "profile.h"
 
 const dev_default dev_coreopts_rg35xxsp[] = {
