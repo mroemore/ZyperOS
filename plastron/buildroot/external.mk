@@ -56,6 +56,7 @@ endif
 # for), and only the unit's is written to the card.
 define RG35XXSP_LINUX_ADD_FILES
 	cp $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/dts/*.dts $(@D)/arch/arm64/boot/dts/allwinner/
+	rm -rf $(@D)/external-firmware
 	mkdir -p $(@D)/external-firmware/rtw88
 	cp -a $(BR2_EXTERNAL_PX2_PATH)/board/rg35xxsp/firmware/. $(@D)/external-firmware/
 	cp $(LINUX_FIRMWARE_DIR)/rtw88/rtw8821c_fw.bin $(@D)/external-firmware/rtw88/

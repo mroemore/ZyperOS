@@ -2456,7 +2456,8 @@ device-files:
 # binary takes absolute paths and the repository root, so it runs from any
 # working directory.
 check-spfeatures: build-native/spfeatures-check build-native/spfeatures-launcher.i build-native/spfeatures-profile.i
-	@./build-native/spfeatures-check "$(CURDIR)/build-native/spfeatures-launcher.i" \
+	@if [ "$$(uname -s)" != Linux ]; then echo "skipped: the SP's launcher file includes <linux/input.h>"; exit 0; fi; \
+	./build-native/spfeatures-check "$(CURDIR)/build-native/spfeatures-launcher.i" \
 		"$(CURDIR)/build-native/spfeatures-profile.i" "$(CURDIR)"
 
 build-native/spfeatures-check: tools/spfeatures-check.c src/device/rg35xxsp_levels.h FORCE
