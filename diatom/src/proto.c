@@ -247,6 +247,7 @@ static void parse_line(char *line, diatom_msg *out)
 	else if (!strcmp(field, "SETRUMBLE"))    out->kind = DIATOM_MSG_SETRUMBLE;
 	else if (!strcmp(field, "SETEQ"))        out->kind = DIATOM_MSG_SETEQ;
 	else if (!strcmp(field, "SETCHEATS"))    out->kind = DIATOM_MSG_SETCHEATS;
+	else if (!strcmp(field, "FLUSH"))        out->kind = DIATOM_MSG_FLUSH;
 	else {
 		log_(DIATOM_LOG_WARN, "proto: ignoring unknown verb '%s'", field);
 		out->kind = DIATOM_MSG_NONE;

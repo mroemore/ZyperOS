@@ -72,7 +72,9 @@ static unsigned        g_late_ticks;
 static pthread_t       g_writer;
 static pthread_mutex_t g_mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  g_cv = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t  g_written_cv = PTHREAD_COND_INITIALIZER;
 static bool            g_pending, g_stop, g_running;
+static bool            g_writing;   /* the writer is in write_atomic now */
 
 static uint64_t now_us(void)
 {
@@ -134,11 +136,14 @@ static void *writer(void *arg)
 			pthread_cond_wait(&g_cv, &g_mx);
 		if (g_stop && !g_pending) break;
 		g_pending = false;
+		g_writing = true;
 		pthread_mutex_unlock(&g_mx);
 
 		write_atomic(g_sram_path, g_staging, g_sram_size);
 
 		pthread_mutex_lock(&g_mx);
+		g_writing = false;
+		pthread_cond_broadcast(&g_written_cv);
 	}
 	pthread_mutex_unlock(&g_mx);
 	return arg;
@@ -335,6 +340,31 @@ void diatom_save_flush(void)
 	if (write_atomic(g_sram_path, g_sram, g_sram_size)) {
 		memcpy(g_shadow, g_sram, g_sram_size);
 		logf_(DIATOM_LOG_INFO, "save: flushed %zu bytes to %s",
+		      g_sram_size, g_sram_path);
+	}
+}
+
+/* The lid's `FLUSH`: write the SRAM now, whether or not it looks changed. A
+ * game that saved in the second before the lid closed may have its bytes in
+ * g_sram with the shadow still to follow, and the writer may be in the middle
+ * of the older staging copy - which would land last, after the fill. So the
+ * writer is let finish, its queued copy dropped, and this one written
+ * synchronously: the kernel is about to freeze the process, and a stall here
+ * costs nothing while a missed write costs the player's progress. */
+void diatom_save_flush_force(void)
+{
+	rtc_flush();
+	if (!g_sram_size) return;
+
+	if (g_running) {
+		pthread_mutex_lock(&g_mx);
+		while (g_writing) pthread_cond_wait(&g_written_cv, &g_mx);
+		g_pending = false;
+		pthread_mutex_unlock(&g_mx);
+	}
+	if (write_atomic(g_sram_path, g_sram, g_sram_size)) {
+		memcpy(g_shadow, g_sram, g_sram_size);
+		logf_(DIATOM_LOG_INFO, "save: flushed %zu bytes to %s for the lid",
 		      g_sram_size, g_sram_path);
 	}
 }
