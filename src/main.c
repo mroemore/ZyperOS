@@ -3295,6 +3295,13 @@ static void on_game_tick(void)
 	 * on a change; the level is read every five seconds. */
 	plat_resident_low_battery(battery_level());
 
+	/* The lid: a close flushes the game's save, stops it where it is and
+	 * suspends (src/lid.h); an open continues it. This is the launcher's
+	 * only turn while a resident game runs, and it blocks for as long as
+	 * the suspend lasts, which is the point. POWER is not here: the
+	 * resident reads it, as MENU > Power Button says. */
+	plat_lid_game_poll();
+
 	/* Play time. Writes at most one unsynced row and usually nothing, and
 	 * never an fsync: measured on the card, an fsync is 1.56 ms median but
 	 * 16.4 ms at the tail, which is a dropped frame. */
@@ -8930,6 +8937,16 @@ int main(int argc, char *argv[])
 	while (a.running) {
 		plat_input_poll(&a.in);
 		if (a.in.quit_requested || want_quit) break;
+		/* The lid, closed while MP4 plays: MP4's lock, the screen the switch
+		 * asked for (src/lid.h). MP4's own screens take it from their loops;
+		 * on the shelf this is where it is taken, so a song playing behind
+		 * the home locks and goes on with the panel out. */
+		if (mp4_lid_lock_take()) {
+			if (lock_allowed()) mp4_locked(&a);
+			if (!a.running) break;
+			redraw_now();
+			continue;
+		}
 		after_start_step(&a, last_render != 0);
 		/* What became of a PICO-8 zip copied by hand, once the home is up */
 		if (g_p8_said[0] && last_render) {

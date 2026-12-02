@@ -21,6 +21,7 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <errno.h>
 
 #define PLAT_DEFAULT __attribute__((weak))
 
@@ -41,6 +42,19 @@ PLAT_DEFAULT bool plat_stick_tuning_here(void) { return false; }
 /* ---- the motor ---- */
 
 PLAT_DEFAULT bool plat_rumble_buzz(float scale, int ms) { (void)scale; (void)ms; return false; }
+
+/* ---- the lid: this handheld is not a clamshell ---- */
+
+/* Nothing to read, and no system suspend to ask for: a close is not a thing
+ * that can happen here (src/lid.h). */
+PLAT_DEFAULT bool plat_lid_present(void) { return false; }
+PLAT_DEFAULT int plat_lid_event(void) { return LID_NO_LID; }
+PLAT_DEFAULT bool plat_lid_suspend(lid_suspend_result *r)
+{
+	memset(r, 0, sizeof *r);
+	r->err = ENOTSUP;
+	return false;
+}
 
 /* ---- the brightness past the backlight, and the display's table ---- */
 

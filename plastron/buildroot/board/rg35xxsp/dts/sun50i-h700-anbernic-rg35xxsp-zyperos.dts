@@ -288,3 +288,15 @@
 &codec {
 	/delete-property/ hp-det-gpios;
 };
+
+/*
+ * The lid's bounce, held where the hardware is: gpio-keys keeps each key for
+ * debounce-interval ms before it reports it, so one close is one EV_SW. The
+ * upstream tree sets none, and the driver's default is 5 ms (gpio_keys.c); the
+ * launcher used to carry a 300 ms guard of its own between two sleeps
+ * (maintainer, 2026-12-02: the value belongs in the tree, not in code). With
+ * it here, src/lid.c holds no guard at all.
+ */
+&{/gpio-keys-lid/lid-switch} {
+	debounce-interval = <300>;
+};

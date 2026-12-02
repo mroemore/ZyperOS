@@ -56,7 +56,10 @@ board. The file says only what the chain does not.
                                 (pwm-names "enable", rumble boosts), and
                                 poll-interval 10 for input_setup_polling().
   gpio-keys-lid                 inherited: sun50i-h700-anbernic-rg35xx-sp.dts
-                                (PE7, SW_LID, wakeup-source).
+                                (PE7, SW_LID, wakeup-source). ZyperOS adds
+                                debounce-interval 300 ms to its lid-switch:
+                                the launcher keeps no bounce guard of its own
+                                (src/lid.c).
   gpio-keys-volume              inherited: 2024.dts (volume up/down on PE1/PE2).
   gpadc channel 0               sun50i-h616.dtsi's node, enabled here with
                                 channel@0 as the unit's tree has it; the

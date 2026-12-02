@@ -1240,6 +1240,75 @@ static bool d_crashed;
 
 bool plat_resident_crashed(void) { return d_crashed; }
 
+/* ---- the lid's two hands on a game ---------------------------------------- */
+
+/* The resident stopped for the lid, so the escalation below can continue it
+ * before it signals: SIGTERM to a stopped process sits pending and SIGKILL
+ * would end a run the player only closed the lid on. */
+static bool d_asleep;
+
+void plat_resident_pause(bool on)
+{
+	pid_t pid = diatom_pid();
+
+	if (pid <= 0) return;
+	if (kill(pid, on ? SIGSTOP : SIGCONT) != 0) {
+		fprintf(stderr, "lid: %s diatom %ld: %s\n", on ? "stop" : "continue",
+		        (long)pid, strerror(errno));
+		return;
+	}
+	d_asleep = on;
+}
+
+/* Diatom's `FLUSH`, answered `FLUSHED` once diatom_save_flush_force has the
+ * SRAM on the card. Lines that arrive while waiting go back into the socket
+ * buffer, in order, so a level or a hotkey is not lost; lines that do not fit
+ * there are dropped, and said. */
+bool plat_resident_flush(unsigned timeout_ms)
+{
+	unsigned t0 = plat_now_ms();
+	char keep[4096];
+	size_t keep_n = 0;
+	bool ok = false, dropped = false;
+
+	if (dsock < 0) return true;   /* no resident: nothing to ask */
+	if (!dsend("FLUSH")) return false;
+	for (;;) {
+		unsigned waited = plat_now_ms() - t0;
+		char *l;
+		size_t len;
+
+		if (waited >= timeout_ms) break;
+		l = dline((int)(timeout_ms - waited));
+		if (!l) break;
+		if (!strcmp(l, "FLUSHED")) {
+			ok = true;
+			break;
+		}
+		len = strlen(l);
+		if (keep_n + len + 2 <= sizeof keep) {
+			memcpy(keep + keep_n, l, len);
+			keep_n += len;
+			keep[keep_n++] = '\n';
+		} else if (!dropped) {
+			dropped = true;
+			fprintf(stderr, "lid: a line that came during the save flush did not fit "
+			                "and was dropped: %.60s\n", l);
+		}
+	}
+	if (keep_n) {
+		if (keep_n <= sizeof dbuf - dused) {
+			memmove(dbuf + keep_n, dbuf, dused);
+			memcpy(dbuf, keep, keep_n);
+			dused += keep_n;
+		} else {
+			fprintf(stderr, "lid: %zu bytes that came during the save flush did not fit "
+			                "in the resident buffer and were dropped\n", keep_n);
+		}
+	}
+	return ok;
+}
+
 static int diatom_wait(void)
 {
 	int sent_stop = 0;
@@ -1461,16 +1530,24 @@ static int diatom_wait(void)
 
 		/* STOP is a request; a core wedged inside retro_run cannot honor
 		 * it. Escalate on the clock: SIGTERM still flushes saves, SIGKILL
-		 * is the end of the line and reports the emulator dead. */
+		 * is the end of the line and reports the emulator dead. A resident
+		 * the lid has stopped cannot act on either until it runs, so it is
+		 * continued first, once. */
 		if (sent_stop && stop_at) {
 			unsigned waited = plat_now_ms() - stop_at;
 			pid_t pid = diatom_pid();
 			if (waited > 5000) {
-				if (pid > 0) kill(pid, SIGKILL);
+				if (pid > 0) {
+					if (d_asleep) { kill(pid, SIGCONT); d_asleep = false; }
+					kill(pid, SIGKILL);
+				}
 				dclose();
 				return RES_DEAD;
 			}
-			if (waited > 2500 && pid > 0) kill(pid, SIGTERM);
+			if (waited > 2500 && pid > 0) {
+				if (d_asleep) { kill(pid, SIGCONT); d_asleep = false; }
+				kill(pid, SIGTERM);
+			}
 		}
 	}
 }

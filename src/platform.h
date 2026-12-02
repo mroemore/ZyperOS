@@ -8,6 +8,7 @@
 
 #include "sidelights.h"
 #include "startfail.h"   /* plat_start_error: why a game never started, with no SDL */
+#include "lid.h"         /* the lid's answers and the suspend request, with no SDL */
 #include "device/profile.h"   /* what the handheld is, and the answers it gives */
 
 /* Everything that knows which device it is running on sits behind this file:
@@ -234,6 +235,40 @@ unsigned plat_input_wait_hook(unsigned ms);   /* shared: platform.c */
  * leave `st` empty. How long that takes depends on the device - on one whose
  * input arrives in bursts as it starts, settling means waiting them out. */
 void plat_input_settle(in_state *st);   /* required */
+
+/* The lid, where the handheld has one (src/lid.h). A clamshell's switch is
+ * the handheld's own hardware, so it is a `plat_` hook and not a weak symbol
+ * in platform.c; a handheld that is not one answers "no lid" and the launcher
+ * never asks it again.
+ *
+ * plat_lid_present: whether this handheld has a lid at all. Asked once, by
+ * the first plat_lid_poll. False here means every frame costs nothing.
+ *
+ * plat_lid_event: the switch's state now, LID_CLOSED, LID_OPEN or LID_NO_LID
+ * (this handheld has none, or the kernel has not made its node yet - a driver
+ * that probes after the launcher started is why the platform file keeps
+ * looking rather than reading once). Read once a frame by plat_lid_poll, and
+ * by the sleep path after the kernel's write to know the lid is open.
+ *
+ * plat_lid_suspend: ask the kernel to suspend, `mem` with mem_sleep `deep`
+ * (src/lid.c writes both and times it on CLOCK_BOOTTIME), and say in `r`
+ * whether it took, the kernel's errno when it did not, and its own suspend
+ * count before and after. The RG35XX SP defines it; every other handheld
+ * answers false with ENOTSUP, and a refused suspend is the screen-off
+ * fallback rather than a silent success. */
+bool plat_lid_present(void);   /* optional: false, no lid */
+int  plat_lid_event(void);   /* optional: LID_NO_LID */
+bool plat_lid_suspend(lid_suspend_result *r);   /* optional: false, ENOTSUP */
+/* The lid's frame for every screen of the launcher: called from plat_in_begin
+ * (so each device's plat_input_poll does it), reads the switch and runs the
+ * close's sleep (or MP4's lock) and the open's wake. src/lid.h says what each
+ * state does. */
+void plat_lid_poll(void);   /* shared: platform.c */
+/* The same frame while a game has the pad, which calls no plat_input_poll:
+ * called from the launcher's slice of a resident game (on_game_tick) and from
+ * plat_run's wait for a game run the slow way. */
+void plat_lid_game_poll(void);   /* shared: platform.c */
+
 bool in_repeat(in_state *st, in_button b);
 /* A pair of opposite buttons, `neg` and `pos` (Up and Down, Left and Right),
  * each read once this frame by in_repeat: -1 for `neg`'s press or repeat,
@@ -320,6 +355,21 @@ bool plat_resident_send(const plat_game_run *run);   /* shared: resident.c */
 int  plat_resident_wait(void);   /* shared: resident.c */
 /* Whether the game last sent has said RUNNING: its first frame is up */
 bool plat_resident_started(void);   /* shared: resident.c */
+
+/* Stop the resident where it is (true), or let it go on (false): SIGSTOP and
+ * SIGCONT, the pid checked as STOP's is. The lid stops a game it has just
+ * saved, so a refused suspend leaves it stopped behind a dark screen instead
+ * of playing to nobody; the lid's wake continues it. Nothing when no resident
+ * is running. */
+void plat_resident_pause(bool on);   /* shared: resident.c */
+/* Flush the resident's battery save now: Diatom's `FLUSH`, answered with
+ * `FLUSHED` once diatom_save_flush_force has the SRAM on the card. The lid's
+ * sleep asks, so a game that saved in the second before the lid closed is not
+ * left to the every-eighth-frame autosave and the kernel's freeze. True when
+ * there is no resident to ask, or Diatom answered within timeout_ms; false
+ * only when a flush was asked for and did not answer (the caller logs it).
+ * Lines that arrive while waiting are kept for the next dline, in order. */
+bool plat_resident_flush(unsigned timeout_ms);   /* shared: resident.c */
 
 /* Why the game last sent never started, when Diatom says: its ERROR before
  * RUNNING, a core that would not load (plat_start_error, src/startfail.h).
