@@ -88,7 +88,10 @@ ZYPEROS_HELPER_ENV_p8fx = P8FX_SO=$(@D)/$(ZYPEROS_BUILD_DIR)/p8fx.so
 # when it is given one (it was never passed before 2026-10-06).
 ZYPEROS_CARD = $(TARGET_DIR)/usr/share/zyperos/card
 # The device's payload (mk/payload.sh), with its helpers' programs, and the
-# image's /etc/zyperos/system; System Update's part where the device has it
+# image's /etc/zyperos/system; System Update's part where the device has it.
+# DEVICE also picks the shelves: payload.sh ships config/systems-<id>.cfg as
+# the card's systems.cfg when the device has one, and config/systems.cfg when
+# it has not (rg35xxsp does, so its card names only the cores it carries).
 define ZYPEROS_INSTALL_TARGET_CMDS
 	DEVICE=$(ZYPEROS_DEVICE) OUT=$(ZYPEROS_CARD) VERSION="$(ZYPEROS_VERSION_NUMBER)" \
 		ZYPEROS_ELF=$(@D)/$(ZYPEROS_BUILD_DIR)/zyperos.elf \

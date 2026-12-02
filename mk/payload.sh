@@ -35,6 +35,16 @@ DEVFILE=$ROOT/config/device/$DEVICE.mk
 DEVICE_SH=$ROOT/sd/$DEVICE/device.sh
 [ -f "$DEVFILE" ] && [ -f "$DEVICE_SH" ] ||
 	{ echo "payload: unknown DEVICE $DEVICE (no config/device/$DEVICE.mk or sd/$DEVICE/device.sh)" >&2; exit 1; }
+# The shelves this device's card carries: config/systems-<id>.cfg when the
+# device has a list of its own, and config/systems.cfg for a device without
+# one. A card that carries only a subset of the cores names only the systems
+# those cores play (the RG35XX SP's first card: the 18 cores in vendor/), so
+# it ships no shelf that opens onto nothing; every other device keeps the
+# whole list. Whichever it is, it goes on the card as systems.cfg, the name
+# the launcher reads (src/xfer_screen.c, src/storage_screen.c).
+SYSCFG=$ROOT/config/systems-$DEVICE.cfg
+[ -f "$SYSCFG" ] || SYSCFG=$ROOT/config/systems.cfg
+SYSNAME=${SYSCFG##*/}
 DIATOM_PORT=$(sed -n 's/^ZYDEV_DIATOM_PORT = *//p' "$DEVFILE")
 HELPERS=" $(sed -n 's/^ZYDEV_HELPERS = *//p' "$DEVFILE") "
 has_helper() { case $HELPERS in *" $1 "*) return 0 ;; esac; return 1; }
@@ -83,15 +93,16 @@ DEVICE=$DEVICE sh "$ROOT/mk/card-scripts.sh" "$P"
 if [ -n "${VERSION:-}" ]; then
 	echo "$VERSION" > "$P/VERSION"
 fi
-# Only systems.cfg is shipped now. zyperos.cfg, turbo.cfg and coreopts.cfg are
-# compiled into the launcher and seed the settings database on first run, so
-# there is no file to ship and none to drift from the code that reads it.
+# Only systems.cfg is shipped now, whatever it was read from (above): the
+# device's own list or the default. zyperos.cfg, turbo.cfg and coreopts.cfg
+# are compiled into the launcher and seed the settings database on first run,
+# so there is no file to ship and none to drift from the code that reads it.
 #
 # systems.cfg stays a file because it is BUILD input, not a setting: the check
 # below reads it to refuse a card whose cores are missing, and the loop further
 # down reads it to create the ROM folders. Both run on the host, before any
 # database exists.
-cp "$ROOT/config/systems.cfg" "$P/"
+cp "$SYSCFG" "$P/systems.cfg"
 # Which core options Core Settings shows (empty / absent = all); src/coreopt_defs.c
 cp "$ROOT/config/coreopts-show.cfg" "$P/coreopts-show.cfg"
 cp "$ROOT/res/system-icons/"*.png "$P/system-icons/" # pixel home atlases and stills
@@ -231,11 +242,11 @@ missing=
 # script), and each libretro one of them must be here.
 for core in $(awk -F'|' '$1=="sys"{n=split($4, c, ","); for (i = 1; i <= n; i++) {
                   gsub(/^[ \t]+|[ \t]+$/,"",c[i]); if (c[i] != "port" && c[i] !~ /^run:/) print c[i] } }' \
-              "$ROOT/config/systems.cfg" | sort -u); do
+              "$SYSCFG" | sort -u); do
 	[ -f "$P/cores/${core}_libretro.so" ] || missing="$missing $core"
 done
 if [ -n "$missing" ]; then
-	echo "payload: systems.cfg needs cores that vendor/ does not have:$missing" >&2
+	echo "payload: $SYSNAME needs cores that vendor/ does not have:$missing" >&2
 	echo "payload: run mk/fetch-vendor.sh, then the builds vendor/ does not yet have:" >&2
 	echo "payload: mk/build-mgba-bridge.sh, mk/build-dsperate.sh, mk/build-fake08.sh," >&2
 	echo "payload: mk/build-flycast2021.sh, mk/build-scummvm.sh, mk/build-freej2me.sh," >&2
@@ -317,7 +328,7 @@ fi
 # on every new card, and every update brought them
 # back through the pack's .card list (2026-11-06: ".media folders
 # basically everywhere").
-awk -F'|' '$1=="sys"{gsub(/^[ \t]+|[ \t]+$/,"",$3); print $3}' "$ROOT/config/systems.cfg" |
+awk -F'|' '$1=="sys"{gsub(/^[ \t]+|[ \t]+$/,"",$3); print $3}' "$SYSCFG" |
 while IFS= read -r folder; do
 	mkdir -p "$OUT/Roms/$folder"
 done

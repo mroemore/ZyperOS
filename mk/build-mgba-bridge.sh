@@ -47,7 +47,13 @@ FIXES="543a197582c30364584d773a974d7f991892fa43:src/gb/mbc.c
 SHA=fa58e9e986344d446e4cf21ef874ec88f8a93aefd287ae0c624a5a6dec839b06   # the core this builds
 
 command -v docker >/dev/null || { echo "need docker" >&2; exit 1; }
-docker build -q -f "$ROOT/mk/mgba-bridge.Dockerfile" -t mgba-xbuild "$ROOT/mk" >/dev/null
+# linux/arm64 like every other core's image (build-flycast2021.sh, the two
+# N64s, pcsx): the tree is built by an arm64 Debian, its own GCC 10, which is
+# what the sha256 below is of. Without --platform a build host of another
+# architecture builds the image for itself, and that image's cross gcc and
+# ar give a different core (2026-11-30: x86_64 built 27ab6bf8..., and its ar
+# indexed the LTO zlib without crc32, so the core did not link).
+docker build --platform linux/arm64 -q -f "$ROOT/mk/mgba-bridge.Dockerfile" -t mgba-xbuild "$ROOT/mk" >/dev/null
 
 if [ ! -d "$SRC/.git" ]; then
 	git clone --depth 40 -b master https://github.com/libretro/mgba.git "$SRC"
@@ -76,7 +82,7 @@ grep -q '^project(mGBA C)$' CMakeLists.txt || { echo "!! CMakeLists edit failed"
 # libretro target appends $ZLIB_LIBRARIES to OS_LIB, but the bundled-zlib path
 # sets ZLIB_LIBRARY, so zlib is compiled and never linked. The core then builds,
 # loads, and dies at dlopen with "undefined symbol: crc32".
-docker run --rm -v "$SRC:/src" mgba-xbuild bash -lc '
+docker run --rm --platform linux/arm64 -v "$SRC:/src" mgba-xbuild bash -lc '
 set -e
 HARD="-D_FORTIFY_SOURCE=2 -fstack-protector-strong -O2"
 cmake -S /src -B /src/bl -DBUILD_LIBRETRO=ON -DSKIP_LIBRARY=ON \
