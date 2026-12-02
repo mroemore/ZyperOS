@@ -101,9 +101,17 @@ in that run, and by name (scripts/build-rg35xxsp-kernel.sh's DTBS list)
 too.
 
 The decompiled zyperos tree was compared node by node with the unit's: the
-joypad's 17 children match it in GPIO, label and linux,code; /spi/panel@0
-matches in compatible, frequency, 3-wire, reset GPIO, backlight, supply and
-pinctrl; display-engine, both mixers, tcon_top and tcon_lcd0 are okay;
+joypad's 17 children match it in GPIO and label, and fifteen of them in
+linux,code; the two that do not are sw7 and sw8, the caps printed X and Y.
+Their codes are swapped from the unit's tree on purpose: the vendor labels
+those two pads the other way round (upstream's 2024.dts too), so the unit's
+"GPIO BTN-X" pad is the cap printed Y, and the codes here follow the caps -
+BTN_NORTH from the cap printed X on PA2 and BTN_WEST from the one printed Y on
+PA3 - so a game reading the kernel's codes straight gets X and Y the right way
+round (docs/devices/rg35xxsp.md, "The face buttons' codes", and the comment
+above sw7). /spi/panel@0 matches in compatible, frequency, 3-wire, reset GPIO,
+backlight, supply and pinctrl; display-engine, both mixers, tcon_top and
+tcon_lcd0 are okay;
 gpio-keys-lid (PE7) and gpio-keys-volume (PE1/PE2) are present; and
 gpio-keys-gamepad is gone. "grep -c display-engine" on the decompiled output
 is 2, not 1: the node name and the compatible string
