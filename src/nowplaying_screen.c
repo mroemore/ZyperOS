@@ -276,6 +276,24 @@ static bool g_lock_asked;                /* MENU's Lock Screen, for mp4_menu */
 
 void mp4_ask_lock(void) { g_lock_asked = true; }
 
+/* The lid, closed while MP4 plays (src/lid.h): the same lock, asked by
+ * plat_lid_poll. Taken by the next MP4 screen's mp4_keys, or by the shelf
+ * (src/main.c) when one of MP4's screens is not what the player is looking
+ * at. The sound goes on either way. */
+static bool g_lid_lock;
+
+void mp4_ask_lid_lock(void) { g_lid_lock = true; }
+
+bool mp4_lid_lock_take(void)
+{
+	bool asked = g_lid_lock;
+
+	g_lid_lock = false;
+	/* The request is the lid's, so it is live only while the lid is shut: an
+	 * open the screen never got to is a request that came and went. */
+	return asked && plat_lid_event() == LID_CLOSED;
+}
+
 /* QUIT: MP4's MENU, its last row or X on any row, as the in-game menu's Quit
  * and its X (2026-11-18). MP4 closes as SELECT closes it - MP4_CLOSE up
  * through every screen of it to mp4_shelf_screen, which puts back what it
@@ -363,11 +381,14 @@ void mp4_input_reset(void)
 bool mp4_keys(app *a)
 {
 	in_state *in = &a->in;
+	bool lid = mp4_lid_lock_take();
 
 	levels_keys(in, BOOST_OPEN);
-	if (in->pressed[IN_X] || g_mp4_said == MP4C_LOCK) {
+	if (in->pressed[IN_X] || g_mp4_said == MP4C_LOCK || lid) {
 		if (lock_allowed()) { uisound_play(DS_SOUND_ACCEPT); return true; }
-		uisound_play(DS_SOUND_DENY);       /* nothing playing to lock over */
+		/* A lid close that cannot lock is not the player's press: nothing
+		 * is said for it. */
+		if (!lid) uisound_play(DS_SOUND_DENY);       /* nothing playing to lock over */
 	}
 	return false;
 }
@@ -532,7 +553,7 @@ void mp4_locked(app *a)
 	plat_input_flush();
 	memset(&a->in, 0, sizeof a->in);
 	while (!want_quit && a->running) {
-		bool video, lit, awake, panel, fresh = false, vol = false;
+		bool video, lit, awake, panel, fresh = false, vol = false, shut;
 		const mu_now *mn;
 
 		mp4_screen_poll();
@@ -553,18 +574,25 @@ void mp4_locked(app *a)
 		if (levels_keys(&a->in, BOOST_FILL)) vol = true;
 		mn = mp4c_now();
 		video = mp4c_video();
-		lit = mp4lock_lit(&l);
-		awake = mp4lock_awake(&l);
+		/* The lid shut over it: the panel is a pocket's, so no picture and no
+		 * light while the sound goes on. Opening it brings the lock screen
+		 * (or the video) back through the light's own branch below. */
+		shut = plat_lid_event() == LID_CLOSED;
+		lit = mp4lock_lit(&l) && !shut;
+		awake = mp4lock_awake(&l) && !shut;
 		/* The lock panel: over music whenever the screen is on, the volume
 		 * bar over it; over a video only as it locks and while the pair is
 		 * held, so a volume press brings the bar alone over the picture. */
 		panel = video ? lit : awake;
-		mp4c_video_show(video);
-		if (video) fresh = mp4v_update(a->r);
+		mp4c_video_show(video && !shut);
+		if (video && !shut) fresh = mp4v_update(a->r);
 
-		if (!video && !awake) {
+		if (shut || (!video && !awake)) {
 			/* Dark: nothing drawn, a present would be work for nobody. */
-			if (!dark) { plat_backlight(false, "mp4 lock dark"); dark = true; }
+			if (!dark) {
+				plat_backlight(false, shut ? "lid sleep" : "mp4 lock dark");
+				dark = true;
+			}
 			panel_was = false;
 			osd_due = UINT32_MAX;
 			SDL_Delay(30);

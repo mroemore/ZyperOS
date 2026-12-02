@@ -29,6 +29,10 @@ unsigned np_draw_now(app *a, const mu_now *mn, const char *next);
  * can happen here */
 void mp4_ask_lock(void);
 void mp4_ask_shuffle(void);
+/* The lid, closed while MP4 plays: the lock, asked by plat_lid_poll and taken
+ * by an MP4 screen (mp4_keys) or by the shelf (src/main.c). */
+void mp4_ask_lid_lock(void);
+bool mp4_lid_lock_take(void);
 /* MENU's Quit (or X there): MP4 closes after its menu */
 void mp4_ask_quit(void);
 bool lock_allowed(void);
